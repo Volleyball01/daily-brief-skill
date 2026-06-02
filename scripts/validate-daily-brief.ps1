@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Validate a daily brief Markdown file.
 
