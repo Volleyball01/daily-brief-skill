@@ -1,0 +1,16 @@
+# Windows
+Thumbs.db
+Desktop.ini
+
+# Logs
+*.log
+*.tmp
+*.bak
+
+# Drafts / temp files
+*.draft.md
+*.tmp.md
+
+# Secrets
+.env
+*.secret.*
