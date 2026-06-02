@@ -5,7 +5,7 @@
 然后读取配置文件：
 
 ```text
-<agent_root>\config\daily-brief.config.json
+<skill_root>\config\daily-brief.config.json
 ```
 
 根据配置文件中的 timezone、output、template、validator、email、weather、news 设置执行任务。
@@ -18,10 +18,30 @@
 4. 按配置搜索大阪府八尾市今日天气。
 5. 按配置搜索今日或昨日可靠重大新闻。
 6. 根据模板生成中文 Markdown 草稿。
-7. 调用 subagent 分身审查草稿：
+7. 调用 subagent 分身审查草稿。
+   传给 subagent：
+   - Markdown 草稿全文
+   - 配置摘要（timezone、output、template.path、validator.path）
+   - validator 脚本路径
+   - 预期 JST 日期
+   - 预期输出文件路径
 
-   * 分身负责内容检查：天气地点、新闻重要性、来源可靠性、链接是否支撑摘要、是否为了凑数。
-   * 分身负责格式检查：调用配置中的 validator 脚本检查 Markdown 格式。
+   subagent 必须执行：
+   1. 运行 validator 脚本做格式检查。
+   2. 自行检查天气地点、新闻来源、链接匹配、新闻排序、是否凑数。
+   3. 只返回 PASS 或 FIX。
+
+   返回格式必须为：
+   ```
+   PASS
+   ```
+   或：
+   ```
+   FIX
+   - 问题：
+   - 修改建议：
+   ```
+
 8. 如果 subagent 返回 PASS，保存正式 Markdown 文件。
 9. 如果 subagent 返回 FIX，根据问题修改后再保存。
 10. 保存后确认文件存在且非空。

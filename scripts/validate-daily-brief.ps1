@@ -35,6 +35,17 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+function Resolve-TimeZoneId {
+    param([string]$TimeZoneId)
+    switch ($TimeZoneId) {
+        "Asia/Tokyo" { return "Tokyo Standard Time" }
+        "JST" { return "Tokyo Standard Time" }
+        default { return $TimeZoneId }
+    }
+}
+
+$TimeZone = Resolve-TimeZoneId -TimeZoneId $TimeZone
+
 $errors = New-Object System.Collections.Generic.List[string]
 $warnings = New-Object System.Collections.Generic.List[string]
 
@@ -266,15 +277,14 @@ foreach ($pattern in $forbiddenPatterns) {
 
 # 14. Suspicious empty placeholders
 $placeholderPatterns = @(
+    "**标题**",
+    "[来源](链接)",
     "最高 X℃",
     "最低 X℃",
-    "标题",
-    "链接",
-    "来源标题：；",
-    "正文依据：$",
-    "YYYY",
-    "MM月DD日",
-    "星期X"
+    "星期X",
+    "YYYY年MM月DD日",
+    "YYYY-MM-DD",
+    "MM月DD日"
 )
 
 foreach ($pattern in $placeholderPatterns) {
@@ -283,7 +293,20 @@ foreach ($pattern in $placeholderPatterns) {
     }
 }
 
-# 15. Output result
+# 15. Self-check empty content checks
+if ($contentNormalized -match "来源标题：\s*；") {
+    Add-Warning "自检部分存在空的来源标题。"
+}
+
+if ($contentNormalized -match "(?m)正文依据：\s*$") {
+    Add-Warning "自检部分存在空的正文依据。"
+}
+
+if ($contentNormalized -match "(?m)关键句或正文依据：\s*$") {
+    Add-Warning "自检部分存在空的关键句或正文依据。"
+}
+
+# 16. Output result
 if ($errors.Count -eq 0) {
     Write-Output "PASS"
 
