@@ -148,22 +148,27 @@ if ($lines.Count -gt 0 -and $lines[0].Trim() -eq "---") {
     Add-Error "文件开头检测到 YAML frontmatter，日报正文不应包含 frontmatter。"
 }
 
-# 6. Title date and weekday
-$expectedTitleDateChinese = $null
+# 6. Title date and weekday (supports padded and compact date formats, 星期X and 周X)
+$expectedTitleDateChinesePadded = $null
+$expectedTitleDateChineseCompact = $null
 $expectedWeekday = $null
 
 if ($expectedDateObj -ne $null) {
-    $expectedTitleDateChinese = $expectedDateObj.ToString("yyyy年MM月dd日")
+    $expectedTitleDateChinesePadded = $expectedDateObj.ToString("yyyy年MM月dd日")
+    $expectedTitleDateChineseCompact = "{0}年{1}月{2}日" -f $expectedDateObj.Year, $expectedDateObj.Month, $expectedDateObj.Day
     $expectedWeekday = Get-JapaneseWeekday -Date $expectedDateObj
 
     $titleLine = if ($lines.Count -gt 0) { $lines[0].Trim() } else { "" }
 
-    if ($titleLine -notmatch [regex]::Escape($expectedTitleDateChinese)) {
-        Add-Error "标题日期不匹配。期望包含：$expectedTitleDateChinese；实际标题：$titleLine"
+    $dateOk = ($titleLine -match [regex]::Escape($expectedTitleDateChinesePadded)) -or
+              ($titleLine -match [regex]::Escape($expectedTitleDateChineseCompact))
+    if (-not $dateOk) {
+        Add-Error "标题日期不匹配。期望包含：$expectedTitleDateChinesePadded 或 $expectedTitleDateChineseCompact；实际标题：$titleLine"
     }
 
-    if ($titleLine -notmatch "星期$expectedWeekday") {
-        Add-Error "标题星期不匹配。期望：星期$expectedWeekday；实际标题：$titleLine"
+    $weekOk = ($titleLine -match "星期$expectedWeekday") -or ($titleLine -match "周$expectedWeekday")
+    if (-not $weekOk) {
+        Add-Error "标题星期不匹配。期望：星期$expectedWeekday 或 周$expectedWeekday；实际标题：$titleLine"
     }
 }
 

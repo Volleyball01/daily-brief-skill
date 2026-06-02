@@ -285,6 +285,18 @@ FIX
 - Suggested correction:
 ```
 
+### Deterministic validator
+
+If the calling task has configured a deterministic validator script, the reviewer should use it as part of format review. The validator checks:
+
+* File existence and non-empty
+* Date consistency between title, weekday, and file name
+* Title format and required section headings
+* Markdown structure and link format
+* Template placeholder residuals
+
+The validator handles only deterministic format checks. Content quality — weather accuracy, news relevance, source reliability — remains the reviewer's responsibility.
+
 ---
 
 ## Failure Handling
