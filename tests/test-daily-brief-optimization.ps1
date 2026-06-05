@@ -31,8 +31,10 @@ try {
 
     $template = Get-Content -LiteralPath $templatePath -Raw -Encoding UTF8
     $templateNewsItems = [regex]::Matches($template, "(?m)^\d+\.\s+\*\*标题\*\*").Count
-    Assert-True ($templateNewsItems -eq 1) "Template must contain one repeatable news example, not four fixed items."
-    Assert-True ($template -match "按实际核验数量重复") "Template must explain dynamic news repetition."
+    $templateSourceItems = [regex]::Matches($template, "(?m)^\d+\.\s+来源标题：；正文依据：").Count
+    Assert-True ($templateNewsItems -eq 1) "Template must contain exactly one news example."
+    Assert-True ($templateSourceItems -eq 1) "Template must contain exactly one news-source example."
+    Assert-True ($template -notmatch "<!--|-->") "Template must not contain HTML comments."
 
     $prompt = Get-Content -LiteralPath $promptPath -Raw -Encoding UTF8
     foreach ($phase in @("A. 初始化", "B. 采集与写作", "C. 校验与修复", "D. 发送")) {
