@@ -226,8 +226,10 @@ foreach ($field in $weatherFields) {
 
 # 11. News Markdown links
 $linkMatches = [regex]::Matches($contentNormalized, "\[[^\]]+\]\((https?://[^)]+)\)")
+$noNewsMessage = $contentNormalized -match "未能核验到.+可靠.+新闻" -or
+                 $contentNormalized -match "没有.+可靠.+新闻"
 
-if ($linkMatches.Count -lt 1) {
+if ($linkMatches.Count -lt 1 -and -not $noNewsMessage) {
     Add-Error "未检测到任何 Markdown 新闻来源链接。"
 }
 
@@ -235,10 +237,17 @@ if ($linkMatches.Count -lt 1) {
 $newsItemMatches = [regex]::Matches($contentNormalized, "(?m)^\d+\.\s+\*\*.+?\*\*.+?\[.+?\]\(https?://.+?\)")
 
 if ($newsItemMatches.Count -lt 1) {
-    Add-Error "未检测到规范的新闻条目。格式应类似：1. **标题** — 摘要。[来源](链接)"
+    if (-not $noNewsMessage) {
+        Add-Error "未检测到规范的新闻条目，也未说明本次没有可核验的可靠新闻。"
+    }
 }
-elseif ($newsItemMatches.Count -lt 3) {
-    Add-Warning "新闻条目少于 3 条。若可靠新闻不足，这是允许的；否则请检查是否漏写。"
+
+# Detect duplicate source URLs, which usually indicate accidental link reuse.
+$sourceUrls = @($linkMatches | ForEach-Object { $_.Groups[1].Value })
+$duplicateUrls = @($sourceUrls | Group-Object | Where-Object { $_.Count -gt 1 })
+
+foreach ($duplicate in $duplicateUrls) {
+    Add-Warning "检测到重复来源链接，请确认是否为同一事件或误用链接：$($duplicate.Name)"
 }
 
 # 12. Verification section quality
@@ -280,7 +289,12 @@ foreach ($pattern in $forbiddenPatterns) {
     }
 }
 
-# 14. Suspicious empty placeholders
+# 14. Template HTML comment residue
+if ($contentNormalized -match "<!--" -or $contentNormalized -match "-->") {
+    Add-Warning "正文中可能残留模板 HTML 注释，请在正式简报或邮件发送前删除。"
+}
+
+# 15. Suspicious empty placeholders
 $placeholderPatterns = @(
     "**标题**",
     "[来源](链接)",
@@ -298,7 +312,7 @@ foreach ($pattern in $placeholderPatterns) {
     }
 }
 
-# 15. Self-check empty content checks
+# 16. Self-check empty content checks
 if ($contentNormalized -match "来源标题：\s*；") {
     Add-Warning "自检部分存在空的来源标题。"
 }
@@ -311,7 +325,7 @@ if ($contentNormalized -match "(?m)关键句或正文依据：\s*$") {
     Add-Warning "自检部分存在空的关键句或正文依据。"
 }
 
-# 16. Output result
+# 17. Output result
 if ($errors.Count -eq 0) {
     Write-Output "PASS"
 
