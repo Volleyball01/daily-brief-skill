@@ -74,7 +74,8 @@ Deep Reading is independent from News and answers “what is worth reading caref
 
 - Prefer content within `freshness_days`.
 - Evergreen content is allowed when configured, but state that it is not today's news and explain its durable value.
-- Follow configured topic priorities and source quality rules.
+- Use `deep_reading.topic_queries` for topic-to-query mapping; rotate topics by `selection_priority` order. Do not guess topics from the flat `discovery_queries` list.
+- `preferred_sources` are quality hints, not definitive sources; always open the final source page for verification. World Bank / Our World in Data / Pew / The Pudding are high-quality candidates but still require final page verification.
 - Rotate the starting topics by local weekday instead of searching every topic daily.
 - Before web research, scan recent briefs within `dedupe_days` and skip previously recommended URLs.
 

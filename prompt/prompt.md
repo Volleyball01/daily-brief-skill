@@ -34,12 +34,14 @@
 
 `deep_reading.enabled` 为 true 时：
 
-1. 从 `deep_reading.discovery_queries` 中按 `deep_reading.selection_priority` 选择 `deep_reading.initial_query_limit` 条开始搜索。
-2. 按本地星期轮换起始主题：以周一为 `deep_reading.selection_priority` 第 1 项，之后每天顺移一项；首批选择该项及下一项对应的查询，不要每天扫描全部主题。
-3. 搜索前快速读取输出目录最近 `deep_reading.dedupe_days` 天的简报，只提取“今日值得读”URL；已推荐 URL 直接跳过，不读取旧简报其他正文。
-4. 只在首批无合格内容时继续，最多执行 `deep_reading.query_limit` 条查询、打开 `deep_reading.candidate_limit` 个候选；找到 `deep_reading.count_target` 条后立即停止。
+1. 优先使用 `deep_reading.topic_queries`，以 `deep_reading.selection_priority` 决定轮换主题顺序。按本地星期轮换起始主题：周一从 `selection_priority` 第 1 项开始，之后每天顺移一项。
+2. 首批只取当前主题及下一个主题在 `topic_queries` 中的查询，数量不超过 `deep_reading.initial_query_limit`；不要每天扫描全部主题。
+3. 搜索前快速读取输出目录最近 `deep_reading.dedupe_days` 天的简报，只提取"今日值得读"URL；已推荐 URL 直接跳过，不读取旧简报其他正文。
+4. 只有首批无合格内容时才继续，最多执行 `deep_reading.query_limit` 条查询、打开 `deep_reading.candidate_limit` 个候选；找到 `deep_reading.count_target` 条后立即停止。
 5. 每个候选只记录：推荐标题、来源页面标题、URL、时间、文章类型、简短推荐理由、适用方向、`YES / NO`。
-6. 仅保留 `YES`，最多 `deep_reading.count_max` 条，输出到 `## 今日值得读`。优先 `deep_reading.freshness_days` 内内容；evergreen 内容须说明不是今日新闻及其长期价值。无合格内容时写“今日暂无合适的深度阅读推荐”。
+6. 仅保留 `YES`，最多 `deep_reading.count_max` 条，输出到 `## 今日值得读`。优先 `deep_reading.freshness_days` 内内容；evergreen 内容须说明不是今日新闻及其长期价值。无合格内容时写"今日暂无合适的深度阅读推荐"。
+7. `deep_reading.discovery_queries` 仅作为 fallback：`topic_queries` 无对应主题或查询不足时使用。
+8. 必须打开最终来源页面；不从搜索摘要、记忆、转载站写内容。
 
 最终简报使用自然、准确的中文。非中文来源的标题、摘要和推荐理由须翻译或准确转述；专有名词可保留原文。核验记录保留原始页面标题，证据只写短事实，不复制长段原文。
 

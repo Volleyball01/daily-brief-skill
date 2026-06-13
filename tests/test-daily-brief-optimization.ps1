@@ -29,7 +29,7 @@ try {
     Assert-True ($config.news.count_target -eq 4) "news.count_target must remain 4."
     Assert-True ($config.news.initial_query_limit -eq 2) "news.initial_query_limit must start with two queries."
     Assert-True ($config.news.query_limit -eq 4) "news.query_limit must cap discovery at four queries."
-    Assert-True ($config.news.candidate_limit -eq 6) "news.candidate_limit must cap verification effort at 6."
+    Assert-True ($config.news.candidate_limit -eq 8) "news.candidate_limit must cap verification effort at 8."
     Assert-True ($config.deep_reading.enabled -eq $true) "deep_reading must be enabled."
     Assert-True ($config.deep_reading.count_target -eq 1) "deep_reading.count_target must be 1."
     Assert-True ($config.deep_reading.count_max -eq 1) "deep_reading.count_max must be 1."
@@ -38,6 +38,24 @@ try {
     Assert-True ($config.deep_reading.initial_query_limit -eq 2) "deep_reading.initial_query_limit must start with two queries."
     Assert-True ($config.deep_reading.query_limit -eq 4) "deep_reading.query_limit must cap discovery at four queries."
     Assert-True ($config.deep_reading.candidate_limit -eq 4) "deep_reading.candidate_limit must be 4."
+
+    # New: topic_queries must exist and cover all selection_priority topics
+    Assert-True ($null -ne $config.deep_reading.topic_queries) "deep_reading.topic_queries must exist."
+    Assert-True ($config.deep_reading.topic_queries.Count -gt 0) "deep_reading.topic_queries must be non-empty."
+    foreach ($topic in $config.deep_reading.selection_priority) {
+        $matched = $config.deep_reading.topic_queries | Where-Object { $_.topic -eq $topic }
+        Assert-True ($null -ne $matched) "Each selection_priority topic must have a topic_queries entry. Missing: $topic"
+    }
+
+    # 发展经济学 must contain World Bank queries
+    $devEcon = $config.deep_reading.topic_queries | Where-Object { $_.topic -eq "发展经济学" }
+    Assert-True ($null -ne $devEcon) "发展经济学 must have a topic_queries entry."
+    $hasWB = ($devEcon.queries -match "worldbank|World Bank").Count -gt 0
+    Assert-True $hasWB "发展经济学 topic_queries must contain a World Bank query."
+
+    $preferredSources = [string[]]($config.deep_reading.preferred_sources)
+    $hasWorldBankSource = ($preferredSources -match "^World Bank$").Count -gt 0 -or ($preferredSources -match "World Bank Data").Count -gt 0
+    Assert-True $hasWorldBankSource "preferred_sources must contain 'World Bank' or 'World Bank Data'."
 
     $template = Get-Content -LiteralPath $templatePath -Raw -Encoding UTF8
     $templateNewsItems = [regex]::Matches($template, "(?m)^\d+\.\s+\*\*标题\*\*").Count
@@ -63,7 +81,7 @@ try {
         Assert-True ($prompt -match $risk) "Prompt is missing high-risk category: $risk"
     }
     Assert-True ($prompt -match "必须重新打开来源") "Prompt must require reviewer source reopening for high-risk news."
-    Assert-True ($prompt -match "deep_reading\.discovery_queries") "Prompt must use configured Deep Reading queries."
+    Assert-True ($prompt -match "deep_reading\.topic_queries") "Prompt must use configured Deep Reading topic_queries."
     Assert-True ($prompt -match "deep_reading\.candidate_limit") "Prompt must use the configured Deep Reading candidate budget."
     Assert-True ($prompt -match "## 今日值得读") "Prompt must require a separate Deep Reading section."
     Assert-True ($prompt -match "按本地星期轮换起始主题") "Prompt must rotate Deep Reading topics."
@@ -128,6 +146,27 @@ try {
     Assert-True ($LASTEXITCODE -eq 0) "Validator must accept one verified news item and one Deep Reading recommendation."
     Assert-True (($validatorOutput -join "`n") -notmatch "新闻条目少于 3 条") "Validator must not warn about an allowed low news count."
     Assert-True (($validatorOutput -join "`n") -match "^PASS") "Valid Deep Reading fixture must pass."
+
+    # Deep reading title with description must pass
+    $titleWithDescFixture = $fixture -replace "(?m)^-\s+\*\*一篇值得阅读的政策分析\*\*", "- **一篇值得阅读的政策分析** — 基于最新调查数据的深度分析"
+    [System.IO.File]::WriteAllText($fixturePath, $titleWithDescFixture, [System.Text.UTF8Encoding]::new($false))
+    $titleWithDescOutput = & $validatorPath -FilePath $fixturePath -ExpectedDate "2026-06-05" 2>&1
+    Assert-True ($LASTEXITCODE -eq 0) "Validator must accept Deep Reading title with description after —."
+    Assert-True (($titleWithDescOutput -join "`n") -match "^PASS") "Title with description must pass."
+
+    # Restore original fixture for subsequent tests
+    [System.IO.File]::WriteAllText($fixturePath, $fixture, [System.Text.UTF8Encoding]::new($false))
+
+    # Conflict: 暂无推荐 + actual recommendation must fail
+    $replacement = '${1}今日暂无合适的深度阅读推荐。' + "`n" + "`n"
+    $conflictFixture = $fixture -replace "(?ms)^(## 今日值得读\s*\n)(?=- \*\*)", $replacement
+    [System.IO.File]::WriteAllText($fixturePath, $conflictFixture, [System.Text.UTF8Encoding]::new($false))
+    $conflictOutput = & $validatorPath -FilePath $fixturePath -ExpectedDate "2026-06-05" 2>&1
+    Assert-True ($LASTEXITCODE -ne 0) "Validator must fail when 暂无推荐 and actual recommendation coexist."
+    Assert-True (($conflictOutput -join "`n") -match "Conflict") "Conflict failure must mention the mutual exclusion."
+
+    # Restore original fixture
+    [System.IO.File]::WriteAllText($fixturePath, $fixture, [System.Text.UTF8Encoding]::new($false))
 
     $noNewsFixture = @"
 # 2026年06月06日（星期六）早间简报

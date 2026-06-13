@@ -267,10 +267,15 @@ if ($deepReadingSectionMatch.Success) {
     $deepReadingContent = $deepReadingSectionMatch.Groups["body"].Value
     $noDeepReadingMessage = $deepReadingContent -match "今日暂无合适的深度阅读推荐"
 
+    $mutexCheck = $noDeepReadingMessage -and ($deepReadingContent -match "(?m)^-\s+\*\*")
+    if ($mutexCheck) {
+        Add-Error "[Conflict] Deep reading section cannot contain both no-recommendation message and actual recommendation items"
+    }
+
     if (-not $noDeepReadingMessage) {
         $deepReadingTitleMatch = [regex]::Match(
             $deepReadingContent,
-            "(?m)^-\s+\*\*(?<title>.*?)\*\*\s*$"
+            "(?m)^-\s+\*\*(?<title>[^*]+)\*\*.*$"
         )
 
         if (-not $deepReadingTitleMatch.Success -or
