@@ -27,13 +27,27 @@ try {
     $config = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
     Assert-True ($config.news.count_min -eq 0) "news.count_min must be 0 so verified scarcity is not contradictory."
     Assert-True ($config.news.count_target -eq 4) "news.count_target must remain 4."
-    Assert-True ($config.news.candidate_limit -eq 8) "news.candidate_limit must cap search effort at 8."
+    Assert-True ($config.news.initial_query_limit -eq 2) "news.initial_query_limit must start with two queries."
+    Assert-True ($config.news.query_limit -eq 4) "news.query_limit must cap discovery at four queries."
+    Assert-True ($config.news.candidate_limit -eq 6) "news.candidate_limit must cap verification effort at 6."
+    Assert-True ($config.deep_reading.enabled -eq $true) "deep_reading must be enabled."
+    Assert-True ($config.deep_reading.count_target -eq 1) "deep_reading.count_target must be 1."
+    Assert-True ($config.deep_reading.count_max -eq 1) "deep_reading.count_max must be 1."
+    Assert-True ($config.deep_reading.freshness_days -eq 30) "deep_reading.freshness_days must be 30."
+    Assert-True ($config.deep_reading.dedupe_days -eq 14) "deep_reading.dedupe_days must prevent recent repeats."
+    Assert-True ($config.deep_reading.initial_query_limit -eq 2) "deep_reading.initial_query_limit must start with two queries."
+    Assert-True ($config.deep_reading.query_limit -eq 4) "deep_reading.query_limit must cap discovery at four queries."
+    Assert-True ($config.deep_reading.candidate_limit -eq 4) "deep_reading.candidate_limit must be 4."
 
     $template = Get-Content -LiteralPath $templatePath -Raw -Encoding UTF8
     $templateNewsItems = [regex]::Matches($template, "(?m)^\d+\.\s+\*\*标题\*\*").Count
     $templateSourceItems = [regex]::Matches($template, "(?m)^\d+\.\s+来源标题：；正文依据：").Count
     Assert-True ($templateNewsItems -eq 1) "Template must contain exactly one news example."
     Assert-True ($templateSourceItems -eq 1) "Template must contain exactly one news-source example."
+    Assert-True ($template -match "## 今日值得读") "Template must contain the Deep Reading section."
+    foreach ($field in @("来源：", "类型：", "推荐理由：", "适合用途：", "链接：")) {
+        Assert-True ($template -match [regex]::Escape($field)) "Template is missing Deep Reading field: $field"
+    }
     Assert-True ($template -notmatch "<!--|-->") "Template must not contain HTML comments."
 
     $prompt = Get-Content -LiteralPath $promptPath -Raw -Encoding UTF8
@@ -45,13 +59,23 @@ try {
     Assert-True ($prompt -notmatch "最多考察 8 个候选") "Prompt must not hardcode the current candidate limit."
     Assert-True ($prompt -notmatch "少于配置中的 count_min") "Prompt must not override count_min semantics."
     Assert-True ($prompt -match "HTML 注释") "Prompt must require removal of template HTML comments."
-    Assert-True ($prompt -match "战争、灾害、重大政治事件、重大外交冲突、金融市场剧烈波动、公共安全事件、重大公共卫生事件") "Prompt must enumerate high-risk news categories."
-    Assert-True ($prompt -match "必须重新打开对应来源页面复核") "Prompt must require reviewer source reopening for high-risk news."
+    foreach ($risk in @("战争", "灾害", "重大政治", "外交", "市场波动", "公共安全", "重大公共卫生")) {
+        Assert-True ($prompt -match $risk) "Prompt is missing high-risk category: $risk"
+    }
+    Assert-True ($prompt -match "必须重新打开来源") "Prompt must require reviewer source reopening for high-risk news."
+    Assert-True ($prompt -match "deep_reading\.discovery_queries") "Prompt must use configured Deep Reading queries."
+    Assert-True ($prompt -match "deep_reading\.candidate_limit") "Prompt must use the configured Deep Reading candidate budget."
+    Assert-True ($prompt -match "## 今日值得读") "Prompt must require a separate Deep Reading section."
+    Assert-True ($prompt -match "按本地星期轮换起始主题") "Prompt must rotate Deep Reading topics."
+    Assert-True ($prompt -match "dedupe_days") "Prompt must skip recently recommended URLs."
+    Assert-True ($prompt -match "找到 .*deep_reading\.count_target.*立即停止") "Prompt must stop Deep Reading research at target."
 
     $skill = Get-Content -LiteralPath $skillPath -Raw -Encoding UTF8
     Assert-True ($skill -match "war") "Skill must identify war as high-risk news."
     Assert-True ($skill -match "public health") "Skill must identify major public-health events as high-risk news."
-    Assert-True ($skill -match "must reopen") "Skill must require reviewer source reopening for high-risk news."
+    Assert-True ($skill -match "reopen the corresponding source") "Skill must require reviewer source reopening for high-risk news."
+    Assert-True ($skill -match "## Deep Reading") "Skill must define Deep Reading independently from News."
+    Assert-True ($skill -match "今日暂无合适的深度阅读推荐") "Skill must allow an explicit no-recommendation result."
 
     New-Item -ItemType Directory -Path $fixtureRoot -Force | Out-Null
     $fixture = @"
@@ -69,7 +93,14 @@ try {
 
 1. **测试新闻** — 已由来源正文支持。[来源](https://example.com/news)
 
-<!-- 不应出现在正式简报中的模板注释 -->
+## 今日值得读
+
+- **一篇值得阅读的政策分析**
+  - 来源：Pew Research Center
+  - 类型：政策分析
+  - 推荐理由：用可靠调查数据解释一项长期社会变化。
+  - 适合用途：公共政策与科技社会影响学习。
+  - 链接：https://example.com/deep-reading
 
 ## 💬 今日寄语
 
@@ -87,15 +118,16 @@ try {
 
 **新闻来源：**
 1. 来源标题：测试新闻；正文依据：来源正文支持摘要。
+
+**深度阅读来源：**
+1. 来源标题：一篇值得阅读的政策分析；推荐依据：正文数据支持推荐理由。
 "@
     [System.IO.File]::WriteAllText($fixturePath, $fixture, [System.Text.UTF8Encoding]::new($false))
 
     $validatorOutput = & $validatorPath -FilePath $fixturePath -ExpectedDate "2026-06-05" 2>&1
-    Assert-True ($LASTEXITCODE -eq 0) "Validator must accept one verified news item."
+    Assert-True ($LASTEXITCODE -eq 0) "Validator must accept one verified news item and one Deep Reading recommendation."
     Assert-True (($validatorOutput -join "`n") -notmatch "新闻条目少于 3 条") "Validator must not warn about an allowed low news count."
-    Assert-True (($validatorOutput -join "`n") -match "WARNINGS") "HTML comment residue must produce a warning."
-    Assert-True (($validatorOutput -join "`n") -match "HTML 注释") "HTML comment warning must explain the residue."
-    Assert-True (($validatorOutput -join "`n") -notmatch "^FAIL") "HTML comment residue must not become an error."
+    Assert-True (($validatorOutput -join "`n") -match "^PASS") "Valid Deep Reading fixture must pass."
 
     $noNewsFixture = @"
 # 2026年06月06日（星期六）早间简报
@@ -111,6 +143,10 @@ try {
 ## 📰 今日要闻
 
 本次未能核验到足够可靠的重大新闻。
+
+## 今日值得读
+
+今日暂无合适的深度阅读推荐。
 
 ## 💬 今日寄语
 
@@ -128,12 +164,40 @@ try {
 
 **新闻来源：**
 - 本次没有保留新闻条目。
+
+**深度阅读来源：**
+- 本次没有保留深度阅读条目。
 "@
     [System.IO.File]::WriteAllText($noNewsFixturePath, $noNewsFixture, [System.Text.UTF8Encoding]::new($false))
 
     $noNewsOutput = & $validatorPath -FilePath $noNewsFixturePath -ExpectedDate "2026-06-06" 2>&1
-    Assert-True ($LASTEXITCODE -eq 0) "Validator must accept an explicit no-reliable-news message."
-    Assert-True (($noNewsOutput -join "`n") -match "^PASS") "No-news fixture must pass deterministic validation."
+    Assert-True ($LASTEXITCODE -eq 0) "Validator must accept explicit no-news and no-Deep-Reading messages."
+    Assert-True (($noNewsOutput -join "`n") -match "^PASS") "No-recommendation fixture must pass deterministic validation."
+
+    $placeholderFixture = $fixture.Replace("一篇值得阅读的政策分析", "{{deep_reading_title}}")
+    [System.IO.File]::WriteAllText($fixturePath, $placeholderFixture, [System.Text.UTF8Encoding]::new($false))
+    $placeholderOutput = & $validatorPath -FilePath $fixturePath -ExpectedDate "2026-06-05" 2>&1
+    Assert-True ($LASTEXITCODE -ne 0) "Validator must fail when a Deep Reading placeholder remains."
+    Assert-True (($placeholderOutput -join "`n") -match "deep_reading 模板占位符") "Placeholder failure must identify the Deep Reading placeholder."
+
+    $missingSectionFixture = [regex]::Replace(
+        $fixture,
+        "(?ms)^## 今日值得读\s*\n.*?(?=^## 💬 今日寄语)",
+        ""
+    )
+    [System.IO.File]::WriteAllText($fixturePath, $missingSectionFixture, [System.Text.UTF8Encoding]::new($false))
+    $missingSectionOutput = & $validatorPath -FilePath $fixturePath -ExpectedDate "2026-06-05" 2>&1
+    Assert-True ($LASTEXITCODE -ne 0) "Validator must fail when the Deep Reading section is missing."
+    Assert-True (($missingSectionOutput -join "`n") -match "缺少固定栏目：## 今日值得读") "Missing-section failure must name the Deep Reading heading."
+
+    $missingLinkFixture = [regex]::Replace(
+        $fixture,
+        "(?m)^\s*-\s+链接：https://example\.com/deep-reading\s*$",
+        ""
+    )
+    [System.IO.File]::WriteAllText($fixturePath, $missingLinkFixture, [System.Text.UTF8Encoding]::new($false))
+    $missingLinkOutput = & $validatorPath -FilePath $fixturePath -ExpectedDate "2026-06-05" 2>&1
+    Assert-True ($LASTEXITCODE -ne 0) "Validator must fail when a Deep Reading recommendation has no link."
 
     Write-Output "PASS"
 }

@@ -199,6 +199,7 @@ if ($ExpectedDate -match "^(\d{4}-\d{2})-\d{2}$") {
 $requiredSections = @(
     "## 🌤 今日天气",
     "## 📰 今日要闻",
+    "## 今日值得读",
     "## 💬 今日寄语",
     "## 🔍 自检"
 )
@@ -226,15 +227,21 @@ foreach ($field in $weatherFields) {
 
 # 11. News Markdown links
 $linkMatches = [regex]::Matches($contentNormalized, "\[[^\]]+\]\((https?://[^)]+)\)")
+$newsSectionMatch = [regex]::Match(
+    $contentNormalized,
+    "(?ms)^## 📰 今日要闻[^\n]*\n(?<body>.*?)(?=^##\s|\z)"
+)
+$newsContent = if ($newsSectionMatch.Success) { $newsSectionMatch.Groups["body"].Value } else { "" }
+$newsLinkMatches = [regex]::Matches($newsContent, "\[[^\]]+\]\((https?://[^)]+)\)")
 $noNewsMessage = $contentNormalized -match "未能核验到.+可靠.+新闻" -or
                  $contentNormalized -match "没有.+可靠.+新闻"
 
-if ($linkMatches.Count -lt 1 -and -not $noNewsMessage) {
+if ($newsLinkMatches.Count -lt 1 -and -not $noNewsMessage) {
     Add-Error "未检测到任何 Markdown 新闻来源链接。"
 }
 
 # Check numbered news items roughly
-$newsItemMatches = [regex]::Matches($contentNormalized, "(?m)^\d+\.\s+\*\*.+?\*\*.+?\[.+?\]\(https?://.+?\)")
+$newsItemMatches = [regex]::Matches($newsContent, "(?m)^\d+\.\s+\*\*.+?\*\*.+?\[.+?\]\(https?://.+?\)")
 
 if ($newsItemMatches.Count -lt 1) {
     if (-not $noNewsMessage) {
@@ -250,7 +257,49 @@ foreach ($duplicate in $duplicateUrls) {
     Add-Warning "检测到重复来源链接，请确认是否为同一事件或误用链接：$($duplicate.Name)"
 }
 
-# 12. Verification section quality
+# 12. Deep Reading format
+$deepReadingSectionMatch = [regex]::Match(
+    $contentNormalized,
+    "(?ms)^## 今日值得读\s*\n(?<body>.*?)(?=^##\s|\z)"
+)
+
+if ($deepReadingSectionMatch.Success) {
+    $deepReadingContent = $deepReadingSectionMatch.Groups["body"].Value
+    $noDeepReadingMessage = $deepReadingContent -match "今日暂无合适的深度阅读推荐"
+
+    if (-not $noDeepReadingMessage) {
+        $deepReadingTitleMatch = [regex]::Match(
+            $deepReadingContent,
+            "(?m)^-\s+\*\*(?<title>.*?)\*\*\s*$"
+        )
+
+        if (-not $deepReadingTitleMatch.Success -or
+            [string]::IsNullOrWhiteSpace($deepReadingTitleMatch.Groups["title"].Value)) {
+            Add-Error "“今日值得读”存在推荐时必须包含非空标题。"
+        }
+
+        $deepReadingFields = @(
+            "来源",
+            "类型",
+            "推荐理由",
+            "适合用途"
+        )
+
+        foreach ($field in $deepReadingFields) {
+            $fieldPattern = "(?m)^\s*-\s+" + [regex]::Escape($field) + "：\s*\S.*$"
+            if ($deepReadingContent -notmatch $fieldPattern) {
+                Add-Error "“今日值得读”存在推荐时必须包含非空字段：$field"
+            }
+        }
+
+        $deepReadingLinkPattern = "(?m)^\s*-\s+链接：\s*(?:https?://\S+|\[[^\]]+\]\(https?://[^)]+\))\s*$"
+        if ($deepReadingContent -notmatch $deepReadingLinkPattern) {
+            Add-Error "“今日值得读”存在推荐时必须包含非空 HTTP(S) 链接。"
+        }
+    }
+}
+
+# 13. Verification section quality
 if ($contentNormalized -match "## 🔍 自检") {
     if ($contentNormalized -notmatch "天气来源") {
         Add-Warning "自检部分未检测到“天气来源”。"
@@ -265,7 +314,7 @@ if ($contentNormalized -match "## 🔍 自检") {
     }
 }
 
-# 13. Forbidden process / AI chatter
+# 14. Forbidden process / AI chatter
 $forbiddenPatterns = @(
     "作为AI",
     "作为 AI",
@@ -289,12 +338,12 @@ foreach ($pattern in $forbiddenPatterns) {
     }
 }
 
-# 14. Template HTML comment residue
+# 15. Template HTML comment residue
 if ($contentNormalized -match "<!--" -or $contentNormalized -match "-->") {
-    Add-Warning "正文中可能残留模板 HTML 注释，请在正式简报或邮件发送前删除。"
+    Add-Error "正文中残留模板 HTML 注释，正式简报或邮件发送前必须删除。"
 }
 
-# 15. Suspicious empty placeholders
+# 16. Suspicious empty placeholders
 $placeholderPatterns = @(
     "**标题**",
     "[来源](链接)",
@@ -303,7 +352,13 @@ $placeholderPatterns = @(
     "星期X",
     "YYYY年MM月DD日",
     "YYYY-MM-DD",
-    "MM月DD日"
+    "MM月DD日",
+    "**推荐标题**",
+    "来源名称",
+    "文章类型",
+    "为什么值得读",
+    "可用于哪个方向",
+    "https://example.com/article"
 )
 
 foreach ($pattern in $placeholderPatterns) {
@@ -312,7 +367,11 @@ foreach ($pattern in $placeholderPatterns) {
     }
 }
 
-# 16. Self-check empty content checks
+if ($contentNormalized -match "\{\{deep_reading_[^}]+\}\}") {
+    Add-Error "检测到未替换的 deep_reading 模板占位符。"
+}
+
+# 17. Self-check empty content checks
 if ($contentNormalized -match "来源标题：\s*；") {
     Add-Warning "自检部分存在空的来源标题。"
 }
@@ -325,7 +384,7 @@ if ($contentNormalized -match "(?m)关键句或正文依据：\s*$") {
     Add-Warning "自检部分存在空的关键句或正文依据。"
 }
 
-# 17. Output result
+# 18. Output result
 if ($errors.Count -eq 0) {
     Write-Output "PASS"
 
