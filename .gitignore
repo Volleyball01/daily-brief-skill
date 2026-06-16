@@ -10,6 +10,8 @@ Desktop.ini
 # Drafts / temp files
 *.draft.md
 *.tmp.md
+diff.diff
+report.md
 
 # Secrets
 .env
