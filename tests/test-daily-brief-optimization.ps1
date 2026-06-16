@@ -85,7 +85,7 @@ try {
     Assert-True ($template -notmatch "<!--|-->") "Template must not contain HTML comments."
 
     $prompt = Get-Content -LiteralPath $promptPath -Raw -Encoding UTF8
-    foreach ($phase in @("A. 初始化", "B. 采集与写作", "C. 校验与 MiniMax 交叉审查", "D. 故障报告流程", "E. 发送", "F. 运行结束报告")) {
+    foreach ($phase in @("A. 初始化", "B. 采集与写作", "C. 校验与 MiniMax 交叉审查", "D. 故障报告流程", "E. 发送", "F. 运行摘要")) {
         Assert-True ($prompt -match [regex]::Escape($phase)) "Prompt is missing phase: $phase"
     }
     Assert-True ($prompt -match "news\.candidate_limit") "Prompt must reference news.candidate_limit instead of hardcoding the candidate budget."
@@ -116,6 +116,13 @@ try {
     Assert-True ($prompt -match "--subject <subject> --body-file <output_file> --markdown") "Prompt must define the email argument contract."
     Assert-True ($prompt -match "-ExpectedDate <yyyy-MM-dd>") "Prompt must define the validator ExpectedDate contract."
     Assert-True ($prompt -notmatch "reviewer 不可用时按同一合同严格自检一次") "Prompt must not allow self-review fallback delivery."
+    Assert-True ($prompt -match "不生成运行报告 md.*审查报告 md") "Prompt must prohibit extra artifacts on success path."
+    Assert-True ($prompt -notmatch "每次运行结束报告必须包含") "Prompt must not require a run report for every run."
+    Assert-True ($prompt -match "仅在手动运行.*dry-run") "Prompt must limit run summary to manual/dry-run/debug/failure."
+    Assert-True ($prompt -match "正式简报未通过自动发送门禁") "Prompt must use the new failure email body."
+    Assert-True ($prompt -match "以故障报告 md 作为 body-file") "Prompt must use failure report as email body."
+    Assert-True ($prompt -notmatch "草稿文件路径") "Prompt must not require draft path in failure report."
+    Assert-True ($prompt -match "不得将运行摘要写入本地 output 目录") "Prompt must forbid writing run summary to output dir."
 
     $skill = Get-Content -LiteralPath $skillPath -Raw -Encoding UTF8
     Assert-True ($skill -match "war") "Skill must identify war as high-risk news."
@@ -130,6 +137,11 @@ try {
     Assert-True ($skill -match "Map source-quality severity") "Skill must map source-quality severity into delivery gates."
     Assert-True ($skill -match 'Formal delivery requires both validator `PASS` and MiniMax reviewer `PASS`') "Skill must require both review gates."
     Assert-True ($skill -notmatch "Reviewer unavailable: perform one strict self-review") "Skill must not allow reviewer-unavailable self-review delivery."
+    Assert-True ($skill -match "must contain only the") "Skill must require clean output directory on success."
+    Assert-True ($skill -notmatch "Every run report must state") "Skill must not require a run report for every run."
+    Assert-True ($skill -match "only when running manually, in dry-run or debug mode") "Skill must limit run summary to manual/dry-run/debug/failure."
+    Assert-True ($skill -match "正式简报未通过自动发送门禁") "Skill must use the new failure email body."
+    Assert-True ($skill -notmatch "draft path") "Skill must not require draft path in failure report."
 
     $callGuide = Get-Content -LiteralPath $callGuidePath -Raw -Encoding UTF8
     Assert-True ($callGuide -match "-ExpectedDate") "Call guide must use -ExpectedDate."

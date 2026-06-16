@@ -58,6 +58,7 @@ Do not repeat successful research. Stop each research module as soon as its targ
 - Never deliver a missing, empty, or failed file.
 - Send email with: `<email.command> --subject <subject> --body-file <output_file> --markdown`.
 - Preserve the file after delivery failure and do not retry unless configured.
+- On the normal success path, the output directory must contain only the `YYYY-MM-DD-早间简报.md` file. Do not generate run reports, review reports, `sent.flag`, or any other artifacts.
 
 ## Weather
 
@@ -167,14 +168,16 @@ If MiniMax returns `FIX`, agent-a may revise and resubmit at most two times. If 
 - Reviewer unavailable, timed out, failed, or not `PASS`: do not send the formal brief.
 - Validation failure: repair and rerun once; do not deliver if unresolved.
 - Save failure: do not deliver.
-- When MiniMax review blocks delivery, create `YYYY-MM-DD-早间简报-故障报告.md` containing date, weather collection status, news collection status, validator status, MiniMax reviewer status, reason formal delivery was skipped, and draft path.
-- A failure email is allowed. Its subject should follow `[故障] 早间简报未发送 - YYYY-MM-DD`, and its body must say: `正式简报未通过 MiniMax 交叉审查，因此未发送。`
+- When MiniMax review blocks delivery, create `YYYY-MM-DD-早间简报-故障报告.md` containing date, weather collection status, news collection status, validator status, MiniMax reviewer status, and reason formal delivery was skipped.
+- If a draft was temporarily generated during the process, it must not remain as the formal filename `YYYY-MM-DD-早间简报.md` after failure.
+- A failure email is allowed. Its subject should follow `[故障] 早间简报未发送 - YYYY-MM-DD`. Use the failure report md as the body-file. The failure email body must contain: `正式简报未通过自动发送门禁（validator / MiniMax 交叉审查），因此未发送。`
 - Delivery failure: keep the file and report through the calling task.
 
-## Run Report
+## Run Summary
 
-Every run report must state:
+Output a brief run summary only when running manually, in dry-run or debug mode, or when the process fails. Normal cron success does not require a summary. Never write the summary to the local output directory.
 
+When a summary is needed, it may include:
 - main controller: agent-a / z-ai/glm-5.1;
 - reviewer: minimax / minimaxai/minimax-m2.7;
 - whether the reviewer was actually invoked;
