@@ -65,7 +65,7 @@ Use the exact configured location and source priority; never silently substitute
 
 Official warning sources override user-friendly forecasts for warning status. If weather cannot be verified, write that it is temporarily unavailable, continue other sections, and record the limitation.
 
-Choose the weather heading icon from the configured `weather.icon_map` using the verified weather text. Use the unknown fallback only when the condition is unavailable or unclear. Do not spend extra web calls just to choose an icon.
+Choose the weather heading icon from the configured `weather.icon_map` (default recommendations) or `weather.icon_allowed_aliases` (permitted alternatives), using the verified weather text to select the most appropriate icon. Use the unknown fallback only when the condition is unavailable or unclear. Do not spend extra web calls just to choose an icon. Do not select decorative icons unrelated to the verified weather.
 
 ## News
 
