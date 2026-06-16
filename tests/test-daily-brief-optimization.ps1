@@ -49,7 +49,10 @@ try {
     Assert-True ($config.reviewer.audit_skills.source_quality.path -match "source-quality-auditor\\SKILL\.md$") "Reviewer source-quality skill path must point to source-quality-auditor."
     Assert-True ($config.validator.command_contract -match "-ExpectedDate") "Validator command contract must use -ExpectedDate."
     Assert-True ($config.email.command_contract -match "--subject <subject> --body-file <output_file> --markdown") "Email command contract must use GNU long options."
+    Assert-True ($config.weather.icon_policy -eq "agent_select_with_guardrails") "Weather icon_policy must be agent_select_with_guardrails."
     Assert-True ($null -ne $config.weather.icon_map) "Weather icon map must be configured."
+    Assert-True ($null -ne $config.weather.icon_allowed_aliases) "Weather icon_allowed_aliases must be configured."
+    Assert-True ($config.weather.icon_allowed_aliases.雨 -contains "☔") "icon_allowed_aliases must contain ☔ for 雨."
 
     # New: topic_queries must exist and cover all selection_priority topics
     Assert-True ($null -ne $config.deep_reading.topic_queries) "deep_reading.topic_queries must exist."
@@ -82,7 +85,7 @@ try {
     Assert-True ($template -notmatch "<!--|-->") "Template must not contain HTML comments."
 
     $prompt = Get-Content -LiteralPath $promptPath -Raw -Encoding UTF8
-    foreach ($phase in @("A. 初始化", "B. 采集与写作", "C. 校验与 MiniMax 交叉审查", "D. 故障报告流程", "E. 发送", "F. 运行结束报告")) {
+    foreach ($phase in @("A. 初始化", "B. 采集与写作", "C. 校验与 MiniMax 交叉审查", "D. 故障报告流程", "E. 发送", "F. 运行摘要")) {
         Assert-True ($prompt -match [regex]::Escape($phase)) "Prompt is missing phase: $phase"
     }
     Assert-True ($prompt -match "news\.candidate_limit") "Prompt must reference news.candidate_limit instead of hardcoding the candidate budget."
@@ -113,6 +116,22 @@ try {
     Assert-True ($prompt -match "--subject <subject> --body-file <output_file> --markdown") "Prompt must define the email argument contract."
     Assert-True ($prompt -match "-ExpectedDate <yyyy-MM-dd>") "Prompt must define the validator ExpectedDate contract."
     Assert-True ($prompt -notmatch "reviewer 不可用时按同一合同严格自检一次") "Prompt must not allow self-review fallback delivery."
+    Assert-True ($prompt -match "不得额外生成运行报告 md.*审查报告 md") "Prompt must prohibit extra artifacts on success path."
+    Assert-True ($prompt -notmatch "每次运行结束报告必须包含") "Prompt must not require a run report for every run."
+    Assert-True ($prompt -match "仅在手动运行.*dry-run") "Prompt must limit run summary to manual/dry-run/debug/failure."
+    Assert-True ($prompt -match "正式简报未通过自动发送门禁") "Prompt must use the new failure email body."
+    Assert-True ($prompt -match "以故障报告 md 作为 body-file") "Prompt must use failure report as email body."
+    Assert-True ($prompt -notmatch "草稿文件路径") "Prompt must not require draft path in failure report."
+    Assert-True ($prompt -match "不得将运行摘要写入本地 output 目录") "Prompt must forbid writing run summary to output dir."
+    Assert-True ($prompt -match "\.tmp-") "Prompt must define .tmp- prefix for temporary drafts."
+    Assert-True ($prompt -notmatch "output 目录只保留") "Prompt must not imply the whole output directory should contain only today's artifact."
+    Assert-True ($prompt -match "当天本次运行最终只产生一个") "Prompt must scope single-artifact rules to the current run."
+    Assert-True ($prompt -match "不得删除、归档、重命名或修改其他日期的旧简报") "Prompt must protect briefs from other dates."
+    Assert-True ($prompt -match "任一正式发送门禁失败") "Prompt must cover all formal delivery gate failures."
+    Assert-True ($prompt -match "validator 修复一次后仍未通过") "Prompt must cover unresolved validator failure."
+    Assert-True ($prompt -match 'MiniMax reviewer 不可用/超时/失败/非 `PASS`') "Prompt must cover reviewer unavailable/timed out/failed/not PASS."
+    Assert-True ($prompt -match '多次 `FIX` 后仍未 `PASS`') "Prompt must cover repeated FIX without PASS."
+    Assert-True ($prompt -match "故障报告本身也保存失败") "Prompt must block formal delivery when failure report saving fails."
 
     $skill = Get-Content -LiteralPath $skillPath -Raw -Encoding UTF8
     Assert-True ($skill -match "war") "Skill must identify war as high-risk news."
@@ -127,6 +146,18 @@ try {
     Assert-True ($skill -match "Map source-quality severity") "Skill must map source-quality severity into delivery gates."
     Assert-True ($skill -match 'Formal delivery requires both validator `PASS` and MiniMax reviewer `PASS`') "Skill must require both review gates."
     Assert-True ($skill -notmatch "Reviewer unavailable: perform one strict self-review") "Skill must not allow reviewer-unavailable self-review delivery."
+    Assert-True ($skill -notmatch "output directory must contain only the") "Skill must not imply the whole output directory should contain only today's artifact."
+    Assert-True ($skill -match "For the current run/date") "Skill must scope the single-artifact rule to the current run/date."
+    Assert-True ($skill -match "Do not delete, archive, rename, or modify briefs or reports from other dates") "Skill must protect briefs and reports from other dates."
+    Assert-True ($skill -match "When any delivery gate blocks formal delivery") "Skill must cover every formal delivery gate failure."
+    Assert-True ($skill -match "unresolved validator failure") "Skill must include unresolved validator failure."
+    Assert-True ($skill -match "reviewer unavailable") "Skill must include reviewer unavailable."
+    Assert-True ($skill -match "repeated FIX without PASS") "Skill must include repeated FIX without PASS."
+    Assert-True ($skill -notmatch "Every run report must state") "Skill must not require a run report for every run."
+    Assert-True ($skill -match "only when running manually, in dry-run or debug mode") "Skill must limit run summary to manual/dry-run/debug/failure."
+    Assert-True ($skill -match "正式简报未通过自动发送门禁") "Skill must use the new failure email body."
+    Assert-True ($skill -notmatch "draft path") "Skill must not require draft path in failure report."
+    Assert-True ($skill -match "\.tmp-") "Skill must define .tmp- prefix for temporary drafts."
 
     $callGuide = Get-Content -LiteralPath $callGuidePath -Raw -Encoding UTF8
     Assert-True ($callGuide -match "-ExpectedDate") "Call guide must use -ExpectedDate."
@@ -190,7 +221,7 @@ try {
     Assert-True (($validatorOutput -join "`n") -notmatch "新闻条目少于 3 条") "Validator must not warn about an allowed low news count."
     Assert-True (($validatorOutput -join "`n") -match "^PASS") "Valid Deep Reading fixture must pass."
 
-    foreach ($weatherHeading in @("## ☀️ 今日天气 — 大阪·八尾", "## 🌧 今日天气 — 大阪·八尾", "## 🌤 今日天气 — 大阪·八尾")) {
+    foreach ($weatherHeading in @("## ☀️ 今日天气 — 大阪·八尾", "## ☔ 今日天气 — 大阪·八尾", "## 🌧 今日天气 — 大阪·八尾", "## 🌤 今日天气 — 大阪·八尾")) {
         $weatherHeadingFixture = $fixture -replace "(?m)^##\s+.*今日天气.*$", $weatherHeading
         [System.IO.File]::WriteAllText($fixturePath, $weatherHeadingFixture, [System.Text.UTF8Encoding]::new($false))
         $weatherHeadingOutput = & $validatorPath -FilePath $fixturePath -ExpectedDate "2026-06-05" 2>&1

@@ -58,6 +58,11 @@ Do not repeat successful research. Stop each research module as soon as its targ
 - Never deliver a missing, empty, or failed file.
 - Send email with: `<email.command> --subject <subject> --body-file <output_file> --markdown`.
 - Preserve the file after delivery failure and do not retry unless configured.
+- For the current run/date, create exactly one final artifact:
+  - success: `YYYY-MM-DD-早间简报.md`
+  - failure: `YYYY-MM-DD-早间简报-故障报告.md`
+- Do not create extra artifacts for the current run, such as run reports, review reports, or `sent.flag`.
+- Do not delete, archive, rename, or modify briefs or reports from other dates.
 
 ## Weather
 
@@ -65,7 +70,7 @@ Use the exact configured location and source priority; never silently substitute
 
 Official warning sources override user-friendly forecasts for warning status. If weather cannot be verified, write that it is temporarily unavailable, continue other sections, and record the limitation.
 
-Choose the weather heading icon from the configured `weather.icon_map` using the verified weather text. Use the unknown fallback only when the condition is unavailable or unclear. Do not spend extra web calls just to choose an icon.
+Choose the weather heading icon from the configured `weather.icon_map` (default recommendations) or `weather.icon_allowed_aliases` (permitted alternatives), using the verified weather text to select the most appropriate icon. Use the unknown fallback only when the condition is unavailable or unclear. Do not spend extra web calls just to choose an icon. Do not select decorative icons unrelated to the verified weather.
 
 ## News
 
@@ -167,14 +172,17 @@ If MiniMax returns `FIX`, agent-a may revise and resubmit at most two times. If 
 - Reviewer unavailable, timed out, failed, or not `PASS`: do not send the formal brief.
 - Validation failure: repair and rerun once; do not deliver if unresolved.
 - Save failure: do not deliver.
-- When MiniMax review blocks delivery, create `YYYY-MM-DD-早间简报-故障报告.md` containing date, weather collection status, news collection status, validator status, MiniMax reviewer status, reason formal delivery was skipped, and draft path.
-- A failure email is allowed. Its subject should follow `[故障] 早间简报未发送 - YYYY-MM-DD`, and its body must say: `正式简报未通过 MiniMax 交叉审查，因此未发送。`
+- When any delivery gate blocks formal delivery — including unresolved validator failure, reviewer unavailable/timed out/failed/not `PASS`, or repeated FIX without PASS — create `YYYY-MM-DD-早间简报-故障报告.md` containing date, weather collection status, news collection status, validator status, MiniMax reviewer status, and the reason formal delivery was skipped.
+- If saving the failure report itself fails, do not attempt formal delivery; report through the calling task/system log only.
+- If a draft is temporarily needed during the process, use a `.tmp-` prefix (e.g. `.tmp-YYYY-MM-DD-早间简报-draft.md`). On success, rename or write it to the formal filename. On failure, delete the temporary draft. Do not delete, archive, rename, or modify briefs or reports from other dates.
+- A failure email is allowed. Its subject should follow `[故障] 早间简报未发送 - YYYY-MM-DD`. Use the failure report md as the body-file. The failure email body must contain: `正式简报未通过自动发送门禁（validator / MiniMax 交叉审查），因此未发送。`
 - Delivery failure: keep the file and report through the calling task.
 
-## Run Report
+## Run Summary
 
-Every run report must state:
+Output a brief run summary only when running manually, in dry-run or debug mode, or when the process fails. Normal cron success does not require a summary. Never write the summary to the local output directory.
 
+When a summary is needed, it may include:
 - main controller: agent-a / z-ai/glm-5.1;
 - reviewer: minimax / minimaxai/minimax-m2.7;
 - whether the reviewer was actually invoked;
