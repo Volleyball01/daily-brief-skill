@@ -13,12 +13,21 @@ Produce a concise Chinese Markdown brief using the configured local date, locati
 
 1. **Initialize**: read config and template; get system time; convert it to the configured timezone; derive every date-bearing value from that one local date.
 2. **Research and write**: collect weather, news, and Deep Reading with progressive search and compact verification records; save one output file.
-3. **Validate and review**: run the deterministic validator, then one content review; repair the same file when needed.
-4. **Deliver**: send only the existing, non-empty file that passed both checks.
+3. **Validate and review**: run the deterministic validator, then require the configured MiniMax reviewer; repair the same file when needed.
+4. **Deliver**: send only the existing, non-empty file that passed both validator and MiniMax reviewer gates.
 
 Do not repeat successful research. Stop each research module as soon as its target is met with adequate quality.
 
 ## Core Rules
+
+### Agents
+
+- Main controller: agent-a / z-ai/glm-5.1.
+- Required reviewer: minimax / minimaxai/minimax-m2.7, also known as Agent B.
+- The main controller must invoke `subagent(agent="minimax")` or the runtime's equivalent MiniMax reviewer call after validator `PASS`.
+- The MiniMax reviewer must use one subagent call and follow the configured audit skill paths: `daily-brief-auditor` as the primary morning-brief audit guide, plus `source-quality-auditor` for claim-source and hallucination-risk checks.
+- A self-review by agent-a may be used only for diagnostics. It never replaces MiniMax review and never authorizes formal delivery.
+- Formal delivery requires both validator `PASS` and MiniMax reviewer `PASS`.
 
 ### Time
 
@@ -44,8 +53,10 @@ Do not repeat successful research. Stop each research module as soon as its targ
 ### File and Delivery
 
 - Save before running a validator that expects a file path.
+- Run the validator with: `pwsh -File <validator.path> -FilePath <output_file> -ExpectedDate <yyyy-MM-dd> -TimeZone <validator_timezone_id>`.
 - Repair the same file; do not create uncontrolled copies.
 - Never deliver a missing, empty, or failed file.
+- Send email with: `<email.command> --subject <subject> --body-file <output_file> --markdown`.
 - Preserve the file after delivery failure and do not retry unless configured.
 
 ## Weather
@@ -53,6 +64,8 @@ Do not repeat successful research. Stop each research module as soon as its targ
 Use the exact configured location and source priority; never silently substitute a nearby city. Include conditions, high/low temperature, time-segment precipitation, warning/advisory status, umbrella advice, and significant risks when available.
 
 Official warning sources override user-friendly forecasts for warning status. If weather cannot be verified, write that it is temporarily unavailable, continue other sections, and record the limitation.
+
+Choose the weather heading icon from the configured `weather.icon_map` using the verified weather text. Use the unknown fallback only when the condition is unavailable or unclear. Do not spend extra web calls just to choose an icon.
 
 ## News
 
@@ -105,16 +118,32 @@ Only `YES` items enter `## 今日值得读`. If none qualifies, write “今日�
 
 The validator checks mechanical properties: file/date/path consistency, required headings, Markdown structure, links, empty fields, comments, and placeholders.
 
-The reviewer checks:
+The MiniMax reviewer uses `daily-brief-auditor` for overall brief coverage, source quality, structure, readability, and automation workflow. It uses `source-quality-auditor` for claim-source alignment, date/freshness checks, source credibility, link health, and hallucination-risk severity.
 
-- weather location and support;
-- news recency, importance, ordering, duplication, and source match;
-- Deep Reading accessibility, source quality, recommendation match, and relevance;
-- overall suitability.
+The MiniMax reviewer checks:
+
+- weather location is exactly 大阪府八尾市;
+- weather date is the current JST date;
+- news comes from reliable final source pages;
+- news matches the current JST date or allowed freshness window;
+- no factual hallucination, exaggeration, or conclusion unsupported by sources;
+- Deep Reading relates to today's news, Japan, or East Asia when possible;
+- no placeholders, process text, pseudo-links, or duplicate news;
+- required section structure and calm daily-brief tone.
 
 For routine low-risk items, use the writer's compact records and reopen only missing, inconsistent, or suspicious sources. For war, disasters, major political or diplomatic events, severe market volatility, public safety, or major public health events, reopen the corresponding source independently.
 
-Return `PASS`, or:
+Map source-quality severity into the delivery gate:
+
+- `PASS`: no P0/P1 issues; only non-blocking P2/P3 issues, if any.
+- `FIX`: repairable P1/P2 issues that agent-a can correct and resubmit.
+- `FAIL`: any P0 issue, unsupported core fact, or inaccessible source that makes the audit incomplete for a core claim.
+
+Return exactly one of:
+
+```text
+PASS
+```
 
 ```text
 FIX
@@ -122,15 +151,36 @@ FIX
 - Suggested correction:
 ```
 
+```text
+FAIL
+- Problem:
+- Reason formal delivery is blocked:
+```
+
 A validator `PASS` does not replace content review.
+
+If MiniMax returns `FIX`, agent-a may revise and resubmit at most two times. If MiniMax still does not return `PASS`, do not send the formal brief. If the MiniMax subagent call fails, retry at most three times; if still unavailable, do not send the formal brief.
 
 ## Failure Policy
 
 - Insufficient verified content: publish fewer items, including zero.
-- Reviewer unavailable: perform one strict self-review using the same contract.
+- Reviewer unavailable, timed out, failed, or not `PASS`: do not send the formal brief.
 - Validation failure: repair and rerun once; do not deliver if unresolved.
 - Save failure: do not deliver.
+- When MiniMax review blocks delivery, create `YYYY-MM-DD-早间简报-故障报告.md` containing date, weather collection status, news collection status, validator status, MiniMax reviewer status, reason formal delivery was skipped, and draft path.
+- A failure email is allowed. Its subject should follow `[故障] 早间简报未发送 - YYYY-MM-DD`, and its body must say: `正式简报未通过 MiniMax 交叉审查，因此未发送。`
 - Delivery failure: keep the file and report through the calling task.
+
+## Run Report
+
+Every run report must state:
+
+- main controller: agent-a / z-ai/glm-5.1;
+- reviewer: minimax / minimaxai/minimax-m2.7;
+- whether the reviewer was actually invoked;
+- reviewer result: `PASS`, `FIX`, `FAIL`, or `UNAVAILABLE`;
+- whether the formal brief was sent;
+- if not sent, the reason.
 
 ## Out of Scope
 

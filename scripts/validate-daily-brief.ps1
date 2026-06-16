@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
   Validate a daily brief Markdown file.
 
@@ -197,7 +197,6 @@ if ($ExpectedDate -match "^(\d{4}-\d{2})-\d{2}$") {
 
 # 9. Required sections
 $requiredSections = @(
-    "## 🌤 今日天气",
     "## 📰 今日要闻",
     "## 今日值得读",
     "## 💬 今日寄语",
@@ -208,6 +207,10 @@ foreach ($section in $requiredSections) {
     if ($contentNormalized -notmatch [regex]::Escape($section)) {
         Add-Error "缺少固定栏目：$section"
     }
+}
+
+if ($contentNormalized -notmatch "(?m)^##\s+.*今日天气") {
+    Add-Error "缺少固定栏目：## 今日天气（可带天气图标）"
 }
 
 # 10. Basic weather fields
@@ -358,6 +361,7 @@ $placeholderPatterns = @(
     "YYYY年MM月DD日",
     "YYYY-MM-DD",
     "MM月DD日",
+    "{{weather_icon}}",
     "**推荐标题**",
     "来源名称",
     "文章类型",

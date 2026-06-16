@@ -8,6 +8,7 @@ $configPath = Join-Path $repoRoot "config\daily-brief.config.json"
 $promptPath = Join-Path $repoRoot "prompt\prompt.md"
 $templatePath = Join-Path $repoRoot "templates\daily-brief.md"
 $validatorPath = Join-Path $repoRoot "scripts\validate-daily-brief.ps1"
+$callGuidePath = Join-Path $repoRoot "scripts\调用方式.md"
 $fixtureRoot = Join-Path $PSScriptRoot ".tmp\2026-06"
 $fixturePath = Join-Path $fixtureRoot "2026-06-05-早间简报.md"
 $noNewsFixturePath = Join-Path $fixtureRoot "2026-06-06-早间简报.md"
@@ -38,6 +39,17 @@ try {
     Assert-True ($config.deep_reading.initial_query_limit -eq 2) "deep_reading.initial_query_limit must start with two queries."
     Assert-True ($config.deep_reading.query_limit -eq 4) "deep_reading.query_limit must cap discovery at four queries."
     Assert-True ($config.deep_reading.candidate_limit -eq 4) "deep_reading.candidate_limit must be 4."
+    Assert-True ($config.reviewer.required -eq $true) "MiniMax reviewer must be required."
+    Assert-True ($config.reviewer.agent_id -eq "minimax") "Reviewer agent_id must be minimax."
+    Assert-True ($config.reviewer.model.id -eq "minimaxai/minimax-m2.7") "Reviewer model must be minimaxai/minimax-m2.7."
+    Assert-True ($config.reviewer.pass_required_for_delivery -eq $true) "Reviewer PASS must be required for delivery."
+    Assert-True ($config.reviewer.audit_skills.primary.name -eq "daily-brief-auditor") "Reviewer primary audit skill must be daily-brief-auditor."
+    Assert-True ($config.reviewer.audit_skills.primary.path -match "daily-brief-auditor\\SKILL\.md$") "Reviewer primary audit skill path must point to daily-brief-auditor."
+    Assert-True ($config.reviewer.audit_skills.source_quality.name -eq "source-quality-auditor") "Reviewer source-quality skill must be source-quality-auditor."
+    Assert-True ($config.reviewer.audit_skills.source_quality.path -match "source-quality-auditor\\SKILL\.md$") "Reviewer source-quality skill path must point to source-quality-auditor."
+    Assert-True ($config.validator.command_contract -match "-ExpectedDate") "Validator command contract must use -ExpectedDate."
+    Assert-True ($config.email.command_contract -match "--subject <subject> --body-file <output_file> --markdown") "Email command contract must use GNU long options."
+    Assert-True ($null -ne $config.weather.icon_map) "Weather icon map must be configured."
 
     # New: topic_queries must exist and cover all selection_priority topics
     Assert-True ($null -ne $config.deep_reading.topic_queries) "deep_reading.topic_queries must exist."
@@ -66,10 +78,11 @@ try {
     foreach ($field in @("来源：", "类型：", "推荐理由：", "适合用途：", "链接：")) {
         Assert-True ($template -match [regex]::Escape($field)) "Template is missing Deep Reading field: $field"
     }
+    Assert-True ($template -match "\{\{weather_icon\}\}") "Template must use the adaptive weather icon placeholder."
     Assert-True ($template -notmatch "<!--|-->") "Template must not contain HTML comments."
 
     $prompt = Get-Content -LiteralPath $promptPath -Raw -Encoding UTF8
-    foreach ($phase in @("A. 初始化", "B. 采集与写作", "C. 校验与修复", "D. 发送")) {
+    foreach ($phase in @("A. 初始化", "B. 采集与写作", "C. 校验与 MiniMax 交叉审查", "D. 故障报告流程", "E. 发送", "F. 运行结束报告")) {
         Assert-True ($prompt -match [regex]::Escape($phase)) "Prompt is missing phase: $phase"
     }
     Assert-True ($prompt -match "news\.candidate_limit") "Prompt must reference news.candidate_limit instead of hardcoding the candidate budget."
@@ -87,6 +100,19 @@ try {
     Assert-True ($prompt -match "按本地星期轮换起始主题") "Prompt must rotate Deep Reading topics."
     Assert-True ($prompt -match "dedupe_days") "Prompt must skip recently recommended URLs."
     Assert-True ($prompt -match "找到 .*deep_reading\.count_target.*立即停止") "Prompt must stop Deep Reading research at target."
+    Assert-True ($prompt -match 'subagent\(agent="minimax"\)') "Prompt must require the MiniMax reviewer subagent."
+    Assert-True ($prompt -match 'validator `PASS` \+ MiniMax reviewer `PASS`') "Prompt must require both validator and MiniMax PASS before sending."
+    Assert-True ($prompt -match "最多重试 3 次") "Prompt must retry unavailable MiniMax reviewer up to three times."
+    Assert-True ($prompt -match "重新提交 MiniMax reviewer 2 次") "Prompt must cap MiniMax FIX rounds at two."
+    Assert-True ($prompt -match "不发送正式早间简报") "Prompt must block formal delivery on reviewer failure."
+    Assert-True ($prompt -match "reviewer\.audit_skills") "Prompt must pass configured reviewer audit skills to MiniMax."
+    Assert-True ($prompt -match "daily-brief-auditor") "Prompt must require the daily-brief-auditor skill."
+    Assert-True ($prompt -match "source-quality-auditor") "Prompt must require the source-quality-auditor skill."
+    Assert-True ($prompt -match "claim-source alignment") "Prompt must require source-quality claim-source checks."
+    Assert-True ($prompt -match "无 P0/P1") "Prompt must map source-quality severity into PASS/FIX/FAIL."
+    Assert-True ($prompt -match "--subject <subject> --body-file <output_file> --markdown") "Prompt must define the email argument contract."
+    Assert-True ($prompt -match "-ExpectedDate <yyyy-MM-dd>") "Prompt must define the validator ExpectedDate contract."
+    Assert-True ($prompt -notmatch "reviewer 不可用时按同一合同严格自检一次") "Prompt must not allow self-review fallback delivery."
 
     $skill = Get-Content -LiteralPath $skillPath -Raw -Encoding UTF8
     Assert-True ($skill -match "war") "Skill must identify war as high-risk news."
@@ -94,6 +120,23 @@ try {
     Assert-True ($skill -match "reopen the corresponding source") "Skill must require reviewer source reopening for high-risk news."
     Assert-True ($skill -match "## Deep Reading") "Skill must define Deep Reading independently from News."
     Assert-True ($skill -match "今日暂无合适的深度阅读推荐") "Skill must allow an explicit no-recommendation result."
+    Assert-True ($skill -match 'subagent\(agent="minimax"\)') "Skill must require the MiniMax reviewer subagent."
+    Assert-True ($skill -match "daily-brief-auditor") "Skill must require the daily-brief-auditor skill for MiniMax."
+    Assert-True ($skill -match "source-quality-auditor") "Skill must require the source-quality-auditor skill for MiniMax."
+    Assert-True ($skill -match "claim-source alignment") "Skill must include source-quality auditor priorities."
+    Assert-True ($skill -match "Map source-quality severity") "Skill must map source-quality severity into delivery gates."
+    Assert-True ($skill -match 'Formal delivery requires both validator `PASS` and MiniMax reviewer `PASS`') "Skill must require both review gates."
+    Assert-True ($skill -notmatch "Reviewer unavailable: perform one strict self-review") "Skill must not allow reviewer-unavailable self-review delivery."
+
+    $callGuide = Get-Content -LiteralPath $callGuidePath -Raw -Encoding UTF8
+    Assert-True ($callGuide -match "-ExpectedDate") "Call guide must use -ExpectedDate."
+    Assert-True ($callGuide -notmatch "\s-Date\s") "Call guide must not use -Date."
+    Assert-True ($callGuide -match "--subject") "Call guide must use --subject."
+    Assert-True ($callGuide -match "--body-file") "Call guide must use --body-file."
+    Assert-True ($callGuide -match "--markdown") "Call guide must use --markdown."
+    Assert-True ($callGuide -notmatch "(?<!-)-Subject") "Call guide must not use single-dash -Subject."
+    Assert-True ($callGuide -match "daily-brief-auditor") "Call guide must mention the daily-brief auditor skill."
+    Assert-True ($callGuide -match "source-quality-auditor") "Call guide must mention the source-quality auditor skill."
 
     New-Item -ItemType Directory -Path $fixtureRoot -Force | Out-Null
     $fixture = @"
@@ -146,6 +189,16 @@ try {
     Assert-True ($LASTEXITCODE -eq 0) "Validator must accept one verified news item and one Deep Reading recommendation."
     Assert-True (($validatorOutput -join "`n") -notmatch "新闻条目少于 3 条") "Validator must not warn about an allowed low news count."
     Assert-True (($validatorOutput -join "`n") -match "^PASS") "Valid Deep Reading fixture must pass."
+
+    foreach ($weatherHeading in @("## ☀️ 今日天气 — 大阪·八尾", "## 🌧 今日天气 — 大阪·八尾", "## 🌤 今日天气 — 大阪·八尾")) {
+        $weatherHeadingFixture = $fixture -replace "(?m)^##\s+.*今日天气.*$", $weatherHeading
+        [System.IO.File]::WriteAllText($fixturePath, $weatherHeadingFixture, [System.Text.UTF8Encoding]::new($false))
+        $weatherHeadingOutput = & $validatorPath -FilePath $fixturePath -ExpectedDate "2026-06-05" 2>&1
+        Assert-True ($LASTEXITCODE -eq 0) "Validator must accept adaptive weather heading: $weatherHeading"
+        Assert-True (($weatherHeadingOutput -join "`n") -match "^PASS") "Adaptive weather heading must pass: $weatherHeading"
+    }
+
+    [System.IO.File]::WriteAllText($fixturePath, $fixture, [System.Text.UTF8Encoding]::new($false))
 
     # Deep reading title with description must pass
     $titleWithDescFixture = $fixture -replace "(?m)^-\s+\*\*一篇值得阅读的政策分析\*\*", "- **一篇值得阅读的政策分析** — 基于最新调查数据的深度分析"
