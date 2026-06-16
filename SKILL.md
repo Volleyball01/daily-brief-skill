@@ -169,7 +169,7 @@ If MiniMax returns `FIX`, agent-a may revise and resubmit at most two times. If 
 - Validation failure: repair and rerun once; do not deliver if unresolved.
 - Save failure: do not deliver.
 - When MiniMax review blocks delivery, create `YYYY-MM-DD-早间简报-故障报告.md` containing date, weather collection status, news collection status, validator status, MiniMax reviewer status, and reason formal delivery was skipped.
-- If a draft was temporarily generated during the process, it must not remain as the formal filename `YYYY-MM-DD-早间简报.md` after failure.
+- If a draft is temporarily needed during the process, use a `.tmp-` prefix (e.g. `.tmp-YYYY-MM-DD-早间简报-draft.md`). On success, rename or write it to the formal filename. On failure, delete the temporary draft so the output directory contains only the failure report.
 - A failure email is allowed. Its subject should follow `[故障] 早间简报未发送 - YYYY-MM-DD`. Use the failure report md as the body-file. The failure email body must contain: `正式简报未通过自动发送门禁（validator / MiniMax 交叉审查），因此未发送。`
 - Delivery failure: keep the file and report through the calling task.
 

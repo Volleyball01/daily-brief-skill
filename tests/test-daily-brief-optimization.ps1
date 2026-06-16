@@ -123,6 +123,7 @@ try {
     Assert-True ($prompt -match "以故障报告 md 作为 body-file") "Prompt must use failure report as email body."
     Assert-True ($prompt -notmatch "草稿文件路径") "Prompt must not require draft path in failure report."
     Assert-True ($prompt -match "不得将运行摘要写入本地 output 目录") "Prompt must forbid writing run summary to output dir."
+    Assert-True ($prompt -match "\.tmp-") "Prompt must define .tmp- prefix for temporary drafts."
 
     $skill = Get-Content -LiteralPath $skillPath -Raw -Encoding UTF8
     Assert-True ($skill -match "war") "Skill must identify war as high-risk news."
@@ -142,6 +143,7 @@ try {
     Assert-True ($skill -match "only when running manually, in dry-run or debug mode") "Skill must limit run summary to manual/dry-run/debug/failure."
     Assert-True ($skill -match "正式简报未通过自动发送门禁") "Skill must use the new failure email body."
     Assert-True ($skill -notmatch "draft path") "Skill must not require draft path in failure report."
+    Assert-True ($skill -match "\.tmp-") "Skill must define .tmp- prefix for temporary drafts."
 
     $callGuide = Get-Content -LiteralPath $callGuidePath -Raw -Encoding UTF8
     Assert-True ($callGuide -match "-ExpectedDate") "Call guide must use -ExpectedDate."

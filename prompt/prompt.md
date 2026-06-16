@@ -134,7 +134,7 @@ FAIL
    - validator 是否通过；
    - MiniMax reviewer 状态；
    - 不发送正式简报的原因。
-4. 如果流程中临时生成了草稿，失败后不得保留为正式文件名 `YYYY-MM-DD-早间简报.md`。
+4. 如果流程中需要临时草稿，使用 `.tmp-` 前缀（如 `.tmp-YYYY-MM-DD-早间简报-draft.md`）。成功时将其写入正式文件名；失败时删除临时草稿，output 目录只保留故障报告。
 5. 可以发送故障邮件。故障邮件标题使用：`[故障] 早间简报未发送 - YYYY-MM-DD`。以故障报告 md 作为 body-file。
 6. 故障邮件正文必须明确包含：`正式简报未通过自动发送门禁（validator / MiniMax 交叉审查），因此未发送。`
 7. 故障邮件也必须使用配置中的邮件命令和 `--subject --body-file --markdown`。
