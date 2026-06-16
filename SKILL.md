@@ -58,7 +58,11 @@ Do not repeat successful research. Stop each research module as soon as its targ
 - Never deliver a missing, empty, or failed file.
 - Send email with: `<email.command> --subject <subject> --body-file <output_file> --markdown`.
 - Preserve the file after delivery failure and do not retry unless configured.
-- On the normal success path, the output directory must contain only the `YYYY-MM-DD-早间简报.md` file. Do not generate run reports, review reports, `sent.flag`, or any other artifacts.
+- For the current run/date, create exactly one final artifact:
+  - success: `YYYY-MM-DD-早间简报.md`
+  - failure: `YYYY-MM-DD-早间简报-故障报告.md`
+- Do not create extra artifacts for the current run, such as run reports, review reports, or `sent.flag`.
+- Do not delete, archive, rename, or modify briefs or reports from other dates.
 
 ## Weather
 
@@ -168,8 +172,9 @@ If MiniMax returns `FIX`, agent-a may revise and resubmit at most two times. If 
 - Reviewer unavailable, timed out, failed, or not `PASS`: do not send the formal brief.
 - Validation failure: repair and rerun once; do not deliver if unresolved.
 - Save failure: do not deliver.
-- When MiniMax review blocks delivery, create `YYYY-MM-DD-早间简报-故障报告.md` containing date, weather collection status, news collection status, validator status, MiniMax reviewer status, and reason formal delivery was skipped.
-- If a draft is temporarily needed during the process, use a `.tmp-` prefix (e.g. `.tmp-YYYY-MM-DD-早间简报-draft.md`). On success, rename or write it to the formal filename. On failure, delete the temporary draft so the output directory contains only the failure report.
+- When any delivery gate blocks formal delivery — including unresolved validator failure, reviewer unavailable/timed out/failed/not `PASS`, or repeated FIX without PASS — create `YYYY-MM-DD-早间简报-故障报告.md` containing date, weather collection status, news collection status, validator status, MiniMax reviewer status, and the reason formal delivery was skipped.
+- If saving the failure report itself fails, do not attempt formal delivery; report through the calling task/system log only.
+- If a draft is temporarily needed during the process, use a `.tmp-` prefix (e.g. `.tmp-YYYY-MM-DD-早间简报-draft.md`). On success, rename or write it to the formal filename. On failure, delete the temporary draft. Do not delete, archive, rename, or modify briefs or reports from other dates.
 - A failure email is allowed. Its subject should follow `[故障] 早间简报未发送 - YYYY-MM-DD`. Use the failure report md as the body-file. The failure email body must contain: `正式简报未通过自动发送门禁（validator / MiniMax 交叉审查），因此未发送。`
 - Delivery failure: keep the file and report through the calling task.
 
