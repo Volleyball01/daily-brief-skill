@@ -40,21 +40,32 @@ try {
     Assert-True ($config.deep_reading.initial_query_limit -eq 2) "deep_reading.initial_query_limit must start with two queries."
     Assert-True ($config.deep_reading.query_limit -eq 4) "deep_reading.query_limit must cap discovery at four queries."
     Assert-True ($config.deep_reading.candidate_limit -eq 4) "deep_reading.candidate_limit must be 4."
-    Assert-True ($config.reviewer.required -eq $true) "Reviewer must be required."
-    Assert-True ($config.reviewer.agent_id -eq "agent-a") "Reviewer agent_id must be agent-a."
-    Assert-True ($config.reviewer.model.id -eq "z-ai/glm-5.1") "Reviewer model must be z-ai/glm-5.1."
-    Assert-True ($config.reviewer.soft_gate -eq $true) "Reviewer must be a soft gate."
-    Assert-True ($config.reviewer.pass_required_for_delivery -eq $false) "Reviewer PASS must not be required for delivery (soft gate)."
-    Assert-True ($config.reviewer.unavailable_policy -eq "self_check_then_send") "Reviewer unavailable_policy must allow main-controller self-check fallback."
+    Assert-True ($config.main_controller.agent_id -eq "agent-a") "Main controller must be agent-a."
+    Assert-True ($config.main_controller.model.id -eq "z-ai/glm-5.1") "Main controller model must be z-ai/glm-5.1."
+    Assert-True ($config.main_controller.self_check_required -eq $true) "Agent A self-check must be required."
+    Assert-True ($config.main_controller.delivery_reason_on_pass -eq "validator_pass_agent-a_self_check_pass") "Self-check pass delivery reason must be configured."
+    Assert-True ($config.reviewer.required -eq $false) "Routine reviewer must not be required."
+    Assert-True ($config.reviewer.agent_id -eq "none") "Routine reviewer agent_id must be none."
+    Assert-True ($config.reviewer.soft_gate -eq $false) "Routine reviewer must not be a daily soft gate."
+    Assert-True ($config.reviewer.routine_status -eq "SELF_CHECK") "Routine reviewer status must be SELF_CHECK for compatibility."
+    Assert-True ($config.reviewer.pass_required_for_delivery -eq $false) "Reviewer PASS must not be required for delivery."
+    Assert-True ($config.reviewer.unavailable_policy -eq "not_invoked_in_routine_flow") "Reviewer unavailable_policy must show reviewer is not invoked."
     Assert-True ($config.reviewer.checklist_path -match "reviewer-checklist\.md$") "Reviewer checklist path must point to reviewer-checklist.md."
     Assert-True ($config.reviewer.polling.forbid_continuous_polling -eq $true) "Reviewer polling must forbid continuous polling."
+    Assert-True ($config.reviewer.polling.future_fallback_only -eq $true) "Reviewer polling must be marked future-fallback only."
     Assert-True ($config.reviewer.polling.max_checks -eq 3) "Reviewer polling max_checks must be 3."
     Assert-True ($config.reviewer.polling.total_timeout_seconds -eq 180) "Reviewer polling total_timeout_seconds must be 180."
     Assert-True ($config.reviewer.audit_skills.primary.name -eq "daily-brief-auditor") "Reviewer primary audit skill must be daily-brief-auditor."
     Assert-True ($config.reviewer.audit_skills.primary.path -match "daily-brief-auditor\\SKILL\.md$") "Reviewer primary audit skill path must point to daily-brief-auditor."
     Assert-True ($config.reviewer.audit_skills.source_quality.name -eq "source-quality-auditor") "Reviewer source-quality skill must be source-quality-auditor."
     Assert-True ($config.reviewer.audit_skills.source_quality.path -match "source-quality-auditor\\SKILL\.md$") "Reviewer source-quality skill path must point to source-quality-auditor."
-    Assert-True ($config.reviewer.max_fix_rounds -eq 1) "Reviewer max_fix_rounds must be 1 (only one fix round for soft gate)."
+    Assert-True ($config.reviewer.max_fix_rounds -eq 0) "Routine reviewer max_fix_rounds must be 0."
+    Assert-True ($config.self_check.agent_id -eq "agent-a") "Self-check agent must be agent-a."
+    Assert-True ($config.self_check.forbid_new_search -eq $true) "Self-check must forbid new searches."
+    Assert-True ($config.self_check.forbid_subagents -eq $true) "Self-check must forbid subagents."
+    Assert-True ($config.self_check.forbid_full_rewrite -eq $true) "Self-check must forbid full rewrites."
+    Assert-True ($config.self_check.checklist -contains "date_correct") "Self-check checklist must include date."
+    Assert-True ($config.self_check.checklist -contains "location_correct") "Self-check checklist must include location."
 
     # New: status config assertions
     Assert-True ($config.status.enabled -eq $true) "Status tracking must be enabled."
@@ -85,9 +96,12 @@ try {
     Assert-True ($null -ne $mainJob) "cron reference must include studio_job_63 main daily-brief job."
     Assert-True ($mainJob.enabled -eq $true) "Main daily-brief cron reference must remain enabled."
     Assert-True ($mainJob.prompt -match "prompt\\prompt\.md") "Main cron prompt must reference prompt.md instead of embedding full rules."
-    Assert-True ($mainJob.prompt -match "validator_pass_reviewer_unavailable_self_check_pass") "Main cron prompt must use the self-check fallback delivery reason."
+    Assert-True ($mainJob.prompt -match "agent-a / z-ai/glm-5\.1") "Main cron prompt must use agent-a as controller."
+    Assert-True ($mainJob.prompt -match "不启动 reviewer 子代理") "Main cron prompt must forbid routine reviewer subagents."
+    Assert-True ($mainJob.prompt -match "validator_pass_agent-a_self_check_pass") "Main cron prompt must use the agent-a self-check delivery reason."
     Assert-True ($mainJob.prompt.Length -lt 2000) "Main cron prompt must stay compact to avoid duplicating the full prompt."
     Assert-True ($mainJob.executor.prompt -eq $mainJob.prompt) "Main cron executor prompt must match the compact top-level prompt."
+    Assert-True ($mainJob.executor.agentId -eq "agent-a") "Main cron executor must be agent-a."
     $recoveryJob = $cronReference.jobs | Where-Object { $_.id -eq "studio_job_64" } | Select-Object -First 1
     Assert-True ($null -ne $recoveryJob) "cron reference must include studio_job_64 recovery job."
     Assert-True ($recoveryJob.schedule -eq "30 8 * * *") "Recovery cron schedule must be 08:30 JST."
@@ -137,7 +151,7 @@ try {
     Assert-True ($template -notmatch "<!--|-->") "Template must not contain HTML comments."
 
     $prompt = Get-Content -LiteralPath $promptPath -Raw -Encoding UTF8
-    foreach ($phase in @("A. 初始化", "B. 采集与写作", "C. 校验与审查", "D. 故障报告流程", "E. 发送", "F. 运行摘要")) {
+    foreach ($phase in @("A. 初始化", "B. 采集与写作", "C. 校验与Agent A P0/P1 自检", "D. 故障报告流程", "E. 发送", "F. 运行摘要")) {
         Assert-True ($prompt -match [regex]::Escape($phase)) "Prompt is missing phase: $phase"
     }
     Assert-True ($prompt -match "news\.candidate_limit") "Prompt must reference news.candidate_limit instead of hardcoding the candidate budget."
@@ -145,10 +159,9 @@ try {
     Assert-True ($prompt -notmatch "最多考察 8 个候选") "Prompt must not hardcode the current candidate limit."
     Assert-True ($prompt -notmatch "少于配置中的 count_min") "Prompt must not override count_min semantics."
     Assert-True ($prompt -match "HTML 注释") "Prompt must require removal of template HTML comments."
-    foreach ($risk in @("战争", "灾害", "重大政治", "外交", "市场波动", "公共安全", "重大公共卫生")) {
+    foreach ($risk in @("战争", "灾害", "重大政治", "外交", "市场波动", "公共安全", "公共卫生")) {
         Assert-True ($prompt -match $risk) "Prompt is missing high-risk category: $risk"
     }
-    Assert-True ($prompt -match "必须重新打开来源") "Prompt must require reviewer source reopening for high-risk news."
     Assert-True ($prompt -match "deep_reading\.topic_queries") "Prompt must use configured Deep Reading topic_queries."
     Assert-True ($prompt -match "deep_reading\.candidate_limit") "Prompt must use the configured Deep Reading candidate budget."
     Assert-True ($prompt -match "## 今日值得读") "Prompt must require a separate Deep Reading section."
@@ -157,29 +170,29 @@ try {
     Assert-True ($prompt -match "找到 .*deep_reading\.count_target.*立即停止") "Prompt must stop Deep Reading research at target."
 
     # New agent roles
-    Assert-True ($prompt -match 'minimax / minimaxai/minimax-m2\.7（Agent B）') "Prompt main controller must be minimax/m2.7."
-    Assert-True ($prompt -match 'agent-a / z-ai/glm-5\.1（Agent A）') "Prompt reviewer must be agent-a/glm-5.1."
-    Assert-True ($prompt -match 'reviewer-checklist\.md') "Prompt must reference reviewer-checklist.md."
+    Assert-True ($prompt -match 'agent-a / z-ai/glm-5\.1（Agent A）') "Prompt main controller must be agent-a/glm-5.1."
+    Assert-True ($prompt -match '不启动 reviewer 子代理') "Prompt must forbid routine reviewer subagents."
+    Assert-True ($prompt -notmatch '主控 agent 固定为：minimax') "Prompt must not keep minimax as main controller."
 
     # New gate logic
     Assert-True ($prompt -match 'validator 是硬门禁') "Prompt must state validator is hard gate."
-    Assert-True ($prompt -match 'reviewer 是软门禁') "Prompt must state reviewer is soft gate."
+    Assert-True ($prompt -match '日常 reviewer 子代理不在主链路中') "Prompt must remove routine reviewer from main path."
     Assert-True ($prompt -notmatch 'validator `PASS` \+ MiniMax reviewer `PASS`') "Prompt must not require both validator and MiniMax PASS."
     Assert-True ($prompt -match 'P0/P1') "Prompt must reference P0/P1 severity."
-    Assert-True ($prompt -match 'validator_pass_reviewer_unavailable_self_check_pass') "Prompt must use the self-check fallback delivery reason."
-    Assert-True ($prompt -notmatch '只做机械复检并记录 `reviewer_unavailable`') "Prompt must not keep the manual-review-only reviewer-unavailable policy."
+    Assert-True ($prompt -match 'validator_pass_agent-a_self_check_pass') "Prompt must use the agent-a self-check delivery reason."
+    Assert-True ($prompt -notmatch 'reviewer_unavailable') "Prompt must not use reviewer-unavailable as the routine path."
     Assert-True ($prompt -match "不发送，生成故障报告") "Prompt must block delivery on hard gate failure."
 
-    # New waiting strategy
-    Assert-True ($prompt -match "禁止连续轮询") "Prompt must forbid continuous polling."
-    Assert-True ($prompt -match "等待 30 秒") "Prompt must specify 30-second first check delay."
-    Assert-True ($prompt -match "60 秒") "Prompt must specify 60-second second check delay."
-    Assert-True ($prompt -match "90 秒") "Prompt must specify 90-second third check delay."
-    Assert-True ($prompt -match "最多检查 3 次") "Prompt must specify max 3 checks."
-    Assert-True ($prompt -match "180 秒") "Prompt must specify 180-second total timeout."
+    # New self-check and future fallback strategy
+    Assert-True ($prompt -match "不重新搜索") "Prompt must forbid self-check searches."
+    Assert-True ($prompt -match "不启动子代理") "Prompt must forbid self-check subagents."
+    Assert-True ($prompt -match "不重写全文") "Prompt must forbid full rewrite during self-check."
+    Assert-True ($prompt -match "<hana-background-result>") "Prompt must define future fallback passive wait protocol."
+    Assert-True ($prompt -match "不得连续检查状态") "Prompt must forbid continuous status checks in fallback."
+    Assert-True ($prompt -match "不连续重试") "Prompt must forbid retry loops."
 
     # Preserved existing requirements
-    Assert-True ($prompt -match "不发送正式早间简报") "Prompt must block formal delivery on reviewer failure."
+    Assert-True ($prompt -match "不发送正式早间简报") "Prompt must block formal delivery on gate failure."
     Assert-True ($prompt -match "--subject <subject> --body-file <output_file> --markdown") "Prompt must define the email argument contract."
     Assert-True ($prompt -match "-ExpectedDate <yyyy-MM-dd>") "Prompt must define the validator ExpectedDate contract."
     Assert-True ($prompt -match "不得额外生成运行报告") "Prompt must prohibit extra artifacts on success path."
@@ -194,31 +207,28 @@ try {
     Assert-True ($prompt -match "写入状态文件") "Prompt must write status file."
 
     $skill = Get-Content -LiteralPath $skillPath -Raw -Encoding UTF8
-    Assert-True ($skill -match "war") "Skill must identify war as high-risk news."
-    Assert-True ($skill -match "public health") "Skill must identify major public-health events as high-risk news."
-    Assert-True ($skill -match "reopen the corresponding source") "Skill must require reviewer source reopening for high-risk news."
+    Assert-True ($skill -match "429") "Skill must define 429 skip behavior."
+    Assert-True ($skill -match "Do not run new searches") "Skill must forbid searches during self-check."
+    Assert-True ($skill -match "Do not launch subagents") "Skill must forbid subagents during self-check."
     Assert-True ($skill -match "## Deep Reading") "Skill must define Deep Reading independently from News."
     Assert-True ($skill -match "今日暂无合适的深度阅读推荐") "Skill must allow an explicit no-recommendation result."
 
     # New agent roles
-    Assert-True ($skill -match 'Main controller: minimax') "Skill main controller must be minimax."
-    Assert-True ($skill -match 'Required reviewer: agent-a') "Skill reviewer must be agent-a."
-    Assert-True ($skill -match 'minimax.*cron agent') "Skill must state minimax is the cron agent."
-    Assert-True ($skill -match 'GLM serves only as a reviewer') "Skill must state GLM is only reviewer, not cron main."
+    Assert-True ($skill -match 'Main controller: agent-a') "Skill main controller must be agent-a."
+    Assert-True ($skill -match 'Routine daily reviewer: none') "Skill must remove routine reviewer."
+    Assert-True ($skill -match 'MiniMax / Agent B is reserved only as a future fallback') "Skill must reserve MiniMax for future fallback only."
+    Assert-True ($skill -notmatch 'Required reviewer: agent-a') "Skill must not require agent-a as a reviewer."
 
     # New gate logic
     Assert-True ($skill -match 'hard gate') "Skill must define validator as hard gate."
-    Assert-True ($skill -match 'soft gate') "Skill must define reviewer as soft gate."
+    Assert-True ($skill -match 'P0/P1 self-check') "Skill must define P0/P1 self-check."
     Assert-True ($skill -notmatch 'Formal delivery requires both validator `PASS` and MiniMax reviewer `PASS`') "Skill must not require both gates."
-    Assert-True ($skill -match 'Reviewer FAIL with P0/P1') "Skill must cover reviewer FAIL with P0/P1."
+    Assert-True ($skill -match 'Validator PASS \+ self-check PASS') "Skill must allow send after validator and self-check pass."
 
     # Waiting strategy
-    Assert-True ($skill -match '30 seconds') "Skill must specify 30s first check."
-    Assert-True ($skill -match '60 seconds') "Skill must specify 60s second check."
-    Assert-True ($skill -match '90 seconds') "Skill must specify 90s third check."
-    Assert-True ($skill -match 'Maximum 3 check attempts') "Skill must specify max 3 checks."
-    Assert-True ($skill -match '180 seconds') "Skill must specify 180s timeout."
-    Assert-True ($skill -match "continuous polling") "Skill must forbid continuous polling."
+    Assert-True ($skill -match '<hana-background-result>') "Skill must specify passive fallback waiting."
+    Assert-True ($skill -match "do not check status repeatedly") "Skill must forbid repeated status checks."
+    Assert-True ($skill -match "explicit timeout") "Skill must require explicit timeout before status checks."
 
     # Status tracking
     Assert-True ($skill -match "status JSON") "Skill must mention status JSON file."
@@ -226,12 +236,12 @@ try {
 
     # Preserved existing rules
     Assert-True ($config.reviewer.audit_skills.reference_only -eq $true) "Audit skills must be reference-only in config."
-    Assert-True ($skill -match "reviewer-checklist") "Skill must reference reviewer-checklist.md."
+    Assert-True ($skill -match "reviewer-checklist") "Skill must keep reviewer-checklist.md compatibility reference."
     Assert-True ($skill -match "For the current run/date") "Skill must scope the single-artifact rule to the current run/date."
     Assert-True ($skill -match "Do not delete, archive, rename, or modify briefs or reports from other dates") "Skill must protect briefs from other dates."
     Assert-True ($skill -match "unresolved validator failure") "Skill must include unresolved validator failure."
-    Assert-True ($skill -match "reviewer unavailable") "Skill must include reviewer unavailable."
-    Assert-True ($skill -match "validator_pass_reviewer_unavailable_self_check_pass") "Skill must use the self-check fallback delivery reason."
+    Assert-True ($skill -match "SELF_CHECK") "Skill must keep reviewer_status compatibility."
+    Assert-True ($skill -match "validator_pass_agent-a_self_check_pass") "Skill must use the agent-a self-check delivery reason."
     Assert-True ($skill -match "only when running manually, in dry-run or debug mode") "Skill must limit run summary to manual/dry-run/debug/failure."
     Assert-True ($skill -match "正式简报未通过自动发送门禁") "Skill must use the new failure email body."
     Assert-True ($skill -match "\.tmp-") "Skill must define .tmp- prefix for temporary drafts."
@@ -245,9 +255,10 @@ try {
     Assert-True ($callGuide -match "--markdown") "Call guide must use --markdown."
     Assert-True ($callGuide -notmatch "(?<!-)-Subject") "Call guide must not use single-dash -Subject."
     Assert-True ($callGuide -match "validator 是硬门禁") "Call guide must state validator is hard gate."
-    Assert-True ($callGuide -match "reviewer 是软门禁") "Call guide must state reviewer is soft gate."
-    Assert-True ($callGuide -match "主控做 P0/P1 内容自检") "Call guide must document self-check fallback for reviewer unavailable."
-    Assert-True ($callGuide -notmatch "只做机械复检，不自动发送") "Call guide must not keep the manual-review-only reviewer-unavailable policy."
+    Assert-True ($callGuide -match "Agent A是 08:00 主控") "Call guide must state agent-a is main controller."
+    Assert-True ($callGuide -match "日常 reviewer 子代理不在主链路中") "Call guide must remove routine reviewer subagents."
+    Assert-True ($callGuide -match "validator_pass_agent-a_self_check_pass") "Call guide must document agent-a self-check delivery reason."
+    Assert-True ($callGuide -notmatch "reviewer_unavailable") "Call guide must not keep reviewer-unavailable as routine path."
     Assert-True ($callGuide -match "send-if-ready") "Call guide must mention send-if-ready."
 
     New-Item -ItemType Directory -Path $fixtureRoot -Force | Out-Null
@@ -461,11 +472,11 @@ try {
             [string]$BriefPath = $fixturePath,
             [bool]$BriefWritten = $true,
             [string]$ValidatorStatus = "PASS",
-            [string]$ReviewerStatus = "PASS",
+            [string]$ReviewerStatus = "SELF_CHECK",
             [string]$GateStatus = "SENDABLE",
             [bool]$DeliveryAllowed = $true,
             [bool]$EmailSent = $false,
-            [string]$DeliveryReason = "validator_pass_reviewer_pass"
+            [string]$DeliveryReason = "validator_pass_agent-a_self_check_pass"
         )
         return @{
             date = "2026-06-05"
@@ -475,7 +486,7 @@ try {
             validator_status = $ValidatorStatus
             reviewer_status = $ReviewerStatus
             reviewer_detail = ""
-            self_check_status = "SKIPPED"
+            self_check_status = "PASS"
             gate_status = $GateStatus
             delivery_allowed = $DeliveryAllowed
             delivery_reason = $DeliveryReason
@@ -549,18 +560,20 @@ try {
     $checklistPath = Join-Path (Split-Path -Parent (Split-Path -Parent $validatorPath)) "prompt\reviewer-checklist.md"
     Assert-True (Test-Path -LiteralPath $checklistPath) "reviewer-checklist.md must exist."
     $checklistContent = Get-Content -LiteralPath $checklistPath -Raw -Encoding UTF8
-    Assert-True ($checklistContent -match "PASS") "reviewer-checklist must contain PASS output format."
-    Assert-True ($checklistContent -match "FIX") "reviewer-checklist must contain FIX output format."
-    Assert-True ($checklistContent -match "FAIL") "reviewer-checklist must contain FAIL output format."
+    Assert-True ($checklistContent -match "self_check_status=PASS") "reviewer-checklist must contain self-check PASS status."
+    Assert-True ($checklistContent -match "self_check_status=FAIL") "reviewer-checklist must contain self-check FAIL status."
+    Assert-True ($checklistContent -match "validator_pass_agent-a_self_check_pass") "reviewer-checklist must contain agent-a self-check delivery reason."
     Assert-True ($checklistContent -match "P0") "reviewer-checklist must reference P0 severity."
     Assert-True ($checklistContent -match "P1") "reviewer-checklist must reference P1 severity."
-    Assert-True ($checklistContent -match "日期与地点") "reviewer-checklist must check date/location."
-    Assert-True ($checklistContent -match "Claim-Source") "reviewer-checklist must check claim-source alignment."
-    Assert-True ($checklistContent -match "Freshness") "reviewer-checklist must check source freshness."
-    Assert-True ($checklistContent -match "Credibility") "reviewer-checklist must check source credibility."
-    Assert-True ($checklistContent -match "Link") "reviewer-checklist must check link preservation."
-    Assert-True ($checklistContent -match "Hallucination") "reviewer-checklist must check hallucination risk."
-    Assert-True ($checklistContent -match "Structure") "reviewer-checklist must check structure/readability."
+    Assert-True ($checklistContent -match "日期") "reviewer-checklist must check date."
+    Assert-True ($checklistContent -match "地点") "reviewer-checklist must check location."
+    Assert-True ($checklistContent -match "空字段") "reviewer-checklist must check empty fields."
+    Assert-True ($checklistContent -match "AI 过程文字") "reviewer-checklist must check AI process text."
+    Assert-True ($checklistContent -match "无来源重大判断") "reviewer-checklist must check obvious unsourced major judgments."
+    Assert-True ($checklistContent -match "重复段落") "reviewer-checklist must check duplicate paragraphs."
+    Assert-True ($checklistContent -match "严重结构破损") "reviewer-checklist must check severe structure breakage."
+    Assert-True ($checklistContent -match "不重新搜索") "reviewer-checklist must forbid new searches."
+    Assert-True ($checklistContent -match "不启动子代理") "reviewer-checklist must forbid subagents."
 
     # ============================================================
     # New: Recovery Script Tests

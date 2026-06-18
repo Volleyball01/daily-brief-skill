@@ -13,8 +13,8 @@ Produce a concise Chinese Markdown brief using the configured local date, locati
 
 1. **Initialize**: read config and template; get system time; convert it to the configured timezone; derive every date-bearing value from that one local date.
 2. **Research and write**: collect weather, news, and Deep Reading with progressive search and compact verification records; save one output file.
-3. **Validate and review**: run the deterministic validator (hard gate), then invoke the configured GLM reviewer (soft gate); write status file.
-4. **Deliver**: send only the existing, non-empty file that passed the validator hard gate; reviewer is a soft advisory gate.
+3. **Validate and self-check**: run the deterministic validator (hard gate), then perform the agent-a P0/P1 self-check; write status file.
+4. **Deliver**: send only the existing, non-empty file that passed the validator hard gate and has no P0/P1 self-check findings.
 
 Do not repeat successful research. Stop each research module as soon as its target is met with adequate quality.
 
@@ -22,31 +22,55 @@ Do not repeat successful research. Stop each research module as soon as its targ
 
 ### Agents
 
-- Main controller: minimax / minimaxai/minimax-m2.7, also known as Agent B.
-- Required reviewer: agent-a / z-ai/glm-5.1 (lightweight reviewer / writing adviser).
-- The main controller must invoke `subagent(agent="agent-a")` or the runtime's equivalent GLM reviewer call after validator `PASS`.
-- The GLM reviewer follows `prompt/reviewer-checklist.md`.
-- The main controller (minimax) is the cron agent. GLM serves only as a reviewer, not as cron main.
-- The main controller may self-review for diagnostics, but self-review does not qualify as reviewer.
-- Formal delivery gate: validator `PASS` is **hard gate** (required). Reviewer is **soft gate** (advisory).
+- Main controller: agent-a / z-ai/glm-5.1 (Agent A).
+- Routine daily reviewer: none. Do not invoke MiniMax / minimax / minimaxai/minimax-m2.7 as a blocking daily reviewer.
+- Agent A performs one P0/P1 self-check after validator `PASS`.
+- Formal delivery gate: validator `PASS` is the **hard gate** (required). Agent A self-check is limited to P0/P1 blockers and must not start subagents.
+- MiniMax / Agent B is reserved only as a future fallback, not part of the normal 08:00 send path.
 
 ### Gate Rules
 
 - **Validator FAIL**: do not send. Generate fault report.
-- **Validator PASS + reviewer PASS**: send.
-- **Validator PASS + reviewer FIX**: main controller fixes reported issues once, re-runs validator, then sends on PASS.
-- **Validator PASS + reviewer timeout / 429 / no clear decision**: main controller self-checks for P0/P1 issues. If none found, send and record `reviewer_unavailable` with `delivery_reason=validator_pass_reviewer_unavailable_self_check_pass`. Do NOT re-poll or wait for reviewer.
-- **Reviewer FAIL with P0/P1 issues**: do not send. Generate fault report.
+- **Validator PASS + self-check PASS**: send.
+- **Validator PASS + self-check FAIL with any P0/P1**: do not send. Generate fault report.
+- Routine `reviewer_status` should be `SELF_CHECK` or `SKIPPED` for compatibility; do not leave it `PENDING` after agent-a self-check completes.
 
-### Waiting Strategy (Reviewer)
+### Agent A P0/P1 Self-Check
 
-- After launching reviewer, do NOT continuously poll.
-- Wait 30 seconds before first status check.
-- If still pending, wait 60 seconds before second check.
-- If still pending, wait 90 seconds before third check.
-- Maximum 3 check attempts.
-- Total wait exceeding 180 seconds: mark `reviewer_unavailable`, stop polling.
-- Tight polling / continuous polling is explicitly forbidden.
+After validator `PASS`, agent-a performs exactly one self-check before sending. The self-check must cover only P0/P1 issues:
+
+- correct date;
+- correct location;
+- empty fields, placeholders, or failure notices;
+- AI process text or debug text;
+- obvious major judgments without sources;
+- duplicate paragraphs;
+- severely broken structure.
+
+Self-check constraints:
+
+- Do not run new searches.
+- Do not launch subagents.
+- Do not rewrite the full brief.
+- If no P0/P1 issue is found, set `self_check_status=PASS`, `reviewer_status=SELF_CHECK` or `SKIPPED`, `gate_status=SENDABLE`, `delivery_allowed=true`, and `delivery_reason=validator_pass_agent-a_self_check_pass`.
+- If a P0/P1 issue is found, set `self_check_status=FAIL`, `gate_status=BLOCKED`, `delivery_allowed=false`, and do not send.
+
+### Slow Execution Rules
+
+- Stop each module's research as soon as it reaches adequate quality.
+- Do not add searches merely to perfect wording or fill quotas.
+- Do not reopen the same source repeatedly.
+- On 429 or a failed source, skip it immediately; do not retry continuously.
+- Prefer fewer verified items over a larger brief built from marginal sources.
+
+### Future Fallback Subagent Waiting Protocol
+
+Routine 08:00 delivery must not start reviewer subagents. If a future workflow explicitly requires a subagent:
+
+- The main thread should primarily wait passively for `<hana-background-result>`.
+- While waiting, do not search, do not complete the subtask yourself, and do not check status repeatedly.
+- Only after an explicit timeout may the main thread perform a limited number of status checks.
+- A 429, launch failure, or unavailable subagent must not create a retry loop.
 
 ### Time
 
@@ -111,11 +135,11 @@ Field semantics:
 - `run_started`: set true at the beginning of the 08:00 main task.
 - `brief_written`: file exists and is non-empty (independent of validator).
 - `validator_status`: `PASS` / `FAIL` / `PENDING`.
-- `reviewer_status`: `PASS` / `FIX` / `FAIL` / `UNAVAILABLE` / `PENDING`.
+- `reviewer_status`: `SELF_CHECK` / `SKIPPED` / `PASS` / `FIX` / `FAIL` / `UNAVAILABLE` / `PENDING`. Routine 08:00 runs should use `SELF_CHECK` or `SKIPPED`; the older reviewer values remain for compatibility and future fallback only.
 - `self_check_status`: `PASS` / `FAIL` / `SKIPPED`.
 - `gate_status`: `PENDING` / `SENDABLE` / `BLOCKED`.
 - `delivery_allowed`: final gate decision. `true` only when all gates pass.
-- `delivery_reason`: descriptive string, e.g. `validator_pass_reviewer_pass`.
+- `delivery_reason`: descriptive string, e.g. `validator_pass_agent-a_self_check_pass`.
 - `sent_at`: ISO timestamp when email was sent (null if not sent).
 
 ### Recovery (08:30 cron job)
@@ -185,39 +209,18 @@ The validator checks mechanical properties: file/date/path consistency, required
 
 Validator `PASS` is the **hard gate**. Without it, no brief is sent under any circumstance.
 
-### Soft Gate: Reviewer (agent-a / GLM-5.1)
+### P0/P1 Gate: Agent A Self-Check
 
-The GLM reviewer uses `prompt/reviewer-checklist.md` as the primary lightweight guide. The reviewer is **advisory**, not blocking.
+Agent A uses the self-check rules in this file and `prompt/reviewer-checklist.md` as a compatibility checklist. This step is not a separate reviewer and must not start a subagent.
 
-For routine low-risk items, use the writer's compact records and reopen only missing, inconsistent, or suspicious sources. For war, disasters, major political or diplomatic events, severe market volatility, public safety, or major public health events, reopen the corresponding source independently.
-
-The reviewer checks using the structured checklist:
+The self-check covers:
 
 - Date and location correctness
-- Claim-source alignment
-- Source freshness
-- Source credibility
-- Link preservation
-- Hallucination risk
-- Brief structure and readability
-
-Output must be exactly one of:
-
-```text
-PASS
-```
-
-```text
-FIX
-- Problem:
-- Suggested correction:
-```
-
-```text
-FAIL
-- Problem:
-- Reason formal delivery is blocked:
-```
+- Empty fields, placeholders, or failure notices
+- AI process text or debug text
+- Obvious major judgments without source support
+- Duplicate paragraphs
+- Severe structure breakage
 
 Status severity definitions:
 
@@ -226,29 +229,23 @@ Status severity definitions:
 - P2 (medium): minor formatting, tone, or wording issue; non-blocking.
 - P3 (low): cosmetic or preference-level suggestion.
 
-Only P0/P1 issues in a `FAIL` verdict may block delivery. `FIX` must contain only repairable P1/P2 issues. P2/P3 issues alone do not block.
+Only P0/P1 issues block delivery. P2/P3 issues alone do not block and must not trigger extra search or full rewrites.
 
 ### Gate Flow
 
 1. Run validator first.
 2. Validator FAIL → fault report, no send.
-3. Validator PASS → launch GLM reviewer.
-4. Reviewer PASS → send.
-5. Reviewer FIX → main controller repairs reported issues once, re-runs validator, sends on PASS.
-6. Reviewer timeout/429/no decision → main controller self-checks for P0/P1. If clear, send and record `reviewer_unavailable` with `delivery_reason=validator_pass_reviewer_unavailable_self_check_pass`. Do not re-poll.
-7. Reviewer FAIL with P0/P1 → fault report, no send.
-8. Self-review by main controller is diagnostic only, does not replace reviewer.
+3. Validator PASS → agent-a performs one P0/P1 self-check without new search, subagents, or full rewrite.
+4. Self-check PASS → send.
+5. Self-check FAIL with P0/P1 → fault report, no send.
 
 ## Failure Policy
 
 - Insufficient verified content: publish fewer items, including zero.
 - Validator is the **hard gate**. Validator failure: repair and rerun once; if unresolved, do not deliver.
-- Reviewer is the **soft gate**:
-  - Reviewer unavailable/timed out/failed/429: self-check for P0/P1; if clear, send and record `reviewer_unavailable`.
-  - Reviewer `FAIL` with P0/P1: do not send.
-  - Reviewer `FIX`: fix once, re-validate, send on PASS.
+- Agent A P0/P1 self-check is required after validator `PASS`. If no P0/P1 is found, send; if any P0/P1 is found, do not send.
 - Save failure: do not deliver.
-- When the hard gate blocks formal delivery (unresolved validator failure, or reviewer `FAIL` with P0/P1), create `YYYY-MM-DD-早间简报-故障报告.md` containing date, weather collection status, news collection status, validator status, reviewer status, and the reason formal delivery was skipped.
+- When the hard gate blocks formal delivery (unresolved validator failure or self-check P0/P1 failure), create `YYYY-MM-DD-早间简报-故障报告.md` containing date, weather collection status, news collection status, validator status, self-check status, compatible reviewer status, and the reason formal delivery was skipped.
 - If saving the failure report itself fails, do not attempt formal delivery; report through the calling task/system log only.
 - If a draft is temporarily needed during the process, use a `.tmp-` prefix (e.g. `.tmp-YYYY-MM-DD-早间简报-draft.md`). On success, rename or write it to the formal filename. On failure, delete the temporary draft. Do not delete, archive, rename, or modify briefs or reports from other dates.
 - A failure email is allowed. Its subject should follow `[故障] 早间简报未发送 - YYYY-MM-DD`. Use the failure report md as the body-file. The failure email body must contain: `正式简报未通过自动发送门禁（validator / 审查门禁），因此未发送。`
@@ -260,10 +257,9 @@ Only P0/P1 issues in a `FAIL` verdict may block delivery. `FIX` must contain onl
 Output a brief run summary only when running manually, in dry-run or debug mode, or when the process fails. Normal cron success does not require a summary. Never write the summary to the local output directory.
 
 When a summary is needed, it may include:
-- main controller: minimax / minimaxai/minimax-m2.7 (Agent B);
-- reviewer: agent-a / z-ai/glm-5.1 (Agent A);
-- whether the reviewer was actually invoked;
-- reviewer result: `PASS`, `FIX`, `FAIL`, `UNAVAILABLE`, or `SKIPPED`;
+- main controller: agent-a / z-ai/glm-5.1 (Agent A);
+- reviewer result: `SELF_CHECK` or `SKIPPED` for routine runs; older values may appear only in fallback/manual contexts;
+- self-check result: `PASS`, `FAIL`, or `SKIPPED`;
 - whether the formal brief was sent;
 - if not sent, the reason.
 
