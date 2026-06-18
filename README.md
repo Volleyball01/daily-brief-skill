@@ -2,7 +2,7 @@
 
 HanaAgent daily morning brief skill. This repository defines the prompt, config, template, validator, tests, and reference cron-job design for generating a Chinese morning brief.
 
-The current workflow keeps minimax / MiniMax M2.7 as the main cron controller and requires agent-a / GLM-5.1 as a lightweight reviewer before formal delivery.
+The current workflow uses agent-a / GLM-5.1 as the main 08:00 cron controller. Routine daily delivery no longer starts a blocking reviewer subagent.
 
 ## What This Does
 
@@ -10,14 +10,15 @@ The current workflow keeps minimax / MiniMax M2.7 as the main cron controller an
 - Selects verified daily news from reliable final source pages.
 - Adds one Deep Reading recommendation when a suitable source is available.
 - Validates the Markdown output with a deterministic PowerShell validator.
-- Requires a GLM reviewer (agent-a) as a soft advisory gate before sending the formal email.
+- Runs one agent-a P0/P1 self-check after validator `PASS`.
+- Sends only when the validator hard gate passes and the self-check finds no P0/P1 blocker.
 
 Formal delivery requires:
 
 - validator `PASS` (hard gate)
-- reviewer (agent-a / GLM-5.1) `PASS` or self-check PASS (soft gate)
+- agent-a self-check `PASS` for P0/P1 blockers
 
-Minimax self-review is allowed only as diagnostics. It must not replace the GLM reviewer gate (though main controller may self-check when reviewer is unavailable, per the soft-gate policy).
+MiniMax / Agent B is not required for routine daily review. If a future fallback explicitly starts a subagent, the main thread should wait passively for `<hana-background-result>` and avoid polling or retry loops.
 
 ## Agent Quick Start
 
@@ -40,28 +41,27 @@ Important boundaries:
 ## Key Files
 
 - `SKILL.md`: skill contract, delivery gate, review policy, and failure policy.
-- `config/daily-brief.config.json`: timezone, paths, weather/news/deep-reading budgets, validator/email contracts, and reviewer settings.
-- `prompt/prompt.md`: cron prompt used by the minimax controller.
+- `config/daily-brief.config.json`: timezone, paths, weather/news/deep-reading budgets, validator/email contracts, self-check settings, and compatible reviewer fields.
+- `prompt/prompt.md`: cron prompt used by the agent-a controller.
 - `templates/daily-brief.md`: Markdown output template.
 - `scripts/validate-daily-brief.ps1`: deterministic validator for saved brief files.
 - `scripts/调用方式.md`: exact validator and email invocation contracts.
 - `tests/test-daily-brief-optimization.ps1`: local contract and validator tests.
 - `设计参考/cron-jobs.json`: reference cron-job configuration for design sync only.
 
-## Reviewer Design
+## Self-Check Design
 
-The required reviewer is:
+The 08:00 main controller is:
 
 - agent: `agent-a`
 - model: `z-ai/glm-5.1`
 - role: `Agent A`
 
-The reviewer must use the configured audit skill paths:
+The routine sending path does not start a reviewer subagent and does not require MiniMax / Agent B blocking review. The `reviewer_status` field remains for compatibility and should be written as `SELF_CHECK` or `SKIPPED` during routine runs.
 
-- `daily-brief-auditor`: primary morning-brief audit guide.
-- `source-quality-auditor`: claim-source alignment and hallucination-risk checks.
+The self-check covers only P0/P1 issues: date, location, empty fields/placeholders/failure text, AI process or debug text, obvious major unsourced judgments, duplicate paragraphs, and severe structural breakage. It must not run new searches, start subagents, or rewrite the full brief.
 
-The reviewer is a **soft gate**: if unavailable, times out, or returns no clear decision, the main controller performs a P0/P1 self-check and may send when no blocking issues are found (`delivery_reason=validator_pass_reviewer_unavailable_self_check_pass`). Only reviewer `FAIL` with P0/P1 issues blocks delivery. A failure report is generated when the hard gate (validator) or a P0/P1 reviewer FAIL blocks formal delivery.
+The validator remains the **hard gate**: validator failure always blocks delivery. A failure report is generated when validator fails after the allowed repair attempt or when agent-a self-check finds P0/P1 issues.
 
 ## Validation
 

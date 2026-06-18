@@ -1,7 +1,7 @@
 使用 `daily-brief` skill 生成并发送今日早间简报。
 
-主控 agent 固定为：minimax / minimaxai/minimax-m2.7（Agent B）。
-轻量 reviewer / writing adviser 固定为：agent-a / z-ai/glm-5.1（Agent A）。
+主控 agent 固定为：agent-a / z-ai/glm-5.1（Agent A）。
+日常发送前不启动 reviewer 子代理；不要求 MiniMax / Agent B做阻塞式审查。
 
 读取并遵守：
 
@@ -10,21 +10,28 @@
 <skill_root>\config\daily-brief.config.json
 ```
 
-配置是路径、来源、数量、搜索预算、reviewer、validator、发送方式的唯一依据。正常运行中不得修改 skill、config 或 template。
+配置是路径、来源、数量、搜索预算、validator、发送方式和状态字段的唯一依据。正常运行中不得修改 skill、config 或 template。
 
 ## A. 初始化
 
 1. 获取系统时间并转换为配置中的 `timezone`。
 2. 由同一个本地日期生成标题、星期、天气与新闻日期、目录、文件名和邮件标题。
-3. 读取配置指定的模板，确认输出路径、validator、reviewer 和邮件命令。
+3. 读取配置指定的模板，确认输出路径、validator 和邮件命令。
 4. 记录本次运行身份：
-   - 主控 agent：minimax / minimaxai/minimax-m2.7（Agent B）— **08:00 主任务**
-   - reviewer agent：agent-a / z-ai/glm-5.1（Agent A）
+   - 主控 agent：agent-a / z-ai/glm-5.1（Agent A）— **08:00 主任务**
+   - 日常 reviewer：不启动；`reviewer_status` 仅作兼容字段，完成自检后写 `SELF_CHECK` 或 `SKIPPED`
    - 08:30 recovery cron job 由 `scripts/recover-daily-brief.ps1` 独立执行，详见 `prompt/recovery-policy.md`，与本主任务 session 无关。
-5. 读取 `prompt/reviewer-checklist.md` 作为 reviewer 主指南。
-6. 读取 `status` 配置，在 `status.root/yyyy-MM-dd.json` 创建初始状态文件，`run_started=true`，`validator_status=PENDING`，`reviewer_status=PENDING`，`gate_status=PENDING`。
+5. 读取 `status` 配置，在 `status.root/yyyy-MM-dd.json` 创建初始状态文件，`run_started=true`，`validator_status=PENDING`，`reviewer_status=PENDING`，`self_check_status=SKIPPED`，`gate_status=PENDING`。
 
 ## B. 采集与写作
+
+### 慢速执行规则
+
+- 每个模块达到足够质量后立即停止搜索。
+- 不为了完美措辞、补满数量或扩大覆盖面而追加搜索。
+- 不重复打开同一来源；已经核验过的来源只使用已有记录。
+- 遇到 429、访问失败、明显低质量或无法直接支持 claim 的来源，立即跳过，不连续重试。
+- 允许少于目标数量，甚至为零；少而可靠优先于多而勉强。
 
 ### 天气
 
@@ -73,7 +80,7 @@
 
 按模板写入配置计算出的同一个文件。删除 HTML 注释和所有占位符，确保文件存在且非空。
 
-## C. 校验与审查
+## C. 校验与Agent A P0/P1 自检
 
 1. 对已保存文件运行配置指定的 validator。必须使用：
 
@@ -82,72 +89,55 @@ pwsh -File <validator.path> -FilePath <output_file> -ExpectedDate <yyyy-MM-dd> -
 ```
 
 2. validator 未 `PASS` 时，修复同一个文件并重跑一次。仍未 `PASS` 则停止，进入故障报告流程。
-3. validator `PASS` 后，启动 GLM reviewer（agent-a / z-ai/glm-5.1）执行内容审查。
+3. validator `PASS` 后，Agent A只做一次发送前 P0/P1 自检。
 
-### C1. Reviewer 等待策略
+### C1. 自检范围
 
-启动 reviewer 后，**禁止连续轮询 (tight polling / continuous polling)**。等待策略写死：
+只检查以下 P0/P1 问题：
 
-1. 等待 30 秒后第一次检查 reviewer 状态。
-2. 如果仍 pending，等待 60 秒后第二次检查。
-3. 如果仍 pending，等待 90 秒后第三次检查。
-4. 最多检查 3 次。
-5. 总等待超过 180 秒则标记 `reviewer_unavailable`，停止等待。
-6. `reviewer_unavailable` 后不得继续轮询。
+- 日期是否正确。
+- 地点是否正确。
+- 是否有空字段、占位符、失败提示。
+- 是否有 AI 过程文字或调试文字。
+- 是否有明显无来源重大判断，尤其是战争、灾害、重大政治/外交、剧烈市场波动、公共安全、公共卫生等高风险内容。
+- 是否有重复段落。
+- 是否有严重结构破损。
 
-### C2. Reviewer 输入
+### C2. 自检限制
 
-传给青言 reviewer 的材料包括：输出文件路径、JST 日期、`reviewer-checklist.md` 内容、天气核验记录、每条保留新闻的紧凑核验记录、深度阅读核验记录。不传递冗长搜索日志或整页网页正文。
+- 不重新搜索。
+- 不启动子代理。
+- 不重写全文。
+- 不为了 P2/P3 小问题延迟发送。
+- 如果没有 P0/P1，继续发送。
 
-涉及战争、灾害、重大政治/外交、剧烈市场波动、公共安全或重大公共卫生等高危新闻时，必须重新打开来源做独立复查，并将复查结果附在 reviewer 材料中。
-
-### C3. Reviewer 输出
-
-reviewer 必须返回以下结构之一：
-
-```text
-PASS
-```
-
-```text
-FIX
-- 问题：
-- 修改建议：
-```
-
-```text
-FAIL
-- 问题：
-- 不允许发送原因：
-```
-
-严重级别定义：
-- P0（阻断）：日期/地点错误、核心事实无来源支撑、事实幻觉、核心声明的主要来源不可访问。
-- P1（高）：来源可信度存疑、需要新鲜来源时使用了过时来源、缺少关键链接、结构缺陷影响阅读。
-- P2（中）：格式、语气或措辞小问题，不阻断。
-- P3（低）：修饰性或偏好建议。
-
-只有 P0/P1 问题才允许阻止发送。
-
-### C4. 门禁决策逻辑
+### C3. 门禁决策逻辑
 
 | 场景 | 行为 |
 |---|---|
 | validator FAIL | 不发送，生成故障报告 |
-| validator PASS + reviewer PASS | 发送 |
-| validator PASS + reviewer FIX | 主控修复一次，重新跑 validator，通过后发送 |
-| validator PASS + reviewer timeout / 429 / no clear decision | 主控做 P0/P1 内容自检；确认无 P0/P1 则发送并记录 `reviewer_unavailable`，否则不发送 |
-| validator PASS + reviewer FAIL (P0/P1) | 不发送，生成故障报告 |
-| validator PASS + reviewer FAIL (only P2/P3) | 发送（非阻断） |
+| validator PASS + agent-a self-check PASS | 发送 |
+| validator PASS + agent-a self-check FAIL (P0/P1) | 不发送，生成故障报告 |
 
 关键原则：
-- **validator 是硬门禁**：validator 未通过绝不发送。
-- **reviewer 是软门禁**：reviewer 的 advisory 意见，仅在 P0/P1 FAIL 时阻断；超时/不可用时由主控做 P0/P1 内容自检兜底。
-- 主控兜底自检必须覆盖日期地点、核心事实来源、链接、重大高风险新闻和幻觉风险；确认无 P0/P1 时设置 `gate_status=SENDABLE`、`delivery_allowed=true`、`delivery_reason=validator_pass_reviewer_unavailable_self_check_pass`，无法确认时保持 `PENDING` 或 `BLOCKED`，不发送。
+
+- **validator 是硬门禁**：validator 未通过绝对不发送。
+- **日常 reviewer 子代理不在主链路中**：不启动 MiniMax / Agent B阻塞式审查，不等待 reviewer。
+- 自检 PASS 时设置 `self_check_status=PASS`、`reviewer_status=SELF_CHECK` 或 `SKIPPED`、`gate_status=SENDABLE`、`delivery_allowed=true`、`delivery_reason=validator_pass_agent-a_self_check_pass`。
+- 自检 FAIL 时设置 `self_check_status=FAIL`、`reviewer_status=SELF_CHECK` 或 `SKIPPED`、`gate_status=BLOCKED`、`delivery_allowed=false`，并说明 P0/P1 原因。
+
+## C4. Future Fallback 子代理等待协议
+
+日常 08:00 流程不得启动 reviewer 子代理。若未来某次任务明确要求启动子代理：
+
+1. 主线程优先被动等待 `<hana-background-result>`。
+2. 等待期间不得主动搜索、不得自己完成子任务、不得连续检查状态。
+3. 只有超过明确超时时间，才允许有限次数状态检查。
+4. 429、启动失败或不可用时立即降级记录，不连续重试，不形成等待/轮询循环。
 
 ## D. 故障报告流程
 
-当硬门禁（validator FAIL 且无法修复）或 reviewer FAIL 且含 P0/P1 问题时，不得发送正式简报，改为生成 `YYYY-MM-DD-早间简报-故障报告.md`。
+当硬门禁（validator FAIL 且无法修复）或Agent A自检发现 P0/P1 问题时，不得发送正式简报，改为生成 `YYYY-MM-DD-早间简报-故障报告.md`。
 
 1. 不发送正式早间简报。
 2. 在同一月份输出目录生成故障报告：`YYYY-MM-DD-早间简报-故障报告.md`。
@@ -156,7 +146,8 @@ FAIL
    - 天气采集是否完成；
    - 新闻采集是否完成；
    - validator 是否通过；
-   - reviewer 状态；
+   - self-check 状态；
+   - reviewer 兼容字段状态；
    - 不发送正式简报的原因。
 4. 失败路径：当天本次运行最终只产生一个故障报告文件 `YYYY-MM-DD-早间简报-故障报告.md`；如流程中产生临时草稿，使用 `.tmp-` 前缀（如 `.tmp-YYYY-MM-DD-早间简报-draft.md`），失败后删除临时草稿；不得删除、归档、重命名或修改其他日期的旧简报。
 5. 如果故障报告本身也保存失败，不得发送正式简报，只通过调用任务/系统日志报告。
@@ -167,7 +158,7 @@ FAIL
 
 ## E. 发送
 
-按照门禁决策逻辑（C4 节）决定是否发送。只有 validator PASS 且门禁规则允许时，才发送正式简报。
+按照门禁决策逻辑（C3 节）决定是否发送。只有 validator PASS 且Agent A P0/P1 自检 PASS 时，才发送正式简报。
 
 正式邮件必须使用：
 
@@ -186,10 +177,11 @@ FAIL
 仅在手动运行、dry-run、debug 模式或失败时输出简短运行摘要。cron 正常成功时不要求输出。
 
 运行摘要（如需）可包含：
-- 主控 agent：minimax / minimaxai/minimax-m2.7（Agent B）
-- reviewer agent：agent-a / z-ai/glm-5.1（Agent A）
-- reviewer 是否实际调用成功
-- reviewer 结果：`PASS` / `FIX` / `FAIL` / `UNAVAILABLE` / `SKIPPED`
+
+- 主控 agent：agent-a / z-ai/glm-5.1（Agent A）
+- reviewer 是否实际调用：否（日常链路 SKIPPED）
+- reviewer 兼容字段：`SELF_CHECK` / `SKIPPED`
+- self-check 结果：`PASS` / `FAIL` / `SKIPPED`
 - 是否发送正式简报
 - 如果没有发送正式简报，说明原因
 - 状态文件路径
