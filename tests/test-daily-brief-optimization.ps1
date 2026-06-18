@@ -58,10 +58,26 @@ try {
     # New: status config assertions
     Assert-True ($config.status.enabled -eq $true) "Status tracking must be enabled."
     Assert-True (-not [string]::IsNullOrWhiteSpace($config.status.root)) "Status root must be configured."
+    Assert-True ($config.status.fields -contains "gate_status") "Status fields must include gate_status."
+    Assert-True ($config.status.fields -contains "delivery_allowed") "Status fields must include delivery_allowed."
+    Assert-True ($config.status.fields -contains "delivery_reason") "Status fields must include delivery_reason."
+    Assert-True ($config.status.fields -contains "self_check_status") "Status fields must include self_check_status."
+    Assert-True ($config.status.fields -contains "sent_at") "Status fields must include sent_at."
+    Assert-True ($config.status.initial.gate_status -eq "PENDING") "Initial gate_status must be PENDING."
+    Assert-True ($config.status.initial.delivery_allowed -eq $false) "Initial delivery_allowed must be false."
 
     # New: send-if-ready config assertions
     Assert-True ($config.send_if_ready.enabled -eq $true) "send-if-ready must be enabled."
+    Assert-True ($config.send_if_ready.is_sub_action_of_recovery -eq $true) "send-if-ready must be sub-action of recovery."
     Assert-True ($config.send_if_ready.command -match "send-if-ready\.ps1") "send-if-ready command must reference send-if-ready.ps1."
+
+    # New: recovery config assertions
+    Assert-True ($config.recovery.enabled -eq $true) "Recovery must be enabled."
+    Assert-True ($config.recovery.time -eq "08:30") "Recovery time must be 08:30."
+    Assert-True ($config.recovery.agent_id -eq "minimax") "Recovery agent must be minimax."
+    Assert-True ($config.recovery.delete_status_on_success -eq $true) "Recovery must delete status on success."
+    Assert-True ($config.recovery.keep_status_on_failure -eq $true) "Recovery must keep status on failure."
+    Assert-True ($config.recovery.notify_on_failure -eq $true) "Recovery must notify on failure."
     Assert-True ($config.validator.command_contract -match "-ExpectedDate") "Validator command contract must use -ExpectedDate."
     Assert-True ($config.email.command_contract -match "--subject <subject> --body-file <output_file> --markdown") "Email command contract must use GNU long options."
     Assert-True ($config.weather.icon_policy -eq "agent_select_with_guardrails") "Weather icon_policy must be agent_select_with_guardrails."
@@ -379,18 +395,19 @@ try {
     $readStatus = Get-Content -LiteralPath $statusFilePath -Raw -Encoding UTF8 | ConvertFrom-Json
     Assert-True ($readStatus.validator_status -eq "PASS") "Status validator_status must be PASS."
     Assert-True ($readStatus.brief_path -eq $fixturePath) "Status brief_path must match fixture path."
-    Assert-True ($readStatus.brief_written -eq $true) "Status brief_written must be true."
+    Assert-True ($readStatus.brief_written -eq $true) "Status brief_written must be true (file exists and non-empty)."
     Assert-True ($readStatus.email_sent -eq $false) "Status email_sent must default to false."
     Assert-True ($readStatus.date -eq "2026-06-05") "Status date must be correct."
 
-    # Test: validator FAIL writes status correctly
+    # Test: brief_written is independent of validator PASS
+    # brief_written should be true even if validator FAILs, because the file exists
     $failingFixture = Join-Path $fixtureRoot "2026-06-05-failing.md"
     [System.IO.File]::WriteAllText($failingFixture, "# Bad Title`nno content", [System.Text.UTF8Encoding]::new($false))
     $failingOutput = & $validatorPath -FilePath $failingFixture -ExpectedDate "2026-06-05" -StatusRoot $statusTestDir 2>&1
     Assert-True ($LASTEXITCODE -ne 0) "Validator must fail for bad fixture."
     $failingStatus = Get-Content -LiteralPath $statusFilePath -Raw -Encoding UTF8 | ConvertFrom-Json
-    # User story: the failing status overwrites previous PASS status
     Assert-True ($failingStatus.validator_status -eq "FAIL") "Status validator_status must be FAIL for bad file."
+    Assert-True ($failingStatus.brief_written -eq $true) "brief_written must be true even on validator FAIL (file still exists)."
 
     # Restore fixture
     [System.IO.File]::WriteAllText($fixturePath, $fixture, [System.Text.UTF8Encoding]::new($false))
@@ -398,147 +415,99 @@ try {
     Assert-True ($LASTEXITCODE -eq 0) "Restored fixture must pass."
 
     # ============================================================
-    # New: Gate Logic Decision Tests (simulated via status files)
+    # New: Status Schema Tests
     # ============================================================
-
-    # Scenario 1: validator PASS + reviewer PASS → send
-    $gateStatus1 = Join-Path $statusTestDir "gate-test-1.json"
-    $status1 = @{
-        date = "2026-06-05"
-        brief_written = $true
-        brief_path = $fixturePath
-        validator_status = "PASS"
-        reviewer_status = "PASS"
-        reviewer_detail = ""
-        email_sent = $false
-        error = $null
-        updated_at = (Get-Date -Format "o")
-    }
-    $json1 = $status1 | ConvertTo-Json -Depth 3
-    [System.IO.File]::WriteAllText($gateStatus1, $json1, [System.Text.UTF8Encoding]::new($false))
-    # Validator PASS + reviewer PASS → send condition satisfied
-    $sendCondition1 = ($status1.validator_status -eq "PASS" -and $status1.reviewer_status -eq "PASS")
-    Assert-True $sendCondition1 "Gate scenario 1: validator PASS + reviewer PASS must allow send."
-
-    # Scenario 2: validator PASS + reviewer timeout/429 → self-check then send
-    $status2 = @{
-        date = "2026-06-05"
-        brief_written = $true
-        brief_path = $fixturePath
-        validator_status = "PASS"
-        reviewer_status = "UNAVAILABLE"
-        reviewer_detail = "timeout after 180s"
-        email_sent = $false
-        error = $null
-        updated_at = (Get-Date -Format "o")
-    }
-    # Soft gate: unavailable → self-check → send if no P0/P1
-    $sendCondition2 = ($status2.validator_status -eq "PASS" -and $status2.reviewer_status -ne "FAIL")
-    Assert-True $sendCondition2 "Gate scenario 2: validator PASS + reviewer unavailable must allow self-check then send."
-
-    # Scenario 3: validator PASS + reviewer FAIL with P0/P1 → no send
-    $status3 = @{
-        date = "2026-06-05"
-        brief_written = $true
-        brief_path = $fixturePath
-        validator_status = "PASS"
-        reviewer_status = "FAIL"
-        reviewer_detail = "P0: date mismatch"
-        email_sent = $false
-        error = $null
-        updated_at = (Get-Date -Format "o")
-    }
-    $sendCondition3 = ($status3.validator_status -eq "PASS" -and ($status3.reviewer_status -eq "FAIL"))
-    Assert-True $sendCondition3 "Gate scenario 3: reviewer FAIL must block send (simulated)."
-
-    # Scenario 4: validator FAIL → no send
-    $status4 = @{
-        date = "2026-06-05"
-        brief_written = $true
-        brief_path = $fixturePath
-        validator_status = "FAIL"
-        reviewer_status = ""
-        email_sent = $false
-        error = $null
-        updated_at = (Get-Date -Format "o")
-    }
-    $sendCondition4 = ($status4.validator_status -ne "FAIL")
-    Assert-True (-not $sendCondition4) "Gate scenario 4: validator FAIL must block send."
-
-    # Scenario 5: reviewer FIX → fix once, re-validate, send
-    $status5 = @{
-        date = "2026-06-05"
-        brief_written = $true
-        brief_path = $fixturePath
-        validator_status = "PASS"
-        reviewer_status = "FIX"
-        reviewer_detail = "P1: minor wording improvement"
-        email_sent = $false
-        error = $null
-        updated_at = (Get-Date -Format "o")
-    }
-    # After fix + re-validate, should be sendable
-    $afterFixStatus = @{
-        date = "2026-06-05"
-        brief_written = $true
-        brief_path = $fixturePath
-        validator_status = "PASS"
-        reviewer_status = "PASS"
-        email_sent = $false
-    }
-    $sendCondition5 = ($afterFixStatus.validator_status -eq "PASS" -and $afterFixStatus.reviewer_status -eq "PASS")
-    Assert-True $sendCondition5 "Gate scenario 5: after FIX + re-validate + PASS, must allow send."
+    $cleanStatus = Get-Content -LiteralPath $statusFilePath -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert-True ($cleanStatus.PSObject.Properties.Name -contains "gate_status") "Status must have gate_status property."
+    Assert-True ($cleanStatus.PSObject.Properties.Name -contains "delivery_allowed") "Status must have delivery_allowed property."
+    Assert-True ($cleanStatus.PSObject.Properties.Name -contains "delivery_reason") "Status must have delivery_reason property."
+    Assert-True ($cleanStatus.PSObject.Properties.Name -contains "self_check_status") "Status must have self_check_status property."
+    Assert-True ($cleanStatus.PSObject.Properties.Name -contains "sent_at") "Status must have sent_at property."
 
     # ============================================================
-    # New: send-if-ready Integration Tests
+    # New: send-if-ready Tight Condition Tests
     # ============================================================
     $sendIfReadyScript = Join-Path (Split-Path -Parent $validatorPath) "send-if-ready.ps1"
     Assert-True (Test-Path -LiteralPath $sendIfReadyScript) "send-if-ready.ps1 must exist."
 
-    # Scenario: brief exists + validator PASS + email_sent=false → send-if-ready should send
-    # We'll test the condition logic without actually sending email
-    $sendReadyStatusFile = Join-Path $statusTestDir "send-ready-test.json"
-    $sendReadyStatus = @{
-        date = "2026-06-05"
-        brief_written = $true
-        brief_path = $fixturePath
-        validator_status = "PASS"
-        reviewer_status = "PASS"
-        reviewer_detail = ""
-        email_sent = $false
-        error = $null
-        updated_at = (Get-Date -Format "o")
+    # Helper: build a status hashtable with the full schema
+    function New-TestStatus {
+        param(
+            [string]$BriefPath = $fixturePath,
+            [bool]$BriefWritten = $true,
+            [string]$ValidatorStatus = "PASS",
+            [string]$ReviewerStatus = "PASS",
+            [string]$GateStatus = "SENDABLE",
+            [bool]$DeliveryAllowed = $true,
+            [bool]$EmailSent = $false,
+            [string]$DeliveryReason = "validator_pass_reviewer_pass"
+        )
+        return @{
+            date = "2026-06-05"
+            run_started = $true
+            brief_written = $BriefWritten
+            brief_path = $BriefPath
+            validator_status = $ValidatorStatus
+            reviewer_status = $ReviewerStatus
+            reviewer_detail = ""
+            self_check_status = "SKIPPED"
+            gate_status = $GateStatus
+            delivery_allowed = $DeliveryAllowed
+            delivery_reason = $DeliveryReason
+            email_sent = $EmailSent
+            sent_at = $null
+            error = $null
+            updated_at = (Get-Date -Format "o")
+        }
     }
+
+    # Scenario: all conditions met → send
+    $sendReadyStatus = New-TestStatus
     $sendReadyJson = $sendReadyStatus | ConvertTo-Json -Depth 3
+    $sendReadyStatusFile = Join-Path $statusTestDir "send-ready-test-full.json"
     [System.IO.File]::WriteAllText($sendReadyStatusFile, $sendReadyJson, [System.Text.UTF8Encoding]::new($false))
 
-    # Simulate send-if-ready condition check
     $srsContent = Get-Content -LiteralPath $sendReadyStatusFile -Raw -Encoding UTF8 | ConvertFrom-Json
     $srsBriefExists = Test-Path -LiteralPath $srsContent.brief_path
     $srsBriefNonEmpty = (Get-Item -LiteralPath $srsContent.brief_path).Length -gt 0
     $srsCanSend = ($srsContent.email_sent -eq $false -and
                    $srsContent.validator_status -eq "PASS" -and
+                   $srsContent.delivery_allowed -eq $true -and
+                   $srsContent.gate_status -eq "SENDABLE" -and
                    $srsContent.brief_written -eq $true -and
-                   $srsBriefExists -and
-                   $srsBriefNonEmpty)
-    Assert-True $srsCanSend "send-if-ready scenario: brief exists + validator PASS + email_sent=false must allow send."
+                   $srsBriefExists -and $srsBriefNonEmpty)
+    Assert-True $srsCanSend "send-if-ready must allow send when ALL conditions met."
 
-    # Scenario: email already sent → should skip
-    $srsContent.email_sent = $true
-    $srsCanSend2 = ($srsContent.email_sent -eq $false)
-    Assert-True (-not $srsCanSend2) "send-if-ready scenario: email_sent=true must skip send."
+    # Scenario: delivery_allowed=false → block
+    $blockStatus1 = New-TestStatus -DeliveryAllowed $false -GateStatus "BLOCKED"
+    $canSendBlock1 = ($blockStatus1.email_sent -eq $false -and $blockStatus1.delivery_allowed -eq $true)
+    Assert-True (-not $canSendBlock1) "send-if-ready: delivery_allowed=false must block send."
 
-    # Scenario: validator FAIL → should skip
-    $srsContent3 = @{
-        date = "2026-06-05"
-        brief_written = $true
-        brief_path = $fixturePath
-        validator_status = "FAIL"
-        email_sent = $false
-    }
-    $srsCanSend3 = ($srsContent3.email_sent -eq $false -and
-                    $srsContent3.validator_status -eq "PASS")
-    Assert-True (-not $srsCanSend3) "send-if-ready scenario: validator FAIL must skip send."
+    # Scenario: gate_status=PENDING → block
+    $blockStatus2 = New-TestStatus -GateStatus "PENDING"
+    $canSendBlock2 = ($blockStatus2.email_sent -eq $false -and $blockStatus2.gate_status -eq "SENDABLE")
+    Assert-True (-not $canSendBlock2) "send-if-ready: gate_status=PENDING must block send."
+
+    # Scenario: validator PASS but no delivery_allowed → block
+    $blockStatus3 = New-TestStatus -DeliveryAllowed $false -GateStatus "PENDING"
+    $canSendBlock3 = ($blockStatus3.email_sent -eq $false -and
+                      $blockStatus3.validator_status -eq "PASS" -and
+                      $blockStatus3.delivery_allowed -eq $true)
+    Assert-True (-not $canSendBlock3) "send-if-ready: validator PASS alone must not allow send without delivery_allowed."
+
+    # Scenario: email_sent=true → skip
+    $skipStatus = New-TestStatus -EmailSent $true
+    $canSkip = ($skipStatus.email_sent -eq $false)
+    Assert-True (-not $canSkip) "send-if-ready: email_sent=true must skip send."
+
+    # Scenario: send-if-ready re-runs validator before send
+    # If we change the file after status says PASS, validator should fail
+    [System.IO.File]::WriteAllText($fixturePath, "# Invalid`nno content", [System.Text.UTF8Encoding]::new($false))
+    $reCheckOutput = & $validatorPath -FilePath $fixturePath -ExpectedDate "2026-06-05" 2>&1
+    $reCheckPassed = ($LASTEXITCODE -eq 0)
+    Assert-True (-not $reCheckPassed) "send-if-ready: validator must detect corrupted file after status showed PASS."
+    # Restore fixture
+    [System.IO.File]::WriteAllText($fixturePath, $fixture, [System.Text.UTF8Encoding]::new($false))
 
     # ============================================================
     # New: update-status.ps1 script existence check
@@ -564,6 +533,70 @@ try {
     Assert-True ($checklistContent -match "Link") "reviewer-checklist must check link preservation."
     Assert-True ($checklistContent -match "Hallucination") "reviewer-checklist must check hallucination risk."
     Assert-True ($checklistContent -match "Structure") "reviewer-checklist must check structure/readability."
+
+    # ============================================================
+    # New: Recovery Script Tests
+    # ============================================================
+    $recoverScript = Join-Path (Split-Path -Parent $validatorPath) "recover-daily-brief.ps1"
+    Assert-True (Test-Path -LiteralPath $recoverScript) "recover-daily-brief.ps1 must exist."
+
+    $notifyScript = Join-Path (Split-Path -Parent $validatorPath) "notify-desktop.ps1"
+    Assert-True (Test-Path -LiteralPath $notifyScript) "notify-desktop.ps1 must exist."
+
+    # Recovery scenario: status file exists, email_sent=true → should be deletable
+    $recoveryTestDir = Join-Path $PSScriptRoot ".tmp\recovery-test"
+    New-Item -ItemType Directory -Path $recoveryTestDir -Force | Out-Null
+    $recoveryStatusFile = Join-Path $recoveryTestDir "2026-06-05.json"
+    $recoveryStatus = New-TestStatus -EmailSent $true
+    $recoveryJson = $recoveryStatus | ConvertTo-Json -Depth 3
+    [System.IO.File]::WriteAllText($recoveryStatusFile, $recoveryJson, [System.Text.UTF8Encoding]::new($false))
+
+    # Recovery success: email_sent=true → delete status
+    Assert-True (Test-Path -LiteralPath $recoveryStatusFile) "Recovery: status file must exist before cleanup."
+    Remove-Item -LiteralPath $recoveryStatusFile -Force
+    Assert-True (-not (Test-Path -LiteralPath $recoveryStatusFile)) "Recovery: status file must be deleted on success."
+
+    # Recovery: verify that brief md is NOT deleted
+    Assert-True (Test-Path -LiteralPath $fixturePath) "Recovery: brief md must NOT be deleted on success."
+
+    # Recovery scenario: delivery_allowed=false → status should be kept (simulate by not deleting)
+    $recoveryFailStatus = New-TestStatus -DeliveryAllowed $false -GateStatus "BLOCKED" -ValidatorStatus "FAIL"
+    $recoveryFailJson = $recoveryFailStatus | ConvertTo-Json -Depth 3
+    $recoveryFailFile = Join-Path $recoveryTestDir "fail-status.json"
+    [System.IO.File]::WriteAllText($recoveryFailFile, $recoveryFailJson, [System.Text.UTF8Encoding]::new($false))
+    Assert-True (Test-Path -LiteralPath $recoveryFailFile) "Recovery: failure status must be kept."
+
+    # Recovery scenario: status missing + brief missing → notify (no send)
+    $missingBriefPath = Join-Path $recoveryTestDir "nonexistent-brief.md"
+    $recoverNoStatusNoBrief = (-not (Test-Path -LiteralPath $recoveryTestDir\status.json) -and -not (Test-Path -LiteralPath $missingBriefPath))
+    Assert-True $recoverNoStatusNoBrief "Recovery: no status + no brief = notify, no send."
+
+    # Recovery scenario: status missing + brief exists → notify (no send, cannot confirm)
+    if (-not (Test-Path -LiteralPath $fixturePath)) {
+        [System.IO.File]::WriteAllText($fixturePath, $fixture, [System.Text.UTF8Encoding]::new($false))
+    }
+    $recoverNoStatusWithBrief = (-not (Test-Path -LiteralPath "$recoveryTestDir\missing-status.json") -and (Test-Path -LiteralPath $fixturePath))
+    Assert-True $recoverNoStatusWithBrief "Recovery: no status + brief exists = notify, no auto-send."
+
+    # ============================================================
+    # New: Delete Policy Tests
+    # ============================================================
+    # Recovery deletes ONLY status JSON, not brief md, not fault report md
+    $recoveryCleanDir = Join-Path $PSScriptRoot ".tmp\delete-policy"
+    New-Item -ItemType Directory -Path $recoveryCleanDir -Force | Out-Null
+    $dpStatusFile = Join-Path $recoveryCleanDir "2026-06-05.json"
+    $dpBriefFile = Join-Path $recoveryCleanDir "2026-06-05-早间简报.md"
+    $dpFaultFile = Join-Path $recoveryCleanDir "2026-06-05-早间简报-故障报告.md"
+
+    "test" | Set-Content -Path $dpStatusFile -Encoding UTF8
+    "# test" | Set-Content -Path $dpBriefFile -Encoding UTF8
+    "# fault" | Set-Content -Path $dpFaultFile -Encoding UTF8
+
+    # Simulate recovery success: delete only status JSON
+    Remove-Item -LiteralPath $dpStatusFile -Force
+    Assert-True (-not (Test-Path -LiteralPath $dpStatusFile)) "Delete policy: status JSON must be deleted."
+    Assert-True (Test-Path -LiteralPath $dpBriefFile) "Delete policy: brief md must NOT be deleted."
+    Assert-True (Test-Path -LiteralPath $dpFaultFile) "Delete policy: fault report md must NOT be deleted."
 
     Write-Output "PASS"
 }

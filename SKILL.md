@@ -82,9 +82,52 @@ Do not repeat successful research. Stop each research module as soon as its targ
   - failure: `YYYY-MM-DD-早间简报-故障报告.md`
 - The **status JSON file** under `status.root` is the sole metadata artifact. Do not create other metadata files.
 - Do not delete, archive, rename, or modify briefs or reports from other dates.
-- After each run, write a status file to `status.root/YYYY-MM-DD.json` with:
-  - `date`, `brief_written`, `brief_path`, `validator_status`, `reviewer_status`, `reviewer_detail`, `email_sent`, `error`, `updated_at`.
-- If `brief_written=true`, `validator_status=PASS`, and `email_sent=false`, a subsequent `send-if-ready` run may send the email and update `email_sent=true`.
+- After each run, write a status file to `status.root/YYYY-MM-DD.json` with the full status schema (see below).
+- The `send-if-ready` script is a sub-action of the 08:30 recovery job, not the final step of the 08:00 main task.
+
+### Status Schema
+
+```json
+{
+  "date": "yyyy-MM-dd",
+  "run_started": true,
+  "brief_written": false,
+  "brief_path": "",
+  "validator_status": "PENDING",
+  "reviewer_status": "PENDING",
+  "reviewer_detail": "",
+  "self_check_status": "SKIPPED",
+  "gate_status": "PENDING",
+  "delivery_allowed": false,
+  "delivery_reason": "",
+  "email_sent": false,
+  "sent_at": null,
+  "error": null,
+  "updated_at": ""
+}
+```
+
+Field semantics:
+- `run_started`: set true at the beginning of the 08:00 main task.
+- `brief_written`: file exists and is non-empty (independent of validator).
+- `validator_status`: `PASS` / `FAIL` / `PENDING`.
+- `reviewer_status`: `PASS` / `FIX` / `FAIL` / `UNAVAILABLE` / `PENDING`.
+- `self_check_status`: `PASS` / `FAIL` / `SKIPPED`.
+- `gate_status`: `PENDING` / `SENDABLE` / `BLOCKED`.
+- `delivery_allowed`: final gate decision. `true` only when all gates pass.
+- `delivery_reason`: descriptive string, e.g. `validator_pass_reviewer_pass`.
+- `sent_at`: ISO timestamp when email was sent (null if not sent).
+
+### 08:00 Main Task vs 08:30 Recovery
+
+| Aspect | 08:00 Main | 08:30 Recovery |
+|--------|-----------|----------------|
+| Agent | minimax/m2.7 | minimax/m2.7 |
+| Responsibility | Generate, validate, review, send, write status | Check status, recover if possible, clean up on success, notify on failure |
+| Status lifecycle | Start at init → update through stages → finalize | Read existing → delete on success → retain on failure |
+| send-if-ready | Not called | Called as sub-action when conditions met |
+| Desktop notification | Not required | Required on failure |
+| Cron independence | Runs own session | Separate cron job, no session dependency |
 
 ## Weather
 

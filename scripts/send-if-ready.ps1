@@ -1,10 +1,17 @@
 <#
 .SYNOPSIS
-  Send brief if ready — recovery script for interrupted cron runs.
+  Send brief if delivery is fully confirmed ready.
 
 .DESCRIPTION
-  Checks status file for today (or specified date). If brief exists,
-  validator PASS, and email_sent=false, sends the email and updates status.
+  Sub-action of recover-daily-brief.ps1. Checks status file for today (or
+  specified date). Only sends when ALL conditions are met:
+    brief_written=true
+    validator_status=PASS
+    delivery_allowed=true
+    gate_status=SENDABLE
+    email_sent=false
+    brief file exists and non-empty
+  Re-runs validator before send. If validator fails, does NOT send.
 
 .PARAMETER Date
   Date in yyyy-MM-dd format. Defaults to today in JST.
@@ -72,25 +79,34 @@ $statusFile = Join-Path $statusDir "$Date.json"
 # Check status file
 if (-not (Test-Path -LiteralPath $statusFile)) {
     Write-Output "STATUS_FILE_NOT_FOUND: $statusFile"
-    Write-Output "No status file for $Date. Nothing to send."
     exit 1
 }
 
 $status = Get-Content -LiteralPath $statusFile -Raw -Encoding UTF8 | ConvertFrom-Json
 
-# Check conditions
+# --- Gate condition checks ---
 if ($status.email_sent -eq $true -and -not $Force.IsPresent) {
     Write-Output "EMAIL_ALREADY_SENT: email_sent=true for $Date."
     exit 0
 }
 
 if ($status.brief_written -ne $true) {
-    Write-Output "BRIEF_NOT_WRITTEN: brief_written != true for $Date."
+    Write-Output "BLOCKED: brief_written != true"
     exit 1
 }
 
 if ($status.validator_status -ne "PASS") {
-    Write-Output "VALIDATOR_NOT_PASS: validator_status=$($status.validator_status) for $Date."
+    Write-Output "BLOCKED: validator_status=$($status.validator_status)"
+    exit 1
+}
+
+if ($status.delivery_allowed -ne $true) {
+    Write-Output "BLOCKED: delivery_allowed != true"
+    exit 1
+}
+
+if ($status.gate_status -ne "SENDABLE") {
+    Write-Output "BLOCKED: gate_status=$($status.gate_status), expected SENDABLE"
     exit 1
 }
 
@@ -107,11 +123,37 @@ if ($briefItem.Length -eq 0) {
     exit 1
 }
 
-# Conditions met: send email
-Write-Output "Conditions met for $Date: brief exists, validator PASS, email_sent=false"
-Write-Output "Sending email..."
+# --- Re-run validator before send ---
+$validatorPath = $config.validator.path
+if (-not (Test-Path -LiteralPath $validatorPath)) {
+    Write-Error "Validator not found: $validatorPath"
+    exit 2
+}
 
-# Build subject
+Write-Output "Re-running validator before send..."
+$validatorOutput = & $validatorPath -FilePath $briefPath -ExpectedDate $Date -TimeZone $config.validator_timezone_id 2>&1
+$validatorPassed = ($LASTEXITCODE -eq 0)
+
+if (-not $validatorPassed) {
+    Write-Output "VALIDATOR_REFAILED: validator no longer passes for $briefPath"
+
+    # Update status to BLOCKED
+    $status.gate_status = "BLOCKED"
+    $status.delivery_allowed = $false
+    $status.delivery_reason = "blocked_validator_refail_before_send"
+    $status.error = "send-if-ready: validator re-failed before send"
+    $status.updated_at = (Get-Date -Format "o")
+    $json = $status | ConvertTo-Json -Depth 3
+    [System.IO.File]::WriteAllText($statusFile, $json, [System.Text.UTF8Encoding]::new($false))
+
+    exit 1
+}
+
+Write-Output "Validator re-check PASS."
+
+# --- Conditions met: send email ---
+Write-Output "All conditions met. Sending email for $Date..."
+
 $dateObj = [datetime]::ParseExact($Date, "yyyy-MM-dd", $null)
 $subject = $dateObj.ToString($config.email.subject_format)
 
@@ -128,11 +170,12 @@ try {
 
         # Update status
         $status.email_sent = $true
-        $status.updated_at = (Get-Date -Format "o")
+        $status.sent_at = (Get-Date -Format "o")
         $status.error = $null
+        $status.updated_at = (Get-Date -Format "o")
         $json = $status | ConvertTo-Json -Depth 3
         [System.IO.File]::WriteAllText($statusFile, $json, [System.Text.UTF8Encoding]::new($false))
-        Write-Output "Status updated: email_sent=true"
+        Write-Output "Status updated: email_sent=true, sent_at=$(Get-Date -Format 'o')"
         exit 0
     }
     else {

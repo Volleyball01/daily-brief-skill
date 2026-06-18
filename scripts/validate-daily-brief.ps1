@@ -415,26 +415,32 @@ if (-not [string]::IsNullOrWhiteSpace($StatusRoot)) {
     else {
         [PSCustomObject]@{
             date = $dateForStatus
+            run_started = $true
             brief_written = $false
             brief_path = ""
-            validator_status = ""
-            reviewer_status = ""
+            validator_status = "PENDING"
+            reviewer_status = "PENDING"
             reviewer_detail = ""
+            self_check_status = "SKIPPED"
+            gate_status = "PENDING"
+            delivery_allowed = $false
+            delivery_reason = ""
             email_sent = $false
+            sent_at = $null
             error = $null
             updated_at = ""
         }
     }
 
     $status.brief_path = $FilePath
-    $status.brief_written = ($errors.Count -eq 0)
+    $status.brief_written = (Test-Path -LiteralPath $FilePath) -and ((Get-Item -LiteralPath $FilePath).Length -gt 0)
     $status.validator_status = if ($errors.Count -eq 0) { "PASS" } else { "FAIL" }
     $status.updated_at = (Get-Date -Format "o")
 
     if ($errors.Count -gt 0) {
         $status.error = ($errors -join "; ")
     }
-    elseif ($status.error -eq ($errors -join "; ")) {
+    else {
         $status.error = $null
     }
 
