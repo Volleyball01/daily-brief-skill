@@ -35,7 +35,7 @@ Do not repeat successful research. Stop each research module as soon as its targ
 - **Validator FAIL**: do not send. Generate fault report.
 - **Validator PASS + reviewer PASS**: send.
 - **Validator PASS + reviewer FIX**: main controller fixes reported issues once, re-runs validator, then sends on PASS.
-- **Validator PASS + reviewer timeout / 429 / no clear decision**: main controller self-checks for P0/P1 issues. If none found, send and record `reviewer_unavailable`. Do NOT re-poll or wait for reviewer.
+- **Validator PASS + reviewer timeout / 429 / no clear decision**: main controller self-checks for P0/P1 issues. If none found, send and record `reviewer_unavailable` with `delivery_reason=validator_pass_reviewer_unavailable_self_check_pass`. Do NOT re-poll or wait for reviewer.
 - **Reviewer FAIL with P0/P1 issues**: do not send. Generate fault report.
 
 ### Waiting Strategy (Reviewer)
@@ -235,7 +235,7 @@ Only P0/P1 issues in a `FAIL` verdict may block delivery. `FIX` must contain onl
 3. Validator PASS → launch GLM reviewer.
 4. Reviewer PASS → send.
 5. Reviewer FIX → main controller repairs reported issues once, re-runs validator, sends on PASS.
-6. Reviewer timeout/429/no decision → main controller self-checks for P0/P1. If clear, send and record `reviewer_unavailable`. Do not re-poll.
+6. Reviewer timeout/429/no decision → main controller self-checks for P0/P1. If clear, send and record `reviewer_unavailable` with `delivery_reason=validator_pass_reviewer_unavailable_self_check_pass`. Do not re-poll.
 7. Reviewer FAIL with P0/P1 → fault report, no send.
 8. Self-review by main controller is diagnostic only, does not replace reviewer.
 

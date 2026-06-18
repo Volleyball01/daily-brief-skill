@@ -48,7 +48,7 @@
 .PARAMETER Error
   Error description.
 
-.PARAMETER Verbose
+.PARAMETER ShowSummary
   Print status summary.
 
 .EXAMPLE
@@ -99,7 +99,7 @@ param(
     [string]$Error,
 
     [Parameter(Mandatory = $false)]
-    [switch]$Verbose
+    [switch]$ShowSummary
 )
 
 $ErrorActionPreference = "Stop"
@@ -169,6 +169,6 @@ $status.updated_at = (Get-Date -Format "o")
 $json = $status | ConvertTo-Json -Depth 3
 [System.IO.File]::WriteAllText($statusFile, $json, [System.Text.UTF8Encoding]::new($false))
 
-if ($Verbose) {
+if ($ShowSummary) {
     Write-Output "Status written: $statusFile"
 }

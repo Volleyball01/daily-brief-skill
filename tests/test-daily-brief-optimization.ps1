@@ -45,7 +45,7 @@ try {
     Assert-True ($config.reviewer.model.id -eq "z-ai/glm-5.1") "Reviewer model must be z-ai/glm-5.1."
     Assert-True ($config.reviewer.soft_gate -eq $true) "Reviewer must be a soft gate."
     Assert-True ($config.reviewer.pass_required_for_delivery -eq $false) "Reviewer PASS must not be required for delivery (soft gate)."
-    Assert-True ($config.reviewer.unavailable_policy -eq "mechanical_check_then_manual_review") "Reviewer unavailable_policy must require manual review after mechanical check."
+    Assert-True ($config.reviewer.unavailable_policy -eq "self_check_then_send") "Reviewer unavailable_policy must allow main-controller self-check fallback."
     Assert-True ($config.reviewer.checklist_path -match "reviewer-checklist\.md$") "Reviewer checklist path must point to reviewer-checklist.md."
     Assert-True ($config.reviewer.polling.forbid_continuous_polling -eq $true) "Reviewer polling must forbid continuous polling."
     Assert-True ($config.reviewer.polling.max_checks -eq 3) "Reviewer polling max_checks must be 3."
@@ -81,6 +81,13 @@ try {
     Assert-True ($config.recovery.notify_on_failure -eq $true) "Recovery must notify on failure."
     Assert-True (Test-Path -LiteralPath $cronReferencePath) "cron-jobs.json reference must exist."
     $cronReference = Get-Content -LiteralPath $cronReferencePath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $mainJob = $cronReference.jobs | Where-Object { $_.id -eq "studio_job_63" } | Select-Object -First 1
+    Assert-True ($null -ne $mainJob) "cron reference must include studio_job_63 main daily-brief job."
+    Assert-True ($mainJob.enabled -eq $true) "Main daily-brief cron reference must remain enabled."
+    Assert-True ($mainJob.prompt -match "prompt\\prompt\.md") "Main cron prompt must reference prompt.md instead of embedding full rules."
+    Assert-True ($mainJob.prompt -match "validator_pass_reviewer_unavailable_self_check_pass") "Main cron prompt must use the self-check fallback delivery reason."
+    Assert-True ($mainJob.prompt.Length -lt 2000) "Main cron prompt must stay compact to avoid duplicating the full prompt."
+    Assert-True ($mainJob.executor.prompt -eq $mainJob.prompt) "Main cron executor prompt must match the compact top-level prompt."
     $recoveryJob = $cronReference.jobs | Where-Object { $_.id -eq "studio_job_64" } | Select-Object -First 1
     Assert-True ($null -ne $recoveryJob) "cron reference must include studio_job_64 recovery job."
     Assert-True ($recoveryJob.schedule -eq "30 8 * * *") "Recovery cron schedule must be 08:30 JST."
@@ -159,6 +166,8 @@ try {
     Assert-True ($prompt -match 'reviewer 是软门禁') "Prompt must state reviewer is soft gate."
     Assert-True ($prompt -notmatch 'validator `PASS` \+ MiniMax reviewer `PASS`') "Prompt must not require both validator and MiniMax PASS."
     Assert-True ($prompt -match 'P0/P1') "Prompt must reference P0/P1 severity."
+    Assert-True ($prompt -match 'validator_pass_reviewer_unavailable_self_check_pass') "Prompt must use the self-check fallback delivery reason."
+    Assert-True ($prompt -notmatch '只做机械复检并记录 `reviewer_unavailable`') "Prompt must not keep the manual-review-only reviewer-unavailable policy."
     Assert-True ($prompt -match "不发送，生成故障报告") "Prompt must block delivery on hard gate failure."
 
     # New waiting strategy
@@ -222,6 +231,7 @@ try {
     Assert-True ($skill -match "Do not delete, archive, rename, or modify briefs or reports from other dates") "Skill must protect briefs from other dates."
     Assert-True ($skill -match "unresolved validator failure") "Skill must include unresolved validator failure."
     Assert-True ($skill -match "reviewer unavailable") "Skill must include reviewer unavailable."
+    Assert-True ($skill -match "validator_pass_reviewer_unavailable_self_check_pass") "Skill must use the self-check fallback delivery reason."
     Assert-True ($skill -match "only when running manually, in dry-run or debug mode") "Skill must limit run summary to manual/dry-run/debug/failure."
     Assert-True ($skill -match "正式简报未通过自动发送门禁") "Skill must use the new failure email body."
     Assert-True ($skill -match "\.tmp-") "Skill must define .tmp- prefix for temporary drafts."
@@ -236,6 +246,8 @@ try {
     Assert-True ($callGuide -notmatch "(?<!-)-Subject") "Call guide must not use single-dash -Subject."
     Assert-True ($callGuide -match "validator 是硬门禁") "Call guide must state validator is hard gate."
     Assert-True ($callGuide -match "reviewer 是软门禁") "Call guide must state reviewer is soft gate."
+    Assert-True ($callGuide -match "主控做 P0/P1 内容自检") "Call guide must document self-check fallback for reviewer unavailable."
+    Assert-True ($callGuide -notmatch "只做机械复检，不自动发送") "Call guide must not keep the manual-review-only reviewer-unavailable policy."
     Assert-True ($callGuide -match "send-if-ready") "Call guide must mention send-if-ready."
 
     New-Item -ItemType Directory -Path $fixtureRoot -Force | Out-Null
@@ -527,6 +539,9 @@ try {
     # ============================================================
     $updateStatusScript = Join-Path (Split-Path -Parent $validatorPath) "update-status.ps1"
     Assert-True (Test-Path -LiteralPath $updateStatusScript) "update-status.ps1 must exist."
+    $updateStatusContent = Get-Content -LiteralPath $updateStatusScript -Raw -Encoding UTF8
+    Assert-True ($updateStatusContent -notmatch '\[switch\]\$Verbose') "update-status.ps1 must not define a custom -Verbose parameter."
+    Assert-True ($updateStatusContent -match '\[switch\]\$ShowSummary') "update-status.ps1 must expose ShowSummary for optional status output."
 
     # ============================================================
     # New: reviewer-checklist.md existence check
@@ -601,6 +616,50 @@ try {
     }
     $recoverNoStatusWithBrief = (-not (Test-Path -LiteralPath "$recoveryTestDir\missing-status.json") -and (Test-Path -LiteralPath $fixturePath))
     Assert-True $recoverNoStatusWithBrief "Recovery: no status + brief exists = notify, no auto-send."
+
+    # Recovery integration: validator FAIL/PENDING -> mechanical fix passes, reviewer not approved -> keep PENDING and do not send
+    $recoveryIntegrationRoot = Join-Path $PSScriptRoot ".tmp\recovery-integration"
+    $recoveryIntegrationOutput = Join-Path $recoveryIntegrationRoot "output"
+    $recoveryIntegrationStatus = Join-Path $recoveryIntegrationRoot "status"
+    $recoveryIntegrationConfig = Join-Path $recoveryIntegrationRoot "config.json"
+    New-Item -ItemType Directory -Path (Join-Path $recoveryIntegrationOutput "2026-06") -Force | Out-Null
+    New-Item -ItemType Directory -Path $recoveryIntegrationStatus -Force | Out-Null
+    $tempConfig = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $tempConfig.output.root = $recoveryIntegrationOutput
+    $tempConfig.status.root = $recoveryIntegrationStatus
+    [System.IO.File]::WriteAllText($recoveryIntegrationConfig, ($tempConfig | ConvertTo-Json -Depth 20), [System.Text.UTF8Encoding]::new($false))
+
+    $recoveryFixDate = "2026-06-05"
+    $recoveryFixBrief = Join-Path $recoveryIntegrationOutput "2026-06\$recoveryFixDate-早间简报.md"
+    $mechanicallyBadFixture = $fixture -replace "最高 25℃", "最高 X℃"
+    [System.IO.File]::WriteAllText($recoveryFixBrief, $mechanicallyBadFixture, [System.Text.UTF8Encoding]::new($false))
+    $recoveryFixStatus = New-TestStatus -BriefPath $recoveryFixBrief -ValidatorStatus "FAIL" -ReviewerStatus "PENDING" -GateStatus "PENDING" -DeliveryAllowed $false -DeliveryReason ""
+    [System.IO.File]::WriteAllText((Join-Path $recoveryIntegrationStatus "$recoveryFixDate.json"), ($recoveryFixStatus | ConvertTo-Json -Depth 3), [System.Text.UTF8Encoding]::new($false))
+    $recoveryFixOutput = & $recoverScript -Date $recoveryFixDate -ConfigPath $recoveryIntegrationConfig 2>&1
+    Assert-True ($LASTEXITCODE -eq 1) "Recovery integration must exit 1 when mechanical fix passes but reviewer is not approved."
+    Assert-True (($recoveryFixOutput -join "`n") -match "MANUAL_REVIEW_REQUIRED_AFTER_FIX") "Recovery integration must report manual review required after validator fix."
+    $recoveryFixStatusAfter = Get-Content -LiteralPath (Join-Path $recoveryIntegrationStatus "$recoveryFixDate.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert-True ($recoveryFixStatusAfter.validator_status -eq "PASS") "Recovery integration must update validator_status to PASS after mechanical fix."
+    Assert-True ($recoveryFixStatusAfter.gate_status -eq "PENDING") "Recovery integration must keep gate_status=PENDING without reviewer approval."
+    Assert-True ($recoveryFixStatusAfter.delivery_allowed -eq $false) "Recovery integration must not allow delivery without reviewer approval."
+    Assert-True ($recoveryFixStatusAfter.delivery_reason -eq "manual_review_required_after_recovery_fix") "Recovery integration must record manual review reason after validator fix."
+    Assert-True ((Get-Content -LiteralPath $recoveryFixBrief -Raw -Encoding UTF8) -match "最高 --℃") "Recovery integration must persist the mechanical placeholder fix."
+
+    # Recovery integration: stale FAIL/PENDING status but validator passes now -> update PASS, keep PENDING, avoid UNKNOWN_STATE
+    $staleDate = "2026-06-06"
+    $staleBrief = Join-Path $recoveryIntegrationOutput "2026-06\$staleDate-早间简报.md"
+    [System.IO.File]::WriteAllText($staleBrief, $noNewsFixture, [System.Text.UTF8Encoding]::new($false))
+    $staleStatus = New-TestStatus -BriefPath $staleBrief -ValidatorStatus "PENDING" -ReviewerStatus "PENDING" -GateStatus "PENDING" -DeliveryAllowed $false -DeliveryReason ""
+    [System.IO.File]::WriteAllText((Join-Path $recoveryIntegrationStatus "$staleDate.json"), ($staleStatus | ConvertTo-Json -Depth 3), [System.Text.UTF8Encoding]::new($false))
+    $staleOutput = & $recoverScript -Date $staleDate -ConfigPath $recoveryIntegrationConfig 2>&1
+    Assert-True ($LASTEXITCODE -eq 1) "Recovery stale-status integration must exit 1 while waiting for manual gate."
+    Assert-True (($staleOutput -join "`n") -match "STALE_VALIDATOR_STATUS") "Recovery stale-status integration must report stale validator status."
+    Assert-True (($staleOutput -join "`n") -notmatch "UNKNOWN_STATE") "Recovery stale-status integration must not fall through to UNKNOWN_STATE."
+    $staleStatusAfter = Get-Content -LiteralPath (Join-Path $recoveryIntegrationStatus "$staleDate.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert-True ($staleStatusAfter.validator_status -eq "PASS") "Recovery stale-status integration must update validator_status to PASS."
+    Assert-True ($staleStatusAfter.gate_status -eq "PENDING") "Recovery stale-status integration must keep gate_status=PENDING."
+    Assert-True ($staleStatusAfter.delivery_allowed -eq $false) "Recovery stale-status integration must not allow delivery."
+    Assert-True ($staleStatusAfter.delivery_reason -eq "manual_review_required_after_stale_validator_status") "Recovery stale-status integration must record stale validator manual-review reason."
 
     # ============================================================
     # New: Delete Policy Tests
