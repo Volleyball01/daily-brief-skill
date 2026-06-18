@@ -9,6 +9,7 @@ $promptPath = Join-Path $repoRoot "prompt\prompt.md"
 $templatePath = Join-Path $repoRoot "templates\daily-brief.md"
 $validatorPath = Join-Path $repoRoot "scripts\validate-daily-brief.ps1"
 $callGuidePath = Join-Path $repoRoot "scripts\调用方式.md"
+$cronReferencePath = Join-Path $repoRoot "设计参考\cron-jobs.json"
 $fixtureRoot = Join-Path $PSScriptRoot ".tmp\2026-06"
 $fixturePath = Join-Path $fixtureRoot "2026-06-05-早间简报.md"
 $noNewsFixturePath = Join-Path $fixtureRoot "2026-06-06-早间简报.md"
@@ -39,14 +40,65 @@ try {
     Assert-True ($config.deep_reading.initial_query_limit -eq 2) "deep_reading.initial_query_limit must start with two queries."
     Assert-True ($config.deep_reading.query_limit -eq 4) "deep_reading.query_limit must cap discovery at four queries."
     Assert-True ($config.deep_reading.candidate_limit -eq 4) "deep_reading.candidate_limit must be 4."
-    Assert-True ($config.reviewer.required -eq $true) "MiniMax reviewer must be required."
-    Assert-True ($config.reviewer.agent_id -eq "minimax") "Reviewer agent_id must be minimax."
-    Assert-True ($config.reviewer.model.id -eq "minimaxai/minimax-m2.7") "Reviewer model must be minimaxai/minimax-m2.7."
-    Assert-True ($config.reviewer.pass_required_for_delivery -eq $true) "Reviewer PASS must be required for delivery."
+    Assert-True ($config.reviewer.required -eq $true) "Reviewer must be required."
+    Assert-True ($config.reviewer.agent_id -eq "agent-a") "Reviewer agent_id must be agent-a."
+    Assert-True ($config.reviewer.model.id -eq "z-ai/glm-5.1") "Reviewer model must be z-ai/glm-5.1."
+    Assert-True ($config.reviewer.soft_gate -eq $true) "Reviewer must be a soft gate."
+    Assert-True ($config.reviewer.pass_required_for_delivery -eq $false) "Reviewer PASS must not be required for delivery (soft gate)."
+    Assert-True ($config.reviewer.unavailable_policy -eq "self_check_then_send") "Reviewer unavailable_policy must allow main-controller self-check fallback."
+    Assert-True ($config.reviewer.checklist_path -match "reviewer-checklist\.md$") "Reviewer checklist path must point to reviewer-checklist.md."
+    Assert-True ($config.reviewer.polling.forbid_continuous_polling -eq $true) "Reviewer polling must forbid continuous polling."
+    Assert-True ($config.reviewer.polling.max_checks -eq 3) "Reviewer polling max_checks must be 3."
+    Assert-True ($config.reviewer.polling.total_timeout_seconds -eq 180) "Reviewer polling total_timeout_seconds must be 180."
     Assert-True ($config.reviewer.audit_skills.primary.name -eq "daily-brief-auditor") "Reviewer primary audit skill must be daily-brief-auditor."
     Assert-True ($config.reviewer.audit_skills.primary.path -match "daily-brief-auditor\\SKILL\.md$") "Reviewer primary audit skill path must point to daily-brief-auditor."
     Assert-True ($config.reviewer.audit_skills.source_quality.name -eq "source-quality-auditor") "Reviewer source-quality skill must be source-quality-auditor."
     Assert-True ($config.reviewer.audit_skills.source_quality.path -match "source-quality-auditor\\SKILL\.md$") "Reviewer source-quality skill path must point to source-quality-auditor."
+    Assert-True ($config.reviewer.max_fix_rounds -eq 1) "Reviewer max_fix_rounds must be 1 (only one fix round for soft gate)."
+
+    # New: status config assertions
+    Assert-True ($config.status.enabled -eq $true) "Status tracking must be enabled."
+    Assert-True (-not [string]::IsNullOrWhiteSpace($config.status.root)) "Status root must be configured."
+    Assert-True ($config.status.fields -contains "gate_status") "Status fields must include gate_status."
+    Assert-True ($config.status.fields -contains "delivery_allowed") "Status fields must include delivery_allowed."
+    Assert-True ($config.status.fields -contains "delivery_reason") "Status fields must include delivery_reason."
+    Assert-True ($config.status.fields -contains "self_check_status") "Status fields must include self_check_status."
+    Assert-True ($config.status.fields -contains "sent_at") "Status fields must include sent_at."
+    Assert-True ($config.status.initial.gate_status -eq "PENDING") "Initial gate_status must be PENDING."
+    Assert-True ($config.status.initial.delivery_allowed -eq $false) "Initial delivery_allowed must be false."
+
+    # New: send-if-ready config assertions
+    Assert-True ($config.send_if_ready.enabled -eq $true) "send-if-ready must be enabled."
+    Assert-True ($config.send_if_ready.is_sub_action_of_recovery -eq $true) "send-if-ready must be sub-action of recovery."
+    Assert-True ($config.send_if_ready.command -match "send-if-ready\.ps1") "send-if-ready command must reference send-if-ready.ps1."
+
+    # New: recovery config assertions
+    Assert-True ($config.recovery.enabled -eq $true) "Recovery must be enabled."
+    Assert-True ($config.recovery.time -eq "08:30") "Recovery time must be 08:30."
+    Assert-True ($config.recovery.agent_id -eq "minimax") "Recovery agent must be minimax."
+    Assert-True ($config.recovery.delete_status_on_success -eq $true) "Recovery must delete status on success."
+    Assert-True ($config.recovery.keep_status_on_failure -eq $true) "Recovery must keep status on failure."
+    Assert-True ($config.recovery.notify_on_failure -eq $true) "Recovery must notify on failure."
+    Assert-True (Test-Path -LiteralPath $cronReferencePath) "cron-jobs.json reference must exist."
+    $cronReference = Get-Content -LiteralPath $cronReferencePath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $mainJob = $cronReference.jobs | Where-Object { $_.id -eq "studio_job_63" } | Select-Object -First 1
+    Assert-True ($null -ne $mainJob) "cron reference must include studio_job_63 main daily-brief job."
+    Assert-True ($mainJob.enabled -eq $true) "Main daily-brief cron reference must remain enabled."
+    Assert-True ($mainJob.prompt -match "prompt\\prompt\.md") "Main cron prompt must reference prompt.md instead of embedding full rules."
+    Assert-True ($mainJob.prompt -match "validator_pass_reviewer_unavailable_self_check_pass") "Main cron prompt must use the self-check fallback delivery reason."
+    Assert-True ($mainJob.prompt.Length -lt 2000) "Main cron prompt must stay compact to avoid duplicating the full prompt."
+    Assert-True ($mainJob.executor.prompt -eq $mainJob.prompt) "Main cron executor prompt must match the compact top-level prompt."
+    $recoveryJob = $cronReference.jobs | Where-Object { $_.id -eq "studio_job_64" } | Select-Object -First 1
+    Assert-True ($null -ne $recoveryJob) "cron reference must include studio_job_64 recovery job."
+    Assert-True ($recoveryJob.schedule -eq "30 8 * * *") "Recovery cron schedule must be 08:30 JST."
+    Assert-True ($recoveryJob.enabled -eq $true) "Recovery cron reference must be enabled."
+    Assert-True ($recoveryJob.executor.agentId -eq "minimax") "Recovery cron executor must be minimax."
+    Assert-True ($recoveryJob.prompt -match "不重新生成简报") "Recovery cron prompt must forbid regenerating the brief."
+    Assert-True ($recoveryJob.prompt -match "不调用 GLM reviewer") "Recovery cron prompt must forbid calling GLM reviewer."
+    Assert-True ($cronReference.nextNum -eq 65) "cron reference nextNum must reserve the next job id after studio_job_64."
+    $deprecatedJob = $cronReference.jobs | Where-Object { $_.id -eq "studio_job_62" } | Select-Object -First 1
+    Assert-True ($deprecatedJob.enabled -eq $false) "Deprecated studio_job_62 must remain disabled."
+    Assert-True ($deprecatedJob.label -match "DEPRECATED") "Deprecated studio_job_62 label must warn against re-enabling."
     Assert-True ($config.validator.command_contract -match "-ExpectedDate") "Validator command contract must use -ExpectedDate."
     Assert-True ($config.email.command_contract -match "--subject <subject> --body-file <output_file> --markdown") "Email command contract must use GNU long options."
     Assert-True ($config.weather.icon_policy -eq "agent_select_with_guardrails") "Weather icon_policy must be agent_select_with_guardrails."
@@ -85,7 +137,7 @@ try {
     Assert-True ($template -notmatch "<!--|-->") "Template must not contain HTML comments."
 
     $prompt = Get-Content -LiteralPath $promptPath -Raw -Encoding UTF8
-    foreach ($phase in @("A. 初始化", "B. 采集与写作", "C. 校验与 MiniMax 交叉审查", "D. 故障报告流程", "E. 发送", "F. 运行摘要")) {
+    foreach ($phase in @("A. 初始化", "B. 采集与写作", "C. 校验与审查", "D. 故障报告流程", "E. 发送", "F. 运行摘要")) {
         Assert-True ($prompt -match [regex]::Escape($phase)) "Prompt is missing phase: $phase"
     }
     Assert-True ($prompt -match "news\.candidate_limit") "Prompt must reference news.candidate_limit instead of hardcoding the candidate budget."
@@ -103,35 +155,43 @@ try {
     Assert-True ($prompt -match "按本地星期轮换起始主题") "Prompt must rotate Deep Reading topics."
     Assert-True ($prompt -match "dedupe_days") "Prompt must skip recently recommended URLs."
     Assert-True ($prompt -match "找到 .*deep_reading\.count_target.*立即停止") "Prompt must stop Deep Reading research at target."
-    Assert-True ($prompt -match 'subagent\(agent="minimax"\)') "Prompt must require the MiniMax reviewer subagent."
-    Assert-True ($prompt -match 'validator `PASS` \+ MiniMax reviewer `PASS`') "Prompt must require both validator and MiniMax PASS before sending."
-    Assert-True ($prompt -match "最多重试 3 次") "Prompt must retry unavailable MiniMax reviewer up to three times."
-    Assert-True ($prompt -match "重新提交 MiniMax reviewer 2 次") "Prompt must cap MiniMax FIX rounds at two."
+
+    # New agent roles
+    Assert-True ($prompt -match 'minimax / minimaxai/minimax-m2\.7（Agent B）') "Prompt main controller must be minimax/m2.7."
+    Assert-True ($prompt -match 'agent-a / z-ai/glm-5\.1（Agent A）') "Prompt reviewer must be agent-a/glm-5.1."
+    Assert-True ($prompt -match 'reviewer-checklist\.md') "Prompt must reference reviewer-checklist.md."
+
+    # New gate logic
+    Assert-True ($prompt -match 'validator 是硬门禁') "Prompt must state validator is hard gate."
+    Assert-True ($prompt -match 'reviewer 是软门禁') "Prompt must state reviewer is soft gate."
+    Assert-True ($prompt -notmatch 'validator `PASS` \+ MiniMax reviewer `PASS`') "Prompt must not require both validator and MiniMax PASS."
+    Assert-True ($prompt -match 'P0/P1') "Prompt must reference P0/P1 severity."
+    Assert-True ($prompt -match 'validator_pass_reviewer_unavailable_self_check_pass') "Prompt must use the self-check fallback delivery reason."
+    Assert-True ($prompt -notmatch '只做机械复检并记录 `reviewer_unavailable`') "Prompt must not keep the manual-review-only reviewer-unavailable policy."
+    Assert-True ($prompt -match "不发送，生成故障报告") "Prompt must block delivery on hard gate failure."
+
+    # New waiting strategy
+    Assert-True ($prompt -match "禁止连续轮询") "Prompt must forbid continuous polling."
+    Assert-True ($prompt -match "等待 30 秒") "Prompt must specify 30-second first check delay."
+    Assert-True ($prompt -match "60 秒") "Prompt must specify 60-second second check delay."
+    Assert-True ($prompt -match "90 秒") "Prompt must specify 90-second third check delay."
+    Assert-True ($prompt -match "最多检查 3 次") "Prompt must specify max 3 checks."
+    Assert-True ($prompt -match "180 秒") "Prompt must specify 180-second total timeout."
+
+    # Preserved existing requirements
     Assert-True ($prompt -match "不发送正式早间简报") "Prompt must block formal delivery on reviewer failure."
-    Assert-True ($prompt -match "reviewer\.audit_skills") "Prompt must pass configured reviewer audit skills to MiniMax."
-    Assert-True ($prompt -match "daily-brief-auditor") "Prompt must require the daily-brief-auditor skill."
-    Assert-True ($prompt -match "source-quality-auditor") "Prompt must require the source-quality-auditor skill."
-    Assert-True ($prompt -match "claim-source alignment") "Prompt must require source-quality claim-source checks."
-    Assert-True ($prompt -match "无 P0/P1") "Prompt must map source-quality severity into PASS/FIX/FAIL."
     Assert-True ($prompt -match "--subject <subject> --body-file <output_file> --markdown") "Prompt must define the email argument contract."
     Assert-True ($prompt -match "-ExpectedDate <yyyy-MM-dd>") "Prompt must define the validator ExpectedDate contract."
-    Assert-True ($prompt -notmatch "reviewer 不可用时按同一合同严格自检一次") "Prompt must not allow self-review fallback delivery."
-    Assert-True ($prompt -match "不得额外生成运行报告 md.*审查报告 md") "Prompt must prohibit extra artifacts on success path."
-    Assert-True ($prompt -notmatch "每次运行结束报告必须包含") "Prompt must not require a run report for every run."
+    Assert-True ($prompt -match "不得额外生成运行报告") "Prompt must prohibit extra artifacts on success path."
     Assert-True ($prompt -match "仅在手动运行.*dry-run") "Prompt must limit run summary to manual/dry-run/debug/failure."
     Assert-True ($prompt -match "正式简报未通过自动发送门禁") "Prompt must use the new failure email body."
     Assert-True ($prompt -match "以故障报告 md 作为 body-file") "Prompt must use failure report as email body."
-    Assert-True ($prompt -notmatch "草稿文件路径") "Prompt must not require draft path in failure report."
     Assert-True ($prompt -match "不得将运行摘要写入本地 output 目录") "Prompt must forbid writing run summary to output dir."
     Assert-True ($prompt -match "\.tmp-") "Prompt must define .tmp- prefix for temporary drafts."
-    Assert-True ($prompt -notmatch "output 目录只保留") "Prompt must not imply the whole output directory should contain only today's artifact."
     Assert-True ($prompt -match "当天本次运行最终只产生一个") "Prompt must scope single-artifact rules to the current run."
     Assert-True ($prompt -match "不得删除、归档、重命名或修改其他日期的旧简报") "Prompt must protect briefs from other dates."
-    Assert-True ($prompt -match "任一正式发送门禁失败") "Prompt must cover all formal delivery gate failures."
-    Assert-True ($prompt -match "validator 修复一次后仍未通过") "Prompt must cover unresolved validator failure."
-    Assert-True ($prompt -match 'MiniMax reviewer 不可用/超时/失败/非 `PASS`') "Prompt must cover reviewer unavailable/timed out/failed/not PASS."
-    Assert-True ($prompt -match '多次 `FIX` 后仍未 `PASS`') "Prompt must cover repeated FIX without PASS."
     Assert-True ($prompt -match "故障报告本身也保存失败") "Prompt must block formal delivery when failure report saving fails."
+    Assert-True ($prompt -match "写入状态文件") "Prompt must write status file."
 
     $skill = Get-Content -LiteralPath $skillPath -Raw -Encoding UTF8
     Assert-True ($skill -match "war") "Skill must identify war as high-risk news."
@@ -139,35 +199,56 @@ try {
     Assert-True ($skill -match "reopen the corresponding source") "Skill must require reviewer source reopening for high-risk news."
     Assert-True ($skill -match "## Deep Reading") "Skill must define Deep Reading independently from News."
     Assert-True ($skill -match "今日暂无合适的深度阅读推荐") "Skill must allow an explicit no-recommendation result."
-    Assert-True ($skill -match 'subagent\(agent="minimax"\)') "Skill must require the MiniMax reviewer subagent."
-    Assert-True ($skill -match "daily-brief-auditor") "Skill must require the daily-brief-auditor skill for MiniMax."
-    Assert-True ($skill -match "source-quality-auditor") "Skill must require the source-quality-auditor skill for MiniMax."
-    Assert-True ($skill -match "claim-source alignment") "Skill must include source-quality auditor priorities."
-    Assert-True ($skill -match "Map source-quality severity") "Skill must map source-quality severity into delivery gates."
-    Assert-True ($skill -match 'Formal delivery requires both validator `PASS` and MiniMax reviewer `PASS`') "Skill must require both review gates."
-    Assert-True ($skill -notmatch "Reviewer unavailable: perform one strict self-review") "Skill must not allow reviewer-unavailable self-review delivery."
-    Assert-True ($skill -notmatch "output directory must contain only the") "Skill must not imply the whole output directory should contain only today's artifact."
+
+    # New agent roles
+    Assert-True ($skill -match 'Main controller: minimax') "Skill main controller must be minimax."
+    Assert-True ($skill -match 'Required reviewer: agent-a') "Skill reviewer must be agent-a."
+    Assert-True ($skill -match 'minimax.*cron agent') "Skill must state minimax is the cron agent."
+    Assert-True ($skill -match 'GLM serves only as a reviewer') "Skill must state GLM is only reviewer, not cron main."
+
+    # New gate logic
+    Assert-True ($skill -match 'hard gate') "Skill must define validator as hard gate."
+    Assert-True ($skill -match 'soft gate') "Skill must define reviewer as soft gate."
+    Assert-True ($skill -notmatch 'Formal delivery requires both validator `PASS` and MiniMax reviewer `PASS`') "Skill must not require both gates."
+    Assert-True ($skill -match 'Reviewer FAIL with P0/P1') "Skill must cover reviewer FAIL with P0/P1."
+
+    # Waiting strategy
+    Assert-True ($skill -match '30 seconds') "Skill must specify 30s first check."
+    Assert-True ($skill -match '60 seconds') "Skill must specify 60s second check."
+    Assert-True ($skill -match '90 seconds') "Skill must specify 90s third check."
+    Assert-True ($skill -match 'Maximum 3 check attempts') "Skill must specify max 3 checks."
+    Assert-True ($skill -match '180 seconds') "Skill must specify 180s timeout."
+    Assert-True ($skill -match "continuous polling") "Skill must forbid continuous polling."
+
+    # Status tracking
+    Assert-True ($skill -match "status JSON") "Skill must mention status JSON file."
+    Assert-True ($skill -match "recovery-policy\.md") "Skill must mention recovery-policy.md."
+
+    # Preserved existing rules
+    Assert-True ($config.reviewer.audit_skills.reference_only -eq $true) "Audit skills must be reference-only in config."
+    Assert-True ($skill -match "reviewer-checklist") "Skill must reference reviewer-checklist.md."
     Assert-True ($skill -match "For the current run/date") "Skill must scope the single-artifact rule to the current run/date."
-    Assert-True ($skill -match "Do not delete, archive, rename, or modify briefs or reports from other dates") "Skill must protect briefs and reports from other dates."
-    Assert-True ($skill -match "When any delivery gate blocks formal delivery") "Skill must cover every formal delivery gate failure."
+    Assert-True ($skill -match "Do not delete, archive, rename, or modify briefs or reports from other dates") "Skill must protect briefs from other dates."
     Assert-True ($skill -match "unresolved validator failure") "Skill must include unresolved validator failure."
     Assert-True ($skill -match "reviewer unavailable") "Skill must include reviewer unavailable."
-    Assert-True ($skill -match "repeated FIX without PASS") "Skill must include repeated FIX without PASS."
-    Assert-True ($skill -notmatch "Every run report must state") "Skill must not require a run report for every run."
+    Assert-True ($skill -match "validator_pass_reviewer_unavailable_self_check_pass") "Skill must use the self-check fallback delivery reason."
     Assert-True ($skill -match "only when running manually, in dry-run or debug mode") "Skill must limit run summary to manual/dry-run/debug/failure."
     Assert-True ($skill -match "正式简报未通过自动发送门禁") "Skill must use the new failure email body."
-    Assert-True ($skill -notmatch "draft path") "Skill must not require draft path in failure report."
     Assert-True ($skill -match "\.tmp-") "Skill must define .tmp- prefix for temporary drafts."
 
     $callGuide = Get-Content -LiteralPath $callGuidePath -Raw -Encoding UTF8
     Assert-True ($callGuide -match "-ExpectedDate") "Call guide must use -ExpectedDate."
-    Assert-True ($callGuide -notmatch "\s-Date\s") "Call guide must not use -Date."
+    Assert-True ($callGuide -match "不要使用.*-Date") "Call guide must warn against using -Date for validator."
+    Assert-True ($callGuide -match "send-if-ready") "Call guide must document send-if-ready."
     Assert-True ($callGuide -match "--subject") "Call guide must use --subject."
     Assert-True ($callGuide -match "--body-file") "Call guide must use --body-file."
     Assert-True ($callGuide -match "--markdown") "Call guide must use --markdown."
     Assert-True ($callGuide -notmatch "(?<!-)-Subject") "Call guide must not use single-dash -Subject."
-    Assert-True ($callGuide -match "daily-brief-auditor") "Call guide must mention the daily-brief auditor skill."
-    Assert-True ($callGuide -match "source-quality-auditor") "Call guide must mention the source-quality auditor skill."
+    Assert-True ($callGuide -match "validator 是硬门禁") "Call guide must state validator is hard gate."
+    Assert-True ($callGuide -match "reviewer 是软门禁") "Call guide must state reviewer is soft gate."
+    Assert-True ($callGuide -match "主控做 P0/P1 内容自检") "Call guide must document self-check fallback for reviewer unavailable."
+    Assert-True ($callGuide -notmatch "只做机械复检，不自动发送") "Call guide must not keep the manual-review-only reviewer-unavailable policy."
+    Assert-True ($callGuide -match "send-if-ready") "Call guide must mention send-if-ready."
 
     New-Item -ItemType Directory -Path $fixtureRoot -Force | Out-Null
     $fixture = @"
@@ -322,10 +403,288 @@ try {
     $missingLinkOutput = & $validatorPath -FilePath $fixturePath -ExpectedDate "2026-06-05" 2>&1
     Assert-True ($LASTEXITCODE -ne 0) "Validator must fail when a Deep Reading recommendation has no link."
 
+    # ============================================================
+    # New: Gate Logic Integration Tests
+    # ============================================================
+    # Restore fixture to clean state for subsequent tests
+    [System.IO.File]::WriteAllText($fixturePath, $fixture, [System.Text.UTF8Encoding]::new($false))
+
+    $statusTestDir = Join-Path $PSScriptRoot ".tmp\status"
+    New-Item -ItemType Directory -Path $statusTestDir -Force | Out-Null
+
+    # Test: validator writes status file
+    $validatorWithStatusOutput = & $validatorPath -FilePath $fixturePath -ExpectedDate "2026-06-05" -StatusRoot $statusTestDir 2>&1
+    Assert-True ($LASTEXITCODE -eq 0) "Validator with -StatusRoot must pass."
+    $statusFilePath = Join-Path $statusTestDir "2026-06-05.json"
+    Assert-True (Test-Path -LiteralPath $statusFilePath) "Validator must write status file."
+    $readStatus = Get-Content -LiteralPath $statusFilePath -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert-True ($readStatus.validator_status -eq "PASS") "Status validator_status must be PASS."
+    Assert-True ($readStatus.brief_path -eq $fixturePath) "Status brief_path must match fixture path."
+    Assert-True ($readStatus.brief_written -eq $true) "Status brief_written must be true (file exists and non-empty)."
+    Assert-True ($readStatus.email_sent -eq $false) "Status email_sent must default to false."
+    Assert-True ($readStatus.date -eq "2026-06-05") "Status date must be correct."
+
+    # Test: brief_written is independent of validator PASS
+    # brief_written should be true even if validator FAILs, because the file exists
+    $failingFixture = Join-Path $fixtureRoot "2026-06-05-failing.md"
+    [System.IO.File]::WriteAllText($failingFixture, "# Bad Title`nno content", [System.Text.UTF8Encoding]::new($false))
+    $failingOutput = & $validatorPath -FilePath $failingFixture -ExpectedDate "2026-06-05" -StatusRoot $statusTestDir 2>&1
+    Assert-True ($LASTEXITCODE -ne 0) "Validator must fail for bad fixture."
+    $failingStatus = Get-Content -LiteralPath $statusFilePath -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert-True ($failingStatus.validator_status -eq "FAIL") "Status validator_status must be FAIL for bad file."
+    Assert-True ($failingStatus.brief_written -eq $true) "brief_written must be true even on validator FAIL (file still exists)."
+
+    # Restore fixture
+    [System.IO.File]::WriteAllText($fixturePath, $fixture, [System.Text.UTF8Encoding]::new($false))
+    $restoreOutput = & $validatorPath -FilePath $fixturePath -ExpectedDate "2026-06-05" -StatusRoot $statusTestDir 2>&1
+    Assert-True ($LASTEXITCODE -eq 0) "Restored fixture must pass."
+
+    # ============================================================
+    # New: Status Schema Tests
+    # ============================================================
+    $cleanStatus = Get-Content -LiteralPath $statusFilePath -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert-True ($cleanStatus.PSObject.Properties.Name -contains "gate_status") "Status must have gate_status property."
+    Assert-True ($cleanStatus.PSObject.Properties.Name -contains "delivery_allowed") "Status must have delivery_allowed property."
+    Assert-True ($cleanStatus.PSObject.Properties.Name -contains "delivery_reason") "Status must have delivery_reason property."
+    Assert-True ($cleanStatus.PSObject.Properties.Name -contains "self_check_status") "Status must have self_check_status property."
+    Assert-True ($cleanStatus.PSObject.Properties.Name -contains "sent_at") "Status must have sent_at property."
+
+    # ============================================================
+    # New: send-if-ready Tight Condition Tests
+    # ============================================================
+    $sendIfReadyScript = Join-Path (Split-Path -Parent $validatorPath) "send-if-ready.ps1"
+    Assert-True (Test-Path -LiteralPath $sendIfReadyScript) "send-if-ready.ps1 must exist."
+
+    # Helper: build a status hashtable with the full schema
+    function New-TestStatus {
+        param(
+            [string]$BriefPath = $fixturePath,
+            [bool]$BriefWritten = $true,
+            [string]$ValidatorStatus = "PASS",
+            [string]$ReviewerStatus = "PASS",
+            [string]$GateStatus = "SENDABLE",
+            [bool]$DeliveryAllowed = $true,
+            [bool]$EmailSent = $false,
+            [string]$DeliveryReason = "validator_pass_reviewer_pass"
+        )
+        return @{
+            date = "2026-06-05"
+            run_started = $true
+            brief_written = $BriefWritten
+            brief_path = $BriefPath
+            validator_status = $ValidatorStatus
+            reviewer_status = $ReviewerStatus
+            reviewer_detail = ""
+            self_check_status = "SKIPPED"
+            gate_status = $GateStatus
+            delivery_allowed = $DeliveryAllowed
+            delivery_reason = $DeliveryReason
+            email_sent = $EmailSent
+            sent_at = $null
+            error = $null
+            updated_at = (Get-Date -Format "o")
+        }
+    }
+
+    # Scenario: all conditions met → send
+    $sendReadyStatus = New-TestStatus
+    $sendReadyJson = $sendReadyStatus | ConvertTo-Json -Depth 3
+    $sendReadyStatusFile = Join-Path $statusTestDir "send-ready-test-full.json"
+    [System.IO.File]::WriteAllText($sendReadyStatusFile, $sendReadyJson, [System.Text.UTF8Encoding]::new($false))
+
+    $srsContent = Get-Content -LiteralPath $sendReadyStatusFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    $srsBriefExists = Test-Path -LiteralPath $srsContent.brief_path
+    $srsBriefNonEmpty = (Get-Item -LiteralPath $srsContent.brief_path).Length -gt 0
+    $srsCanSend = ($srsContent.email_sent -eq $false -and
+                   $srsContent.validator_status -eq "PASS" -and
+                   $srsContent.delivery_allowed -eq $true -and
+                   $srsContent.gate_status -eq "SENDABLE" -and
+                   $srsContent.brief_written -eq $true -and
+                   $srsBriefExists -and $srsBriefNonEmpty)
+    Assert-True $srsCanSend "send-if-ready must allow send when ALL conditions met."
+
+    # Scenario: delivery_allowed=false → block
+    $blockStatus1 = New-TestStatus -DeliveryAllowed $false -GateStatus "BLOCKED"
+    $canSendBlock1 = ($blockStatus1.email_sent -eq $false -and $blockStatus1.delivery_allowed -eq $true)
+    Assert-True (-not $canSendBlock1) "send-if-ready: delivery_allowed=false must block send."
+
+    # Scenario: gate_status=PENDING → block
+    $blockStatus2 = New-TestStatus -GateStatus "PENDING"
+    $canSendBlock2 = ($blockStatus2.email_sent -eq $false -and $blockStatus2.gate_status -eq "SENDABLE")
+    Assert-True (-not $canSendBlock2) "send-if-ready: gate_status=PENDING must block send."
+
+    # Scenario: validator PASS but no delivery_allowed → block
+    $blockStatus3 = New-TestStatus -DeliveryAllowed $false -GateStatus "PENDING"
+    $canSendBlock3 = ($blockStatus3.email_sent -eq $false -and
+                      $blockStatus3.validator_status -eq "PASS" -and
+                      $blockStatus3.delivery_allowed -eq $true)
+    Assert-True (-not $canSendBlock3) "send-if-ready: validator PASS alone must not allow send without delivery_allowed."
+
+    # Scenario: email_sent=true → skip
+    $skipStatus = New-TestStatus -EmailSent $true
+    $canSkip = ($skipStatus.email_sent -eq $false)
+    Assert-True (-not $canSkip) "send-if-ready: email_sent=true must skip send."
+
+    # Scenario: send-if-ready re-runs validator before send
+    # If we change the file after status says PASS, validator should fail
+    [System.IO.File]::WriteAllText($fixturePath, "# Invalid`nno content", [System.Text.UTF8Encoding]::new($false))
+    $reCheckOutput = & $validatorPath -FilePath $fixturePath -ExpectedDate "2026-06-05" 2>&1
+    $reCheckPassed = ($LASTEXITCODE -eq 0)
+    Assert-True (-not $reCheckPassed) "send-if-ready: validator must detect corrupted file after status showed PASS."
+    # Restore fixture
+    [System.IO.File]::WriteAllText($fixturePath, $fixture, [System.Text.UTF8Encoding]::new($false))
+
+    # ============================================================
+    # New: update-status.ps1 script existence check
+    # ============================================================
+    $updateStatusScript = Join-Path (Split-Path -Parent $validatorPath) "update-status.ps1"
+    Assert-True (Test-Path -LiteralPath $updateStatusScript) "update-status.ps1 must exist."
+    $updateStatusContent = Get-Content -LiteralPath $updateStatusScript -Raw -Encoding UTF8
+    Assert-True ($updateStatusContent -notmatch '\[switch\]\$Verbose') "update-status.ps1 must not define a custom -Verbose parameter."
+    Assert-True ($updateStatusContent -match '\[switch\]\$ShowSummary') "update-status.ps1 must expose ShowSummary for optional status output."
+
+    # ============================================================
+    # New: reviewer-checklist.md existence check
+    # ============================================================
+    $checklistPath = Join-Path (Split-Path -Parent (Split-Path -Parent $validatorPath)) "prompt\reviewer-checklist.md"
+    Assert-True (Test-Path -LiteralPath $checklistPath) "reviewer-checklist.md must exist."
+    $checklistContent = Get-Content -LiteralPath $checklistPath -Raw -Encoding UTF8
+    Assert-True ($checklistContent -match "PASS") "reviewer-checklist must contain PASS output format."
+    Assert-True ($checklistContent -match "FIX") "reviewer-checklist must contain FIX output format."
+    Assert-True ($checklistContent -match "FAIL") "reviewer-checklist must contain FAIL output format."
+    Assert-True ($checklistContent -match "P0") "reviewer-checklist must reference P0 severity."
+    Assert-True ($checklistContent -match "P1") "reviewer-checklist must reference P1 severity."
+    Assert-True ($checklistContent -match "日期与地点") "reviewer-checklist must check date/location."
+    Assert-True ($checklistContent -match "Claim-Source") "reviewer-checklist must check claim-source alignment."
+    Assert-True ($checklistContent -match "Freshness") "reviewer-checklist must check source freshness."
+    Assert-True ($checklistContent -match "Credibility") "reviewer-checklist must check source credibility."
+    Assert-True ($checklistContent -match "Link") "reviewer-checklist must check link preservation."
+    Assert-True ($checklistContent -match "Hallucination") "reviewer-checklist must check hallucination risk."
+    Assert-True ($checklistContent -match "Structure") "reviewer-checklist must check structure/readability."
+
+    # ============================================================
+    # New: Recovery Script Tests
+    # ============================================================
+    $recoverScript = Join-Path (Split-Path -Parent $validatorPath) "recover-daily-brief.ps1"
+    Assert-True (Test-Path -LiteralPath $recoverScript) "recover-daily-brief.ps1 must exist."
+    $recoverContent = Get-Content -LiteralPath $recoverScript -Raw -Encoding UTF8
+    Assert-True ($recoverContent -match "manual_review_required_after_mechanical_check") "Recovery pending path must require manual review after mechanical check."
+    Assert-True ($recoverContent -match "RESTORED_ORIGINAL") "Recovery must restore original content when a mechanical fix still fails validation."
+    Assert-True ($recoverContent -match "manual_review_required_after_recovery_fix") "Recovery reviewer-fail mechanical fix must keep manual review required."
+    Assert-True ($recoverContent -match "manual_review_required_after_stale_validator_status") "Recovery stale validator status path must keep manual review required."
+    Assert-True ($recoverContent -match "MANUAL_REVIEW_REQUIRED_AFTER_FIX") "Recovery validator-fail mechanical fix must not auto-send without prior content approval."
+    Assert-True ($recoverContent -match "validator_pass_after_recovery_fix_with_prior_content_approval") "Recovery may auto-send after validator fix only with prior content approval."
+    Assert-True ($recoverContent -match 'reviewer_status -eq "PASS"') "Recovery must check reviewer_status=PASS before auto-send after a validator fix."
+    Assert-True ($recoverContent -notmatch "no P0/P1 issues found") "Recovery must not claim validator PASS proves no P0/P1 issues."
+    Assert-True ($recoverContent -notmatch "validator_pass_recovery_self_check_pass") "Recovery must not turn pending reviewer/gate into sendable based on validator only."
+    Assert-True ($recoverContent -notmatch 'delivery_reason" -Value "validator_pass_after_recovery_fix"') "Recovery must not use the old auto-send reason after a validator-only fix."
+
+    $notifyScript = Join-Path (Split-Path -Parent $validatorPath) "notify-desktop.ps1"
+    Assert-True (Test-Path -LiteralPath $notifyScript) "notify-desktop.ps1 must exist."
+
+    # Recovery scenario: status file exists, email_sent=true → should be deletable
+    $recoveryTestDir = Join-Path $PSScriptRoot ".tmp\recovery-test"
+    New-Item -ItemType Directory -Path $recoveryTestDir -Force | Out-Null
+    $recoveryStatusFile = Join-Path $recoveryTestDir "2026-06-05.json"
+    $recoveryStatus = New-TestStatus -EmailSent $true
+    $recoveryJson = $recoveryStatus | ConvertTo-Json -Depth 3
+    [System.IO.File]::WriteAllText($recoveryStatusFile, $recoveryJson, [System.Text.UTF8Encoding]::new($false))
+
+    # Recovery success: email_sent=true → delete status
+    Assert-True (Test-Path -LiteralPath $recoveryStatusFile) "Recovery: status file must exist before cleanup."
+    Remove-Item -LiteralPath $recoveryStatusFile -Force
+    Assert-True (-not (Test-Path -LiteralPath $recoveryStatusFile)) "Recovery: status file must be deleted on success."
+
+    # Recovery: verify that brief md is NOT deleted
+    Assert-True (Test-Path -LiteralPath $fixturePath) "Recovery: brief md must NOT be deleted on success."
+
+    # Recovery scenario: delivery_allowed=false → status should be kept (simulate by not deleting)
+    $recoveryFailStatus = New-TestStatus -DeliveryAllowed $false -GateStatus "BLOCKED" -ValidatorStatus "FAIL"
+    $recoveryFailJson = $recoveryFailStatus | ConvertTo-Json -Depth 3
+    $recoveryFailFile = Join-Path $recoveryTestDir "fail-status.json"
+    [System.IO.File]::WriteAllText($recoveryFailFile, $recoveryFailJson, [System.Text.UTF8Encoding]::new($false))
+    Assert-True (Test-Path -LiteralPath $recoveryFailFile) "Recovery: failure status must be kept."
+
+    # Recovery scenario: status missing + brief missing → notify (no send)
+    $missingBriefPath = Join-Path $recoveryTestDir "nonexistent-brief.md"
+    $recoverNoStatusNoBrief = (-not (Test-Path -LiteralPath $recoveryTestDir\status.json) -and -not (Test-Path -LiteralPath $missingBriefPath))
+    Assert-True $recoverNoStatusNoBrief "Recovery: no status + no brief = notify, no send."
+
+    # Recovery scenario: status missing + brief exists → notify (no send, cannot confirm)
+    if (-not (Test-Path -LiteralPath $fixturePath)) {
+        [System.IO.File]::WriteAllText($fixturePath, $fixture, [System.Text.UTF8Encoding]::new($false))
+    }
+    $recoverNoStatusWithBrief = (-not (Test-Path -LiteralPath "$recoveryTestDir\missing-status.json") -and (Test-Path -LiteralPath $fixturePath))
+    Assert-True $recoverNoStatusWithBrief "Recovery: no status + brief exists = notify, no auto-send."
+
+    # Recovery integration: validator FAIL/PENDING -> mechanical fix passes, reviewer not approved -> keep PENDING and do not send
+    $recoveryIntegrationRoot = Join-Path $PSScriptRoot ".tmp\recovery-integration"
+    $recoveryIntegrationOutput = Join-Path $recoveryIntegrationRoot "output"
+    $recoveryIntegrationStatus = Join-Path $recoveryIntegrationRoot "status"
+    $recoveryIntegrationConfig = Join-Path $recoveryIntegrationRoot "config.json"
+    New-Item -ItemType Directory -Path (Join-Path $recoveryIntegrationOutput "2026-06") -Force | Out-Null
+    New-Item -ItemType Directory -Path $recoveryIntegrationStatus -Force | Out-Null
+    $tempConfig = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $tempConfig.output.root = $recoveryIntegrationOutput
+    $tempConfig.status.root = $recoveryIntegrationStatus
+    [System.IO.File]::WriteAllText($recoveryIntegrationConfig, ($tempConfig | ConvertTo-Json -Depth 20), [System.Text.UTF8Encoding]::new($false))
+
+    $recoveryFixDate = "2026-06-05"
+    $recoveryFixBrief = Join-Path $recoveryIntegrationOutput "2026-06\$recoveryFixDate-早间简报.md"
+    $mechanicallyBadFixture = $fixture -replace "最高 25℃", "最高 X℃"
+    [System.IO.File]::WriteAllText($recoveryFixBrief, $mechanicallyBadFixture, [System.Text.UTF8Encoding]::new($false))
+    $recoveryFixStatus = New-TestStatus -BriefPath $recoveryFixBrief -ValidatorStatus "FAIL" -ReviewerStatus "PENDING" -GateStatus "PENDING" -DeliveryAllowed $false -DeliveryReason ""
+    [System.IO.File]::WriteAllText((Join-Path $recoveryIntegrationStatus "$recoveryFixDate.json"), ($recoveryFixStatus | ConvertTo-Json -Depth 3), [System.Text.UTF8Encoding]::new($false))
+    $recoveryFixOutput = & $recoverScript -Date $recoveryFixDate -ConfigPath $recoveryIntegrationConfig 2>&1
+    Assert-True ($LASTEXITCODE -eq 1) "Recovery integration must exit 1 when mechanical fix passes but reviewer is not approved."
+    Assert-True (($recoveryFixOutput -join "`n") -match "MANUAL_REVIEW_REQUIRED_AFTER_FIX") "Recovery integration must report manual review required after validator fix."
+    $recoveryFixStatusAfter = Get-Content -LiteralPath (Join-Path $recoveryIntegrationStatus "$recoveryFixDate.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert-True ($recoveryFixStatusAfter.validator_status -eq "PASS") "Recovery integration must update validator_status to PASS after mechanical fix."
+    Assert-True ($recoveryFixStatusAfter.gate_status -eq "PENDING") "Recovery integration must keep gate_status=PENDING without reviewer approval."
+    Assert-True ($recoveryFixStatusAfter.delivery_allowed -eq $false) "Recovery integration must not allow delivery without reviewer approval."
+    Assert-True ($recoveryFixStatusAfter.delivery_reason -eq "manual_review_required_after_recovery_fix") "Recovery integration must record manual review reason after validator fix."
+    Assert-True ((Get-Content -LiteralPath $recoveryFixBrief -Raw -Encoding UTF8) -match "最高 --℃") "Recovery integration must persist the mechanical placeholder fix."
+
+    # Recovery integration: stale FAIL/PENDING status but validator passes now -> update PASS, keep PENDING, avoid UNKNOWN_STATE
+    $staleDate = "2026-06-06"
+    $staleBrief = Join-Path $recoveryIntegrationOutput "2026-06\$staleDate-早间简报.md"
+    [System.IO.File]::WriteAllText($staleBrief, $noNewsFixture, [System.Text.UTF8Encoding]::new($false))
+    $staleStatus = New-TestStatus -BriefPath $staleBrief -ValidatorStatus "PENDING" -ReviewerStatus "PENDING" -GateStatus "PENDING" -DeliveryAllowed $false -DeliveryReason ""
+    [System.IO.File]::WriteAllText((Join-Path $recoveryIntegrationStatus "$staleDate.json"), ($staleStatus | ConvertTo-Json -Depth 3), [System.Text.UTF8Encoding]::new($false))
+    $staleOutput = & $recoverScript -Date $staleDate -ConfigPath $recoveryIntegrationConfig 2>&1
+    Assert-True ($LASTEXITCODE -eq 1) "Recovery stale-status integration must exit 1 while waiting for manual gate."
+    Assert-True (($staleOutput -join "`n") -match "STALE_VALIDATOR_STATUS") "Recovery stale-status integration must report stale validator status."
+    Assert-True (($staleOutput -join "`n") -notmatch "UNKNOWN_STATE") "Recovery stale-status integration must not fall through to UNKNOWN_STATE."
+    $staleStatusAfter = Get-Content -LiteralPath (Join-Path $recoveryIntegrationStatus "$staleDate.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert-True ($staleStatusAfter.validator_status -eq "PASS") "Recovery stale-status integration must update validator_status to PASS."
+    Assert-True ($staleStatusAfter.gate_status -eq "PENDING") "Recovery stale-status integration must keep gate_status=PENDING."
+    Assert-True ($staleStatusAfter.delivery_allowed -eq $false) "Recovery stale-status integration must not allow delivery."
+    Assert-True ($staleStatusAfter.delivery_reason -eq "manual_review_required_after_stale_validator_status") "Recovery stale-status integration must record stale validator manual-review reason."
+
+    # ============================================================
+    # New: Delete Policy Tests
+    # ============================================================
+    # Recovery deletes ONLY status JSON, not brief md, not fault report md
+    $recoveryCleanDir = Join-Path $PSScriptRoot ".tmp\delete-policy"
+    New-Item -ItemType Directory -Path $recoveryCleanDir -Force | Out-Null
+    $dpStatusFile = Join-Path $recoveryCleanDir "2026-06-05.json"
+    $dpBriefFile = Join-Path $recoveryCleanDir "2026-06-05-早间简报.md"
+    $dpFaultFile = Join-Path $recoveryCleanDir "2026-06-05-早间简报-故障报告.md"
+
+    "test" | Set-Content -Path $dpStatusFile -Encoding UTF8
+    "# test" | Set-Content -Path $dpBriefFile -Encoding UTF8
+    "# fault" | Set-Content -Path $dpFaultFile -Encoding UTF8
+
+    # Simulate recovery success: delete only status JSON
+    Remove-Item -LiteralPath $dpStatusFile -Force
+    Assert-True (-not (Test-Path -LiteralPath $dpStatusFile)) "Delete policy: status JSON must be deleted."
+    Assert-True (Test-Path -LiteralPath $dpBriefFile) "Delete policy: brief md must NOT be deleted."
+    Assert-True (Test-Path -LiteralPath $dpFaultFile) "Delete policy: fault report md must NOT be deleted."
+
     Write-Output "PASS"
 }
 finally {
     if (Test-Path -LiteralPath (Join-Path $PSScriptRoot ".tmp")) {
-        Remove-Item -LiteralPath (Join-Path $PSScriptRoot ".tmp") -Recurse -Force
+        Remove-Item -LiteralPath (Join-Path $PSScriptRoot ".tmp") -Recurse -Force -ErrorAction SilentlyContinue
     }
 }

@@ -30,7 +30,10 @@ param(
     [string]$ExpectedDate,
 
     [Parameter(Mandatory = $false)]
-    [string]$TimeZone = "Tokyo Standard Time"
+    [string]$TimeZone = "Tokyo Standard Time",
+
+    [Parameter(Mandatory = $false)]
+    [string]$StatusRoot = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -393,7 +396,59 @@ if ($contentNormalized -match "(?m)关键句或正文依据：\s*$") {
     Add-Warning "自检部分存在空的关键句或正文依据。"
 }
 
-# 18. Output result
+# 18. Write status file if StatusRoot provided
+if (-not [string]::IsNullOrWhiteSpace($StatusRoot)) {
+    $dateForStatus = $ExpectedDate
+    if ([string]::IsNullOrWhiteSpace($dateForStatus)) {
+        $dateForStatus = (Get-JstToday -TimeZoneId $TimeZone).ToString("yyyy-MM-dd")
+    }
+
+    if (-not (Test-Path -LiteralPath $StatusRoot)) {
+        New-Item -ItemType Directory -Path $StatusRoot -Force | Out-Null
+    }
+
+    $statusFile = Join-Path $StatusRoot "$dateForStatus.json"
+
+    $status = if (Test-Path -LiteralPath $statusFile) {
+        Get-Content -LiteralPath $statusFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    }
+    else {
+        [PSCustomObject]@{
+            date = $dateForStatus
+            run_started = $true
+            brief_written = $false
+            brief_path = ""
+            validator_status = "PENDING"
+            reviewer_status = "PENDING"
+            reviewer_detail = ""
+            self_check_status = "SKIPPED"
+            gate_status = "PENDING"
+            delivery_allowed = $false
+            delivery_reason = ""
+            email_sent = $false
+            sent_at = $null
+            error = $null
+            updated_at = ""
+        }
+    }
+
+    $status.brief_path = $FilePath
+    $status.brief_written = (Test-Path -LiteralPath $FilePath) -and ((Get-Item -LiteralPath $FilePath).Length -gt 0)
+    $status.validator_status = if ($errors.Count -eq 0) { "PASS" } else { "FAIL" }
+    $status.updated_at = (Get-Date -Format "o")
+
+    if ($errors.Count -gt 0) {
+        $status.error = ($errors -join "; ")
+    }
+    else {
+        $status.error = $null
+    }
+
+    $json = $status | ConvertTo-Json -Depth 3
+    [System.IO.File]::WriteAllText($statusFile, $json, [System.Text.UTF8Encoding]::new($false))
+}
+
+# 19. Output result
 if ($errors.Count -eq 0) {
     Write-Output "PASS"
 
