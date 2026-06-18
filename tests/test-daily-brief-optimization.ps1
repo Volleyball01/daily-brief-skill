@@ -556,8 +556,13 @@ try {
     Assert-True ($recoverContent -match "manual_review_required_after_mechanical_check") "Recovery pending path must require manual review after mechanical check."
     Assert-True ($recoverContent -match "RESTORED_ORIGINAL") "Recovery must restore original content when a mechanical fix still fails validation."
     Assert-True ($recoverContent -match "manual_review_required_after_recovery_fix") "Recovery reviewer-fail mechanical fix must keep manual review required."
+    Assert-True ($recoverContent -match "manual_review_required_after_stale_validator_status") "Recovery stale validator status path must keep manual review required."
+    Assert-True ($recoverContent -match "MANUAL_REVIEW_REQUIRED_AFTER_FIX") "Recovery validator-fail mechanical fix must not auto-send without prior content approval."
+    Assert-True ($recoverContent -match "validator_pass_after_recovery_fix_with_prior_content_approval") "Recovery may auto-send after validator fix only with prior content approval."
+    Assert-True ($recoverContent -match 'reviewer_status -eq "PASS"') "Recovery must check reviewer_status=PASS before auto-send after a validator fix."
     Assert-True ($recoverContent -notmatch "no P0/P1 issues found") "Recovery must not claim validator PASS proves no P0/P1 issues."
     Assert-True ($recoverContent -notmatch "validator_pass_recovery_self_check_pass") "Recovery must not turn pending reviewer/gate into sendable based on validator only."
+    Assert-True ($recoverContent -notmatch 'delivery_reason" -Value "validator_pass_after_recovery_fix"') "Recovery must not use the old auto-send reason after a validator-only fix."
 
     $notifyScript = Join-Path (Split-Path -Parent $validatorPath) "notify-desktop.ps1"
     Assert-True (Test-Path -LiteralPath $notifyScript) "notify-desktop.ps1 must exist."

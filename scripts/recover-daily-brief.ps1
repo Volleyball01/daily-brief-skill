@@ -254,7 +254,24 @@ if ($status.validator_status -eq "FAIL" -or $status.validator_status -eq "PENDIN
     $vPassed = ($LASTEXITCODE -eq 0)
 
     if ($vPassed) {
-        Write-Output "Validator actually passes now (status was stale). No fix needed."
+        Write-Output "STALE_VALIDATOR_STATUS: validator passes now, but status was $($status.validator_status)."
+
+        if (-not $DryRun) {
+            Invoke-UpdateStatus -Field "brief_written" -Value $true
+            Invoke-UpdateStatus -Field "validator_status" -Value "PASS"
+            Invoke-UpdateStatus -Field "self_check_status" -Value "PASS"
+            Invoke-UpdateStatus -Field "gate_status" -Value "PENDING"
+            Invoke-UpdateStatus -Field "delivery_allowed" -Value $false
+            Invoke-UpdateStatus -Field "delivery_reason" -Value "manual_review_required_after_stale_validator_status"
+            Invoke-UpdateStatus -Field "error" -Value "Recovery found validator status was stale; manual content gate still required"
+        }
+
+        Write-Notify -Title "早间简报待人工确认" -Message "validator 已恢复通过，但内容审查/发送门禁仍未完成，未自动补发。" -Level warn
+
+        if ($DryRun) {
+            Write-Output "[DRY-RUN] Would update stale validator status to PASS, keep gate PENDING, and skip send-if-ready."
+        }
+        exit 1
     }
     else {
         # Attempt fixes for common mechanical issues
@@ -290,17 +307,40 @@ if ($status.validator_status -eq "FAIL" -or $status.validator_status -eq "PENDIN
             if ($vPassed2) {
                 Write-Output "VALIDATOR_PASS_AFTER_FIX: mechanical fix worked."
 
+                $hadContentApproval = ($status.reviewer_status -eq "PASS" -or ($status.delivery_allowed -eq $true -and $status.gate_status -eq "SENDABLE"))
+
+                if (-not $hadContentApproval) {
+                    if (-not $DryRun) {
+                        Invoke-UpdateStatus -Field "brief_written" -Value $true
+                        Invoke-UpdateStatus -Field "validator_status" -Value "PASS"
+                        Invoke-UpdateStatus -Field "self_check_status" -Value "PASS"
+                        Invoke-UpdateStatus -Field "gate_status" -Value "PENDING"
+                        Invoke-UpdateStatus -Field "delivery_allowed" -Value $false
+                        Invoke-UpdateStatus -Field "delivery_reason" -Value "manual_review_required_after_recovery_fix"
+                        Invoke-UpdateStatus -Field "error" -Value "Recovery fixed validator mechanical issues; manual content review required"
+                    }
+
+                    Write-Output "MANUAL_REVIEW_REQUIRED_AFTER_FIX: validator passes after mechanical fix, but content gate was not previously approved."
+                    Write-Notify -Title "早间简报待人工确认" -Message "机械修复后 validator 已通过，但内容审查/发送门禁仍未完成，未自动补发。" -Level warn
+
+                    if ($DryRun) {
+                        Write-Output "[DRY-RUN] Would keep status as PENDING and skip send-if-ready."
+                    }
+                    exit 1
+                }
+
                 if ($DryRun) {
-                    Write-Output "[DRY-RUN] Self-check and send would follow."
+                    Write-Output "[DRY-RUN] Prior content gate was approved; send-if-ready would follow."
                     exit 0
                 }
 
-                # Self-check then send
                 if (-not $DryRun) {
+                    Invoke-UpdateStatus -Field "brief_written" -Value $true
+                    Invoke-UpdateStatus -Field "validator_status" -Value "PASS"
                     Invoke-UpdateStatus -Field "self_check_status" -Value "PASS"
                     Invoke-UpdateStatus -Field "gate_status" -Value "SENDABLE"
                     Invoke-UpdateStatus -Field "delivery_allowed" -Value $true
-                    Invoke-UpdateStatus -Field "delivery_reason" -Value "validator_pass_after_recovery_fix"
+                    Invoke-UpdateStatus -Field "delivery_reason" -Value "validator_pass_after_recovery_fix_with_prior_content_approval"
                 }
 
                 & $sendIfReadyScript -Date $Date -ConfigPath $ConfigPath 2>&1
