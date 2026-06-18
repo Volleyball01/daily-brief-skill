@@ -20,8 +20,8 @@
 4. 记录本次运行身份：
    - 主控 agent：minimax / minimaxai/minimax-m2.7（Agent B）— **08:00 主任务**
    - reviewer agent：agent-a / z-ai/glm-5.1（Agent A）
-   - 另有 08:30 独立 recovery cron job（minimax），与本主任务无关。
-5. 读取 `prompt/reviewer-checklist.md` 作为 reviewer 主指南，`reviewer.audit_skills` 中的 `daily-brief-auditor` 和 `source-quality-auditor` 作为补充参考。
+   - 08:30 recovery cron job 由 `scripts/recover-daily-brief.ps1` 独立执行，详见 `prompt/recovery-policy.md`，与本主任务 session 无关。
+5. 读取 `prompt/reviewer-checklist.md` 作为 reviewer 主指南。
 6. 读取 `status` 配置，在 `status.root/yyyy-MM-dd.json` 创建初始状态文件，`run_started=true`，`validator_status=PENDING`，`reviewer_status=PENDING`，`gate_status=PENDING`。
 
 ## B. 采集与写作
@@ -196,21 +196,6 @@ FAIL
 
 不得将运行摘要写入本地 output 目录。
 
-## G. Recovery 独立任务（08:30 cron job）
+## G. Recovery
 
-本 prompt 仅供 **08:00 主任务** 使用。08:30 recovery 由 `scripts/recover-daily-brief.ps1` 执行，不依赖本主任务的 session。
-
-Recovery 职责：
-- 检查今日状态文件。
-- 成功发送后删除状态文件（只删 status JSON，不删正式简报 md，不删故障报告 md）。
-- 可发送但未发送则调用 send-if-ready.ps1 补发。
-- 小故障（标题日期、占位符、缺失栏目）尝试一次机械修复。
-- 无法解决则发桌面通知，保留状态文件供排查。
-- 成功后只删除 status JSON。
-
-Recovery 不负责：
-- 生成简报（不重新采集天气、新闻、深度阅读）。
-- 重新调用 GLM reviewer。
-- 重写整篇简报。
-- 删除正式简报或故障报告。
-- 清理失败状态。
+08:30 recovery cron job 由 `scripts/recover-daily-brief.ps1` 独立执行，完整设计见 `prompt/recovery-policy.md`。

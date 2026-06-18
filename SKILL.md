@@ -25,7 +25,7 @@ Do not repeat successful research. Stop each research module as soon as its targ
 - Main controller: minimax / minimaxai/minimax-m2.7, also known as Agent B.
 - Required reviewer: agent-a / z-ai/glm-5.1 (lightweight reviewer / writing adviser).
 - The main controller must invoke `subagent(agent="agent-a")` or the runtime's equivalent GLM reviewer call after validator `PASS`.
-- The GLM reviewer follows `prompt/reviewer-checklist.md` and the configured audit skill paths: `daily-brief-auditor` and `source-quality-auditor`.
+- The GLM reviewer follows `prompt/reviewer-checklist.md`.
 - The main controller (minimax) is the cron agent. GLM serves only as a reviewer, not as cron main.
 - The main controller may self-review for diagnostics, but self-review does not qualify as reviewer.
 - Formal delivery gate: validator `PASS` is **hard gate** (required). Reviewer is **soft gate** (advisory).
@@ -83,7 +83,7 @@ Do not repeat successful research. Stop each research module as soon as its targ
 - The **status JSON file** under `status.root` is the sole metadata artifact. Do not create other metadata files.
 - Do not delete, archive, rename, or modify briefs or reports from other dates.
 - After each run, write a status file to `status.root/YYYY-MM-DD.json` with the full status schema (see below).
-- The `send-if-ready` script is a sub-action of the 08:30 recovery job, not the final step of the 08:00 main task.
+- Recovery (08:30) and recovery sub-actions are documented in `prompt/recovery-policy.md`.
 
 ### Status Schema
 
@@ -118,16 +118,9 @@ Field semantics:
 - `delivery_reason`: descriptive string, e.g. `validator_pass_reviewer_pass`.
 - `sent_at`: ISO timestamp when email was sent (null if not sent).
 
-### 08:00 Main Task vs 08:30 Recovery
+### Recovery (08:30 cron job)
 
-| Aspect | 08:00 Main | 08:30 Recovery |
-|--------|-----------|----------------|
-| Agent | minimax/m2.7 | minimax/m2.7 |
-| Responsibility | Generate, validate, review, send, write status | Check status, recover if possible, clean up on success, notify on failure |
-| Status lifecycle | Start at init → update through stages → finalize | Read existing → delete on success → retain on failure |
-| send-if-ready | Not called | Called as sub-action when conditions met |
-| Desktop notification | Not required | Required on failure |
-| Cron independence | Runs own session | Separate cron job, no session dependency |
+An independent 08:30 recovery cron job handles status checking, cleanup, and recovery. See `prompt/recovery-policy.md` for full design.
 
 ## Weather
 
@@ -194,7 +187,7 @@ Validator `PASS` is the **hard gate**. Without it, no brief is sent under any ci
 
 ### Soft Gate: Reviewer (agent-a / GLM-5.1)
 
-The GLM reviewer uses `prompt/reviewer-checklist.md` as the primary lightweight guide, with `daily-brief-auditor` and `source-quality-auditor` as supplementary references. The reviewer is **advisory**, not blocking.
+The GLM reviewer uses `prompt/reviewer-checklist.md` as the primary lightweight guide. The reviewer is **advisory**, not blocking.
 
 For routine low-risk items, use the writer's compact records and reopen only missing, inconsistent, or suspicious sources. For war, disasters, major political or diplomatic events, severe market volatility, public safety, or major public health events, reopen the corresponding source independently.
 

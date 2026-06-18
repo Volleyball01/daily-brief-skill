@@ -199,11 +199,10 @@ try {
 
     # Status tracking
     Assert-True ($skill -match "status JSON") "Skill must mention status JSON file."
-    Assert-True ($skill -match "send-if-ready") "Skill must mention send-if-ready."
+    Assert-True ($skill -match "recovery-policy\.md") "Skill must mention recovery-policy.md."
 
     # Preserved existing rules
-    Assert-True ($skill -match "daily-brief-auditor") "Skill must require the daily-brief-auditor skill."
-    Assert-True ($skill -match "source-quality-auditor") "Skill must require the source-quality-auditor skill."
+    Assert-True ($config.reviewer.audit_skills.reference_only -eq $true) "Audit skills must be reference-only in config."
     Assert-True ($skill -match "reviewer-checklist") "Skill must reference reviewer-checklist.md."
     Assert-True ($skill -match "For the current run/date") "Skill must scope the single-artifact rule to the current run/date."
     Assert-True ($skill -match "Do not delete, archive, rename, or modify briefs or reports from other dates") "Skill must protect briefs from other dates."
