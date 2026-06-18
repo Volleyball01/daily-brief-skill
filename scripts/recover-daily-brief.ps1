@@ -180,12 +180,12 @@ if ($status.delivery_allowed -eq $true -and $status.gate_status -eq "SENDABLE" -
 # D. validator PASS but gate_status=PENDING or reviewer_status=PENDING
 # ============================================================
 if ($status.validator_status -eq "PASS" -and ($status.gate_status -eq "PENDING" -or $status.reviewer_status -eq "PENDING")) {
-    Write-Output "RECOVERY_SELF_CHECK: validator PASS, but gate/reviewer still PENDING."
-    Write-Output "Running self-check for P0/P1 issues..."
+    Write-Output "RECOVERY_MECHANICAL_CHECK: validator PASS, but gate/reviewer still PENDING."
+    Write-Output "Re-running validator only. Recovery does not perform content P0/P1 review."
 
-    # Self-check: verify brief exists and re-run validator for mechanical check
+    # Mechanical check only: verify brief exists and re-run validator.
     if (-not (Test-Path -LiteralPath $briefFile)) {
-        Write-Output "SELF_CHECK_FAIL: brief file missing at $briefFile"
+        Write-Output "MECHANICAL_CHECK_FAIL: brief file missing at $briefFile"
         if (-not $DryRun) {
             Invoke-UpdateStatus -Field "self_check_status" -Value "FAIL"
             Invoke-UpdateStatus -Field "gate_status" -Value "BLOCKED"
@@ -202,7 +202,7 @@ if ($status.validator_status -eq "PASS" -and ($status.gate_status -eq "PENDING" 
     $vPassed = ($LASTEXITCODE -eq 0)
 
     if (-not $vPassed) {
-        Write-Output "SELF_CHECK_FAIL: validator re-run FAILED"
+        Write-Output "MECHANICAL_CHECK_FAIL: validator re-run FAILED"
         if (-not $DryRun) {
             Invoke-UpdateStatus -Field "self_check_status" -Value "FAIL"
             Invoke-UpdateStatus -Field "gate_status" -Value "BLOCKED"
@@ -214,35 +214,22 @@ if ($status.validator_status -eq "PASS" -and ($status.gate_status -eq "PENDING" 
         exit 1
     }
 
-    # Self-check PASS (mechanical). Assume no P0/P1 since validator passed and brief exists.
+    # Mechanical check passed, but this does not prove content has no P0/P1 issue.
     if (-not $DryRun) {
         Invoke-UpdateStatus -Field "self_check_status" -Value "PASS"
-        Invoke-UpdateStatus -Field "gate_status" -Value "SENDABLE"
-        Invoke-UpdateStatus -Field "delivery_allowed" -Value $true
-        Invoke-UpdateStatus -Field "delivery_reason" -Value "validator_pass_recovery_self_check_pass"
+        Invoke-UpdateStatus -Field "gate_status" -Value "PENDING"
+        Invoke-UpdateStatus -Field "delivery_allowed" -Value $false
+        Invoke-UpdateStatus -Field "delivery_reason" -Value "manual_review_required_after_mechanical_check"
+        Invoke-UpdateStatus -Field "error" -Value "Recovery mechanical check passed, but reviewer/gate is still pending"
     }
 
-    Write-Output "SELF_CHECK_PASS: no P0/P1 issues found."
+    Write-Output "MECHANICAL_CHECK_PASS: validator passed; manual content review is still required."
+    Write-Notify -Title "早间简报待人工确认" -Message "validator 已通过，但内容审查/发送门禁仍未完成，未自动补发。" -Level warn
 
-    # Call send-if-ready
     if ($DryRun) {
-        Write-Output "[DRY-RUN] Would call send-if-ready.ps1 for $Date"
-        Write-Output "[DRY-RUN] On success: would delete $statusFile"
-        exit 0
+        Write-Output "[DRY-RUN] Would keep status as PENDING and skip send-if-ready."
     }
-
-    & $sendIfReadyScript -Date $Date -ConfigPath $ConfigPath 2>&1
-    $sendResult = $LASTEXITCODE
-
-    if ($sendResult -eq 0) {
-        Remove-Item -LiteralPath $statusFile -Force
-        Write-Output "STATUS_CLEANUP: status file deleted after successful send."
-        exit 0
-    }
-    else {
-        Write-Notify -Title "早间简报补发失败" -Message "自检通过但发送失败，请检查状态文件。" -Level error
-        exit 1
-    }
+    exit 1
 }
 
 # ============================================================
@@ -332,8 +319,14 @@ if ($status.validator_status -eq "FAIL" -or $status.validator_status -eq "PENDIN
             else {
                 Write-Output "STILL_FAILS: validator still fails after mechanical fix."
                 if (-not $DryRun) {
+                    [System.IO.File]::WriteAllText($briefFile, $originalContent, [System.Text.UTF8Encoding]::new($false))
+                    Invoke-UpdateStatus -Field "self_check_status" -Value "FAIL"
+                    Invoke-UpdateStatus -Field "gate_status" -Value "BLOCKED"
+                    Invoke-UpdateStatus -Field "delivery_allowed" -Value $false
+                    Invoke-UpdateStatus -Field "delivery_reason" -Value "blocked_recovery_fix_still_fails"
                     Invoke-UpdateStatus -Field "error" -Value "Recovery: mechanical fix attempted but validator still fails"
                 }
+                Write-Output "RESTORED_ORIGINAL: mechanical fix failed; original brief content restored."
                 Write-Notify -Title "早间简报修复失败" -Message "尝试机械修复后 validator 仍未通过，请手动排查。" -Level error
                 exit 1
             }
@@ -389,6 +382,7 @@ if ($status.reviewer_status -eq "FAIL") {
 
     if ($hasOnlyMechanicalIssues) {
         Write-Output "Reviewer FAIL appears mechanical. Attempting fix..."
+        $originalContent = $content
         $content = $content -replace "最高 X℃", "最高 --℃"
         $content = $content -replace "最低 X℃", "最低 --℃"
         $content = $content -replace "\{\{weather_icon\}\}", "🌤"
@@ -401,9 +395,18 @@ if ($status.reviewer_status -eq "FAIL") {
             & $validatorPath -FilePath $briefFile -ExpectedDate $Date -TimeZone $config.validator_timezone_id -StatusRoot $statusDir 2>&1 | Out-Null
             if ($LASTEXITCODE -eq 0) {
                 Invoke-UpdateStatus -Field "self_check_status" -Value "PASS"
-                Invoke-UpdateStatus -Field "gate_status" -Value "SENDABLE"
-                Invoke-UpdateStatus -Field "delivery_allowed" -Value $true
-                Invoke-UpdateStatus -Field "delivery_reason" -Value "recovery_fixed_mechanical_reviewer_issues"
+                Invoke-UpdateStatus -Field "gate_status" -Value "PENDING"
+                Invoke-UpdateStatus -Field "delivery_allowed" -Value $false
+                Invoke-UpdateStatus -Field "delivery_reason" -Value "manual_review_required_after_recovery_fix"
+                Invoke-UpdateStatus -Field "error" -Value "Recovery fixed mechanical reviewer issues; manual content review required"
+            }
+            else {
+                [System.IO.File]::WriteAllText($briefFile, $originalContent, [System.Text.UTF8Encoding]::new($false))
+                Invoke-UpdateStatus -Field "self_check_status" -Value "FAIL"
+                Invoke-UpdateStatus -Field "gate_status" -Value "BLOCKED"
+                Invoke-UpdateStatus -Field "delivery_allowed" -Value $false
+                Invoke-UpdateStatus -Field "delivery_reason" -Value "blocked_reviewer_mechanical_fix_failed"
+                Invoke-UpdateStatus -Field "error" -Value "Recovery: reviewer mechanical fix failed validator; original restored"
             }
         }
 

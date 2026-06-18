@@ -136,14 +136,14 @@ FAIL
 | validator FAIL | 不发送，生成故障报告 |
 | validator PASS + reviewer PASS | 发送 |
 | validator PASS + reviewer FIX | 主控修复一次，重新跑 validator，通过后发送 |
-| validator PASS + reviewer timeout / 429 / no clear decision | 主控自检，无 P0/P1 则发送，记录 `reviewer_unavailable` |
+| validator PASS + reviewer timeout / 429 / no clear decision | 只做机械复检并记录 `reviewer_unavailable`，不自动发送，等待人工确认 |
 | validator PASS + reviewer FAIL (P0/P1) | 不发送，生成故障报告 |
 | validator PASS + reviewer FAIL (only P2/P3) | 发送（非阻断） |
 
 关键原则：
 - **validator 是硬门禁**：validator 未通过绝不发送。
-- **reviewer 是软门禁**：reviewer 的 advisory 意见，仅在 P0/P1 FAIL 时阻断；超时/不可用则由主控自检兜底发送。
-- 主控可以自检，但自检不能替代 reviewer 门禁逻辑。
+- **reviewer 是软门禁**：reviewer 的 advisory 意见，仅在 P0/P1 FAIL 时阻断；超时/不可用时不得把 validator PASS 等同于内容无 P0/P1。
+- 主控可以做机械复检，但不能替代 reviewer 的内容审查；内容审查未完成时保持 `gate_status=PENDING`、`delivery_allowed=false`。
 
 ## D. 故障报告流程
 
