@@ -13,8 +13,8 @@ Produce a concise Chinese Markdown brief using the configured local date, locati
 
 1. **Initialize**: read config and template; get system time; convert it to the configured timezone; derive every date-bearing value from that one local date.
 2. **Research and write**: collect weather, news, and Deep Reading with progressive search and compact verification records; save one output file.
-3. **Validate and review**: run the deterministic validator, then require the configured MiniMax reviewer; repair the same file when needed.
-4. **Deliver**: send only the existing, non-empty file that passed both validator and MiniMax reviewer gates.
+3. **Validate and review**: run the deterministic validator (hard gate), then invoke the configured GLM reviewer (soft gate); write status file.
+4. **Deliver**: send only the existing, non-empty file that passed the validator hard gate; reviewer is a soft advisory gate.
 
 Do not repeat successful research. Stop each research module as soon as its target is met with adequate quality.
 
@@ -22,12 +22,31 @@ Do not repeat successful research. Stop each research module as soon as its targ
 
 ### Agents
 
-- Main controller: agent-a / z-ai/glm-5.1.
-- Required reviewer: minimax / minimaxai/minimax-m2.7, also known as Agent B.
-- The main controller must invoke `subagent(agent="minimax")` or the runtime's equivalent MiniMax reviewer call after validator `PASS`.
-- The MiniMax reviewer must use one subagent call and follow the configured audit skill paths: `daily-brief-auditor` as the primary morning-brief audit guide, plus `source-quality-auditor` for claim-source and hallucination-risk checks.
-- A self-review by agent-a may be used only for diagnostics. It never replaces MiniMax review and never authorizes formal delivery.
-- Formal delivery requires both validator `PASS` and MiniMax reviewer `PASS`.
+- Main controller: minimax / minimaxai/minimax-m2.7, also known as Agent B.
+- Required reviewer: agent-a / z-ai/glm-5.1 (lightweight reviewer / writing adviser).
+- The main controller must invoke `subagent(agent="agent-a")` or the runtime's equivalent GLM reviewer call after validator `PASS`.
+- The GLM reviewer follows `prompt/reviewer-checklist.md` and the configured audit skill paths: `daily-brief-auditor` and `source-quality-auditor`.
+- The main controller (minimax) is the cron agent. GLM serves only as a reviewer, not as cron main.
+- The main controller may self-review for diagnostics, but self-review does not qualify as reviewer.
+- Formal delivery gate: validator `PASS` is **hard gate** (required). Reviewer is **soft gate** (advisory).
+
+### Gate Rules
+
+- **Validator FAIL**: do not send. Generate fault report.
+- **Validator PASS + reviewer PASS**: send.
+- **Validator PASS + reviewer FIX**: main controller fixes reported issues once, re-runs validator, then sends on PASS.
+- **Validator PASS + reviewer timeout / 429 / no clear decision**: main controller self-checks for P0/P1 issues. If none found, send and record `reviewer_unavailable`. Do NOT re-poll or wait for reviewer.
+- **Reviewer FAIL with P0/P1 issues**: do not send. Generate fault report.
+
+### Waiting Strategy (Reviewer)
+
+- After launching reviewer, do NOT continuously poll.
+- Wait 30 seconds before first status check.
+- If still pending, wait 60 seconds before second check.
+- If still pending, wait 90 seconds before third check.
+- Maximum 3 check attempts.
+- Total wait exceeding 180 seconds: mark `reviewer_unavailable`, stop polling.
+- Tight polling / continuous polling is explicitly forbidden.
 
 ### Time
 
@@ -61,8 +80,11 @@ Do not repeat successful research. Stop each research module as soon as its targ
 - For the current run/date, create exactly one final artifact:
   - success: `YYYY-MM-DD-早间简报.md`
   - failure: `YYYY-MM-DD-早间简报-故障报告.md`
-- Do not create extra artifacts for the current run, such as run reports, review reports, or `sent.flag`.
+- The **status JSON file** under `status.root` is the sole metadata artifact. Do not create other metadata files.
 - Do not delete, archive, rename, or modify briefs or reports from other dates.
+- After each run, write a status file to `status.root/YYYY-MM-DD.json` with:
+  - `date`, `brief_written`, `brief_path`, `validator_status`, `reviewer_status`, `reviewer_detail`, `email_sent`, `error`, `updated_at`.
+- If `brief_written=true`, `validator_status=PASS`, and `email_sent=false`, a subsequent `send-if-ready` run may send the email and update `email_sent=true`.
 
 ## Weather
 
@@ -121,30 +143,29 @@ Only `YES` items enter `## 今日值得读`. If none qualifies, write “今日�
 
 ## Review Contract
 
+### Hard Gate: Validator
+
 The validator checks mechanical properties: file/date/path consistency, required headings, Markdown structure, links, empty fields, comments, and placeholders.
 
-The MiniMax reviewer uses `daily-brief-auditor` for overall brief coverage, source quality, structure, readability, and automation workflow. It uses `source-quality-auditor` for claim-source alignment, date/freshness checks, source credibility, link health, and hallucination-risk severity.
+Validator `PASS` is the **hard gate**. Without it, no brief is sent under any circumstance.
 
-The MiniMax reviewer checks:
+### Soft Gate: Reviewer (agent-a / GLM-5.1)
 
-- weather location is exactly 大阪府八尾市;
-- weather date is the current JST date;
-- news comes from reliable final source pages;
-- news matches the current JST date or allowed freshness window;
-- no factual hallucination, exaggeration, or conclusion unsupported by sources;
-- Deep Reading relates to today's news, Japan, or East Asia when possible;
-- no placeholders, process text, pseudo-links, or duplicate news;
-- required section structure and calm daily-brief tone.
+The GLM reviewer uses `prompt/reviewer-checklist.md` as the primary lightweight guide, with `daily-brief-auditor` and `source-quality-auditor` as supplementary references. The reviewer is **advisory**, not blocking.
 
 For routine low-risk items, use the writer's compact records and reopen only missing, inconsistent, or suspicious sources. For war, disasters, major political or diplomatic events, severe market volatility, public safety, or major public health events, reopen the corresponding source independently.
 
-Map source-quality severity into the delivery gate:
+The reviewer checks using the structured checklist:
 
-- `PASS`: no P0/P1 issues; only non-blocking P2/P3 issues, if any.
-- `FIX`: repairable P1/P2 issues that agent-a can correct and resubmit.
-- `FAIL`: any P0 issue, unsupported core fact, or inaccessible source that makes the audit incomplete for a core claim.
+- Date and location correctness
+- Claim-source alignment
+- Source freshness
+- Source credibility
+- Link preservation
+- Hallucination risk
+- Brief structure and readability
 
-Return exactly one of:
+Output must be exactly one of:
 
 ```text
 PASS
@@ -162,31 +183,51 @@ FAIL
 - Reason formal delivery is blocked:
 ```
 
-A validator `PASS` does not replace content review.
+Status severity definitions:
 
-If MiniMax returns `FIX`, agent-a may revise and resubmit at most two times. If MiniMax still does not return `PASS`, do not send the formal brief. If the MiniMax subagent call fails, retry at most three times; if still unavailable, do not send the formal brief.
+- P0 (blocking): wrong date/location, unsupported core fact, hallucinated claim, inaccessible primary source for a core claim.
+- P1 (high): source credibility concern, stale source when fresh required, missing critical link, structural defect that breaks reading.
+- P2 (medium): minor formatting, tone, or wording issue; non-blocking.
+- P3 (low): cosmetic or preference-level suggestion.
+
+Only P0/P1 issues in a `FAIL` verdict may block delivery. `FIX` must contain only repairable P1/P2 issues. P2/P3 issues alone do not block.
+
+### Gate Flow
+
+1. Run validator first.
+2. Validator FAIL → fault report, no send.
+3. Validator PASS → launch GLM reviewer.
+4. Reviewer PASS → send.
+5. Reviewer FIX → main controller repairs reported issues once, re-runs validator, sends on PASS.
+6. Reviewer timeout/429/no decision → main controller self-checks for P0/P1. If clear, send and record `reviewer_unavailable`. Do not re-poll.
+7. Reviewer FAIL with P0/P1 → fault report, no send.
+8. Self-review by main controller is diagnostic only, does not replace reviewer.
 
 ## Failure Policy
 
 - Insufficient verified content: publish fewer items, including zero.
-- Reviewer unavailable, timed out, failed, or not `PASS`: do not send the formal brief.
-- Validation failure: repair and rerun once; do not deliver if unresolved.
+- Validator is the **hard gate**. Validator failure: repair and rerun once; if unresolved, do not deliver.
+- Reviewer is the **soft gate**:
+  - Reviewer unavailable/timed out/failed/429: self-check for P0/P1; if clear, send and record `reviewer_unavailable`.
+  - Reviewer `FAIL` with P0/P1: do not send.
+  - Reviewer `FIX`: fix once, re-validate, send on PASS.
 - Save failure: do not deliver.
-- When any delivery gate blocks formal delivery — including unresolved validator failure, reviewer unavailable/timed out/failed/not `PASS`, or repeated FIX without PASS — create `YYYY-MM-DD-早间简报-故障报告.md` containing date, weather collection status, news collection status, validator status, MiniMax reviewer status, and the reason formal delivery was skipped.
+- When the hard gate blocks formal delivery (unresolved validator failure, or reviewer `FAIL` with P0/P1), create `YYYY-MM-DD-早间简报-故障报告.md` containing date, weather collection status, news collection status, validator status, reviewer status, and the reason formal delivery was skipped.
 - If saving the failure report itself fails, do not attempt formal delivery; report through the calling task/system log only.
 - If a draft is temporarily needed during the process, use a `.tmp-` prefix (e.g. `.tmp-YYYY-MM-DD-早间简报-draft.md`). On success, rename or write it to the formal filename. On failure, delete the temporary draft. Do not delete, archive, rename, or modify briefs or reports from other dates.
-- A failure email is allowed. Its subject should follow `[故障] 早间简报未发送 - YYYY-MM-DD`. Use the failure report md as the body-file. The failure email body must contain: `正式简报未通过自动发送门禁（validator / MiniMax 交叉审查），因此未发送。`
+- A failure email is allowed. Its subject should follow `[故障] 早间简报未发送 - YYYY-MM-DD`. Use the failure report md as the body-file. The failure email body must contain: `正式简报未通过自动发送门禁（validator / 审查门禁），因此未发送。`
 - Delivery failure: keep the file and report through the calling task.
+- Write status file after every run, regardless of success or failure.
 
 ## Run Summary
 
 Output a brief run summary only when running manually, in dry-run or debug mode, or when the process fails. Normal cron success does not require a summary. Never write the summary to the local output directory.
 
 When a summary is needed, it may include:
-- main controller: agent-a / z-ai/glm-5.1;
-- reviewer: minimax / minimaxai/minimax-m2.7;
+- main controller: minimax / minimaxai/minimax-m2.7 (Agent B);
+- reviewer: agent-a / z-ai/glm-5.1 (Agent A);
 - whether the reviewer was actually invoked;
-- reviewer result: `PASS`, `FIX`, `FAIL`, or `UNAVAILABLE`;
+- reviewer result: `PASS`, `FIX`, `FAIL`, `UNAVAILABLE`, or `SKIPPED`;
 - whether the formal brief was sent;
 - if not sent, the reason.
 
