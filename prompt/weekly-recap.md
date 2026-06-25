@@ -1,4 +1,4 @@
-使用 `daily-brief` skill 生成每周简报回顾。
+本文件是 daily-brief skill 周报任务的指令文件。SKILL.md 的「Weekly & Monthly Recap」章节定义了入口和约束，本文件定义具体执行规则。
 
 ## 读取
 

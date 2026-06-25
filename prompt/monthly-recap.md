@@ -1,4 +1,4 @@
-使用 `daily-brief` skill 生成月度简报回顾。
+本文件是 daily-brief skill 月报任务的指令文件。SKILL.md 的「Weekly & Monthly Recap」章节定义了入口和约束，设计文档见 `docs/monthly-recap-design.md`，本文件定义具体执行规则。
 
 ## 时间约束
 

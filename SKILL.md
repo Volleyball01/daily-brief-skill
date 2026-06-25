@@ -170,6 +170,45 @@ Field semantics:
 
 An independent 08:30 recovery cron job handles status checking, cleanup, and recovery. See `prompt/recovery-policy.md` for full design.
 
+## Weekly & Monthly Recap
+
+本 skill 除每日早间简报外，还支持两种周期性回顾任务。这些任务由独立 cron job 触发，不在 08:00 主任务范围内，不搜索网页，不发送邮件。
+
+### 周报（Weekly Recap）
+
+- **触发**：每周日 20:00 JST（由独立 cron job 配置，proposed）
+- **指令文件**：`prompt/weekly-recap.md`
+- **输入**：本周（周一至周日）所有 `YYYY-MM-DD-早间简报.md`
+- **输出**：`YYYY-Wxx-本周回顾.md`，存入 `<output.root>/YYYY-MM/`
+- **约束**：不搜索网页；不足 2 篇日报则跳过
+
+### 月报（Monthly Recap）
+
+- **触发**：每月 1 日 00:05 JST（由独立 cron job 配置，proposed）
+- **指令文件**：`prompt/monthly-recap.md`
+- **设计文档**：`docs/monthly-recap-design.md`
+- **输入**：上月所有日报 + 周报
+- **输出**：`YYYY-MM-月度回顾.md`，存入 `<output.root>/YYYY-MM/`
+- **时间约束**：00:50 JST 超时失败，不写半成品，不重试
+- **归档**：01:00 JST 由 `studio_job_58` 自动归档
+- **文件锁**：`.monthly-recap.lock` 防止与归档竞态
+
+### Knowledge Index
+
+- 周报/月报生成后可追加事件到 `knowledge/events.jsonl`
+- Schema 定义：`docs/knowledge-index-mvp.md`
+- 示例：`examples/events.example.jsonl`
+
+### Notification
+
+- 周报/月报生成后发送通知
+- 消息格式与通道优先级：`docs/notification-contract.md`
+
+### Cron Job 设计参考
+
+- 当前 live jobs + proposed jobs 的完整定义见 `设计参考/cron-jobs.json`
+- 旧版归档于 `设计参考/archive/`
+
 ## Weather
 
 Use the exact configured location and source priority; never silently substitute a nearby city. Include conditions, high/low temperature, time-segment precipitation, warning/advisory status, umbrella advice, and significant risks when available.
