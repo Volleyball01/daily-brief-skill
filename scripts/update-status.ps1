@@ -130,6 +130,12 @@ else {
         sent_at = $null
         error = $null
         updated_at = ""
+        throttle_triggered = $false
+        degraded_mode = $false
+        rate_limit_events = 0
+        sources_attempted = 0
+        sources_verified = 0
+        run_type = "main"
     }
 }
 

@@ -55,13 +55,25 @@ Self-check constraints:
 - If no P0/P1 issue is found, set `self_check_status=PASS`, `reviewer_status=SELF_CHECK` or `SKIPPED`, `gate_status=SENDABLE`, `delivery_allowed=true`, and `delivery_reason=validator_pass_agent-a_self_check_pass`.
 - If a P0/P1 issue is found, set `self_check_status=FAIL`, `gate_status=BLOCKED`, `delivery_allowed=false`, and do not send.
 
-### Slow Execution Rules
+### Slow Execution & Active Throttle Rules
 
-- Stop each module's research as soon as it reaches adequate quality.
-- Do not add searches merely to perfect wording or fill quotas.
-- Do not reopen the same source repeatedly.
-- On 429 or a failed source, skip it immediately; do not retry continuously.
-- Prefer fewer verified items over a larger brief built from marginal sources.
+The daily brief is a scheduled JST-morning automation. Urgency is not speed; it is reliability.
+
+1. **Batch pacing**: After each batch of search queries (typically 2-4 keywords), pause for 3-5 seconds before issuing the next batch. This prevents short-window request density on search providers.
+
+2. **Sequential source opening**: Open final candidate pages one at a time, not in a burst. Do not open marginal candidates just to fill a quota.
+
+3. **First 429 → degrade**: On the first 429 (rate limit) response, immediately enter degraded mode. Pause 20-30 seconds and reduce the remaining source budget by half. **Do not retry the same failed request**; continue only with already-verified or high-quality candidates within the reduced budget. Degradation is a scope reduction and reliability mode switch, not a retry loop.
+
+4. **Second 429 → stop**: On the second 429, stop new source collection entirely. Proceed to generation using only verified sources. If the minimum source threshold is not met, mark the brief for manual review and do not send.
+
+5. **Soft stop on quality**: If enough reliable items are already available before hitting any limits, stop searching. A shorter but verified brief is acceptable.
+
+On source failure that is NOT a rate limit (403, DNS, timeout, empty HTML, paywall), skip the individual source and do not trigger degraded mode. Degraded mode is only for true 429 rate-limit events.
+
+The purpose of these rules is to prevent short-window request bursts that trigger provider rate-limit burst detection, not to manage long-window quota exhaustion.
+
+Throttle parameters should not be set to `0` as an implicit off-switch. Use `enabled: false` in the throttle config for prompt-level rollback — the agent skips active throttling steps but all other rules remain in force.
 
 ### Future Fallback Subagent Waiting Protocol
 
@@ -127,7 +139,13 @@ Routine 08:00 delivery must not start reviewer subagents. If a future workflow e
   "email_sent": false,
   "sent_at": null,
   "error": null,
-  "updated_at": ""
+  "updated_at": "",
+  "throttle_triggered": false,
+  "degraded_mode": false,
+  "rate_limit_events": 0,
+  "sources_attempted": 0,
+  "sources_verified": 0,
+  "run_type": "main"
 }
 ```
 
@@ -141,10 +159,54 @@ Field semantics:
 - `delivery_allowed`: final gate decision. `true` only when all gates pass.
 - `delivery_reason`: descriptive string, e.g. `validator_pass_agent-a_self_check_pass`.
 - `sent_at`: ISO timestamp when email was sent (null if not sent).
+- `throttle_triggered`: true if any throttle action (pause, degrade, stop) was taken during source collection.
+- `degraded_mode`: true if the task entered degraded mode (429-triggered budget reduction or stop).
+- `rate_limit_events`: count of 429 responses received during source collection.
+- `sources_attempted`: count of candidate source pages the agent attempted to open.
+- `sources_verified`: count of candidate source pages that were successfully opened and used for verification.
+- `run_type`: `"main"` for the 08:00 daily cron; `"recovery"` for the 08:30 recovery cron.
 
 ### Recovery (08:30 cron job)
 
 An independent 08:30 recovery cron job handles status checking, cleanup, and recovery. See `prompt/recovery-policy.md` for full design.
+
+## Weekly & Monthly Recap
+
+本 skill 除每日早间简报外，还支持两种周期性回顾任务。这些任务由独立 cron job 触发，不在 08:00 主任务范围内，不搜索网页，不发送邮件。
+
+### 周报（Weekly Recap）
+
+- **触发**：每周日 21:00 JST（由独立 cron job 配置，proposed）
+- **指令文件**：`prompt/weekly-recap.md`
+- **输入**：读取本周周一至周日日报，跨月时按每日所属月份查找；输出保存到周日所属月份
+- **输出**：`YYYY-Wxx-本周回顾.md`，存入 `<output.root>/YYYY-MM/`
+- **约束**：不搜索网页；不足 2 篇日报则跳过
+
+### 月报（Monthly Recap）
+
+- **触发**：每月 1 日 00:05 JST（由独立 cron job 配置，proposed）
+- **指令文件**：`prompt/monthly-recap.md`
+- **设计文档**：`docs/monthly-recap-design.md`
+- **输入**：上月所有日报 + 周报
+- **输出**：`YYYY-MM-月度回顾.md`，存入 `<output.root>/YYYY-MM/`
+- **时间约束**：00:50 JST 超时失败，不写半成品，不重试
+- **归档**：01:00 JST 由 `studio_job_58` 自动归档
+
+### Knowledge Index
+
+- 周报/月报生成后可追加事件到 `knowledge/events.jsonl`
+- Schema 定义：`docs/knowledge-index-mvp.md`
+- 示例：`examples/events.example.jsonl`
+
+### Notification
+
+- 周报/月报生成后发送通知
+- 消息格式与通道优先级：`docs/notification-contract.md`
+
+### Cron Job 设计参考
+
+- 当前 live jobs（58, 64, 65）定义见 `设计参考/cron-jobs.json`
+- Proposed weekly/monthly cron 规格见 `docs/proposed-cron-jobs.md`
 
 ## Weather
 

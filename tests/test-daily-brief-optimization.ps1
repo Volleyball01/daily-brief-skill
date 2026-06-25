@@ -459,6 +459,12 @@ try {
     Assert-True ($cleanStatus.PSObject.Properties.Name -contains "delivery_reason") "Status must have delivery_reason property."
     Assert-True ($cleanStatus.PSObject.Properties.Name -contains "self_check_status") "Status must have self_check_status property."
     Assert-True ($cleanStatus.PSObject.Properties.Name -contains "sent_at") "Status must have sent_at property."
+    Assert-True ($cleanStatus.PSObject.Properties.Name -contains "throttle_triggered") "Status must have throttle_triggered property."
+    Assert-True ($cleanStatus.PSObject.Properties.Name -contains "degraded_mode") "Status must have degraded_mode property."
+    Assert-True ($cleanStatus.PSObject.Properties.Name -contains "rate_limit_events") "Status must have rate_limit_events property."
+    Assert-True ($cleanStatus.PSObject.Properties.Name -contains "sources_attempted") "Status must have sources_attempted property."
+    Assert-True ($cleanStatus.PSObject.Properties.Name -contains "sources_verified") "Status must have sources_verified property."
+    Assert-True ($cleanStatus.PSObject.Properties.Name -contains "run_type") "Status must have run_type property."
 
     # ============================================================
     # New: send-if-ready Tight Condition Tests
@@ -494,6 +500,12 @@ try {
             sent_at = $null
             error = $null
             updated_at = (Get-Date -Format "o")
+            throttle_triggered = $false
+            degraded_mode = $false
+            rate_limit_events = 0
+            sources_attempted = 0
+            sources_verified = 0
+            run_type = "main"
         }
     }
 

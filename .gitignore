@@ -16,3 +16,7 @@ report.md
 # Secrets
 .env
 *.secret.*
+
+# WorkBuddy session artifacts (local planning, memory, scratch)
+.planning/
+.workbuddy/

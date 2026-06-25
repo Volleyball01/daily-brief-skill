@@ -21,17 +21,23 @@
    - 主控 agent：agent-a / z-ai/glm-5.1（Agent A）— **08:00 主任务**
    - 日常 reviewer：不启动；`reviewer_status` 仅作兼容字段，完成自检后写 `SELF_CHECK` 或 `SKIPPED`
    - 08:30 recovery cron job 由 `scripts/recover-daily-brief.ps1` 独立执行，详见 `prompt/recovery-policy.md`，与本主任务 session 无关。
-5. 读取 `status` 配置，在 `status.root/yyyy-MM-dd.json` 创建初始状态文件，`run_started=true`，`validator_status=PENDING`，`reviewer_status=PENDING`，`self_check_status=SKIPPED`，`gate_status=PENDING`。
+5. 读取 `status` 配置，在 `status.root/yyyy-MM-dd.json` 创建初始状态文件，`run_started=true`，`validator_status=PENDING`，`reviewer_status=PENDING`，`self_check_status=SKIPPED`，`gate_status=PENDING`，`throttle_triggered=false`，`degraded_mode=false`，`rate_limit_events=0`，`sources_attempted=0`，`sources_verified=0`，`run_type="main"`。
 
 ## B. 采集与写作
 
-### 慢速执行规则
+### 慢速执行与主动节流规则
 
-- 每个模块达到足够质量后立即停止搜索。
-- 不为了完美措辞、补满数量或扩大覆盖面而追加搜索。
-- 不重复打开同一来源；已经核验过的来源只使用已有记录。
-- 遇到 429、访问失败、明显低质量或无法直接支持 claim 的来源，立即跳过，不连续重试。
-- 允许少于目标数量，甚至为零；少而可靠优先于多而勉强。
+本规则的目的是避免短时间窗请求突发触发 provider 限流算法（burst detection），而非耗尽长时配额。
+
+- **批次节流**：每批搜索（通常 2-4 个关键词）之间暂停 3-5 秒，再发起下一批。
+- **顺序打开**：最终候选页面一个一个打开，不并发。不要为了凑数打开边缘候选。
+- **第一次 429 → 降级模式**：遇到第一个 429 时立即进入降级模式。暂停 20-30 秒，剩余 source budget 减半。**不得 retry 同一失败请求**，只在缩减预算内继续处理已发现或高质量候选。降级是范围收缩 + 可靠性模式切换，不是 retry loop。
+- **第二次 429 → 停止收集**：遇到第二个 429 时完全停止新源收集。只使用已验证源生成。如果最低源数不达标，标记人工审查，不发送。
+- **质量优先停止**：如果正式简报在达到任何限制前已有足够可靠条目，停止搜索。较短但可靠的简报是可接受的。
+
+非限流失败（403、DNS、超时、空 HTML、付费墙）直接跳过该源，不触发降级模式。降级模式仅用于真 429 事件。
+
+节流参数不应设为 `0` 作为隐性关闭手段。如需关闭，使用 `throttle.enabled: false` 做 prompt/config 层软回滚（agent 跳过主动节流步骤，其余规则保持有效）。
 
 ### 天气
 
