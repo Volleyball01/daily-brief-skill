@@ -55,13 +55,25 @@ Self-check constraints:
 - If no P0/P1 issue is found, set `self_check_status=PASS`, `reviewer_status=SELF_CHECK` or `SKIPPED`, `gate_status=SENDABLE`, `delivery_allowed=true`, and `delivery_reason=validator_pass_agent-a_self_check_pass`.
 - If a P0/P1 issue is found, set `self_check_status=FAIL`, `gate_status=BLOCKED`, `delivery_allowed=false`, and do not send.
 
-### Slow Execution Rules
+### Slow Execution & Active Throttle Rules
 
-- Stop each module's research as soon as it reaches adequate quality.
-- Do not add searches merely to perfect wording or fill quotas.
-- Do not reopen the same source repeatedly.
-- On 429 or a failed source, skip it immediately; do not retry continuously.
-- Prefer fewer verified items over a larger brief built from marginal sources.
+The daily brief is a scheduled JST-morning automation. Urgency is not speed; it is reliability.
+
+1. **Batch pacing**: After each batch of search queries (typically 2-4 keywords), pause for 3-5 seconds before issuing the next batch. This prevents short-window request density on search providers.
+
+2. **Sequential source opening**: Open final candidate pages one at a time, not in a burst. Do not open marginal candidates just to fill a quota.
+
+3. **First 429 → degrade**: On the first 429 (rate limit) response, immediately enter degraded mode. Pause 20-30 seconds and reduce the remaining source budget by half. **Do not retry the same failed request**; continue only with already-verified or high-quality candidates within the reduced budget. Degradation is a mode switch ("shorter but reliable"), not a volume reduction.
+
+4. **Second 429 → stop**: On the second 429, stop new source collection entirely. Proceed to generation using only verified sources. If the minimum source threshold is not met, mark the brief for manual review and do not send.
+
+5. **Soft stop on quality**: If enough reliable items are already available before hitting any limits, stop searching. A shorter but verified brief is acceptable.
+
+On source failure that is NOT a rate limit (403, DNS, timeout, empty HTML, paywall), skip the individual source and do not trigger degraded mode. Degraded mode is only for true 429 rate-limit events.
+
+The purpose of these rules is to prevent short-window request bursts that trigger provider rate-limit burst detection, not to manage long-window quota exhaustion.
+
+Throttle parameters should not be set to `0` as an implicit off-switch. Use `enabled: false` in the throttle config for prompt-level rollback — the agent skips active throttling steps but all other rules remain in force.
 
 ### Future Fallback Subagent Waiting Protocol
 
@@ -127,7 +139,13 @@ Routine 08:00 delivery must not start reviewer subagents. If a future workflow e
   "email_sent": false,
   "sent_at": null,
   "error": null,
-  "updated_at": ""
+  "updated_at": "",
+  "throttle_triggered": false,
+  "degraded_mode": false,
+  "rate_limit_events": 0,
+  "sources_attempted": 0,
+  "sources_verified": 0,
+  "run_type": "main"
 }
 ```
 
@@ -141,6 +159,12 @@ Field semantics:
 - `delivery_allowed`: final gate decision. `true` only when all gates pass.
 - `delivery_reason`: descriptive string, e.g. `validator_pass_agent-a_self_check_pass`.
 - `sent_at`: ISO timestamp when email was sent (null if not sent).
+- `throttle_triggered`: true if any throttle action (pause, degrade, stop) was taken during source collection.
+- `degraded_mode`: true if the task entered degraded mode (429-triggered budget reduction or stop).
+- `rate_limit_events`: count of 429 responses received during source collection.
+- `sources_attempted`: count of candidate source pages the agent attempted to open.
+- `sources_verified`: count of candidate source pages that were successfully opened and used for verification.
+- `run_type`: `"main"` for the 08:00 daily cron; `"recovery"` for the 08:30 recovery cron.
 
 ### Recovery (08:30 cron job)
 
