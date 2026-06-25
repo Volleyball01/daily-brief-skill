@@ -4,7 +4,10 @@
 
 1. 获取系统时间并转换为 JST（Asia/Tokyo）。
 2. 计算当前 JST 日期所属 ISO 周的周一至周日 7 个日期。
-3. 对每一天分别按该日期的 `YYYY-MM` 定位目录，先查找 `<output.root>/YYYY-MM/YYYY-MM-DD-早间简报.md`；如不存在，再查找 `<archive.root>/YYYY-MM/YYYY-MM-DD-早间简报.md`。
+3. 对每一天分别按该日期的 `YYYY-MM` 定位目录：
+
+   * 先查 `<output.root>/YYYY-MM/YYYY-MM-DD-早间简报.md`
+   * 如果不存在，再查 `<archive.root>/YYYY-MM/YYYY-MM-DD-早间简报.md`
 4. 读取这 7 个日期中实际存在的日报 Markdown 文件。
 5. 如果本周日报不足 2 篇，跳过生成，不发通知。
 
