@@ -172,49 +172,49 @@ An independent 08:30 recovery cron job handles status checking, cleanup, and rec
 
 ## Weekly & Monthly Recap
 
-本 skill 除每日早间简报外，还支持两种周期性回顾任务。这些任务由独立 cron job 触发，不在 08:00 主任务范围内，不搜索网页，不发送邮件。
+In addition to the daily morning brief, this skill supports two periodic review tasks. These are triggered by independent cron jobs, outside the 08:00 main task scope. They do not search the web or send email.
 
-### 周报（Weekly Recap）
+### Weekly Recap
 
-- **触发**：每周日 21:00 JST（由独立 cron job 配置，proposed）
-- **指令文件**：`prompt/weekly-recap.md`
-- **输入**：读取本周周一至周日日报，跨月时按每日所属月份查找；输出保存到周日所属月份
-- **输出**：`YYYY-Wxx-本周回顾.md`，存入 `<output.root>/YYYY-MM/`
-- **约束**：不搜索网页；不足 2 篇日报则跳过
+- **Trigger**: every Sunday 21:00 JST (independent cron job, active)
+- **Instruction file**: `prompt/weekly-recap.md`
+- **Input**: reads Mon-Sun daily briefs for the current week; cross-month days are located by each day's own YYYY-MM directory; output is saved to the Sunday's month
+- **Output**: `YYYY-Wxx-本周回顾.md`, saved to `<output.root>/YYYY-MM/`
+- **Constraint**: no web search; skip if fewer than 2 daily briefs exist
 
-### 月报（Monthly Recap）
+### Monthly Recap
 
-- **触发**：每月 1 日 00:05 JST（由独立 cron job 配置，proposed）
-- **指令文件**：`prompt/monthly-recap.md`
-- **设计文档**：`docs/monthly-recap-design.md`
-- **输入**：上月所有日报 + 周报
-- **输出**：`YYYY-MM-月度回顾.md`，存入 `<output.root>/YYYY-MM/`
-- **时间约束**：00:50 JST 超时失败，不写半成品，不重试
-- **归档**：01:00 JST 由 `studio_job_58` 自动归档
+- **Trigger**: 1st of each month 00:05 JST (independent cron job, active)
+- **Instruction file**: `prompt/monthly-recap.md`
+- **Design doc**: `docs/monthly-recap-design.md`
+- **Input**: all daily briefs + weekly recaps from the previous month
+- **Output**: `YYYY-MM-月度回顾.md`, saved to `<output.root>/YYYY-MM/`
+- **Time constraint**: must complete by 00:50 JST; abort on timeout, no partial output, no retry
+- **Archive**: auto-archived at 01:00 JST by `studio_job_58`
 
-### 归档（Monthly Archive）
+### Monthly Archive
 
-- **触发**：每月 1 日 01:00 JST（独立 cron job）
-- **指令文件**：`prompt/monthly-archive.md`
-- **输入**：上月的 `<output.root>/YYYY-MM/` 目录（含日报、周报、月报）
-- **输出**：整个目录移至 `<archive.root>/YYYY-MM/`，生成 INDEX.md
-- **约束**：源目录预扫描（零字节检测）；目标冲突三级处理；移动后三步验证
+- **Trigger**: 1st of each month 01:00 JST (independent cron job)
+- **Instruction file**: `prompt/monthly-archive.md`
+- **Input**: previous month's `<output.root>/YYYY-MM/` directory (contains daily briefs, weekly recaps, monthly recaps)
+- **Output**: entire directory moved to `<archive.root>/YYYY-MM/`; INDEX.md generated
+- **Constraint**: source pre-scan (zero-byte detection); three-way target conflict handling; three-step post-move verification
 
 ### Knowledge Index
 
-- 周报/月报生成后可追加事件到 `knowledge/events.jsonl`
-- Schema 定义：`docs/knowledge-index-mvp.md`
-- 示例：`examples/events.example.jsonl`
+- After weekly/monthly recap generation, events may be appended to `knowledge/events.jsonl`
+- Schema: `docs/knowledge-index-mvp.md`
+- Example: `examples/events.example.jsonl`
 
 ### Notification
 
-- 周报/月报生成后发送通知
-- 消息格式与通道优先级：`docs/notification-contract.md`
+- Notifications are sent after weekly/monthly recap generation
+- Message format and channel priority: `docs/notification-contract.md`
 
-### Cron Job 设计参考
+### Cron Job Reference
 
-- 当前 live jobs（58, 64, 65）定义见 `设计参考/cron-jobs.json`
-- Proposed weekly/monthly cron 规格见 `docs/proposed-cron-jobs.md`
+- Current live jobs (58, 64, 65) are defined in `设计参考/cron-jobs.json`
+- Proposed weekly/monthly cron specs: `docs/proposed-cron-jobs.md`
 
 ## Weather
 
