@@ -178,7 +178,7 @@ An independent 08:30 recovery cron job handles status checking, cleanup, and rec
 
 - **触发**：每周日 21:00 JST（由独立 cron job 配置，proposed）
 - **指令文件**：`prompt/weekly-recap.md`
-- **输入**：本周（周一至周日）所有 `YYYY-MM-DD-早间简报.md`
+- **输入**：读取本周周一至周日日报，跨月时按每日所属月份查找；输出保存到周日所属月份
 - **输出**：`YYYY-Wxx-本周回顾.md`，存入 `<output.root>/YYYY-MM/`
 - **约束**：不搜索网页；不足 2 篇日报则跳过
 
