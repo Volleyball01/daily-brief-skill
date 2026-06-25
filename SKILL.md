@@ -192,6 +192,14 @@ An independent 08:30 recovery cron job handles status checking, cleanup, and rec
 - **时间约束**：00:50 JST 超时失败，不写半成品，不重试
 - **归档**：01:00 JST 由 `studio_job_58` 自动归档
 
+### 归档（Monthly Archive）
+
+- **触发**：每月 1 日 01:00 JST（独立 cron job）
+- **指令文件**：`prompt/monthly-archive.md`
+- **输入**：上月的 `<output.root>/YYYY-MM/` 目录（含日报、周报、月报）
+- **输出**：整个目录移至 `<archive.root>/YYYY-MM/`，生成 INDEX.md
+- **约束**：源目录预扫描（零字节检测）；目标冲突三级处理；移动后三步验证
+
 ### Knowledge Index
 
 - 周报/月报生成后可追加事件到 `knowledge/events.jsonl`
