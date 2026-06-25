@@ -63,7 +63,7 @@ The daily brief is a scheduled JST-morning automation. Urgency is not speed; it 
 
 2. **Sequential source opening**: Open final candidate pages one at a time, not in a burst. Do not open marginal candidates just to fill a quota.
 
-3. **First 429 → degrade**: On the first 429 (rate limit) response, immediately enter degraded mode. Pause 20-30 seconds and reduce the remaining source budget by half. **Do not retry the same failed request**; continue only with already-verified or high-quality candidates within the reduced budget. Degradation is a mode switch ("shorter but reliable"), not a volume reduction.
+3. **First 429 → degrade**: On the first 429 (rate limit) response, immediately enter degraded mode. Pause 20-30 seconds and reduce the remaining source budget by half. **Do not retry the same failed request**; continue only with already-verified or high-quality candidates within the reduced budget. Degradation is a scope reduction and reliability mode switch, not a retry loop.
 
 4. **Second 429 → stop**: On the second 429, stop new source collection entirely. Proceed to generation using only verified sources. If the minimum source threshold is not met, mark the brief for manual review and do not send.
 
@@ -176,7 +176,7 @@ An independent 08:30 recovery cron job handles status checking, cleanup, and rec
 
 ### 周报（Weekly Recap）
 
-- **触发**：每周日 20:00 JST（由独立 cron job 配置，proposed）
+- **触发**：每周日 21:00 JST（由独立 cron job 配置，proposed）
 - **指令文件**：`prompt/weekly-recap.md`
 - **输入**：本周（周一至周日）所有 `YYYY-MM-DD-早间简报.md`
 - **输出**：`YYYY-Wxx-本周回顾.md`，存入 `<output.root>/YYYY-MM/`
@@ -191,7 +191,6 @@ An independent 08:30 recovery cron job handles status checking, cleanup, and rec
 - **输出**：`YYYY-MM-月度回顾.md`，存入 `<output.root>/YYYY-MM/`
 - **时间约束**：00:50 JST 超时失败，不写半成品，不重试
 - **归档**：01:00 JST 由 `studio_job_58` 自动归档
-- **文件锁**：`.monthly-recap.lock` 防止与归档竞态
 
 ### Knowledge Index
 
@@ -206,8 +205,8 @@ An independent 08:30 recovery cron job handles status checking, cleanup, and rec
 
 ### Cron Job 设计参考
 
-- 当前 live jobs + proposed jobs 的完整定义见 `设计参考/cron-jobs.json`
-- 旧版归档于 `设计参考/archive/`
+- 当前 live jobs（58, 64, 65）定义见 `设计参考/cron-jobs.json`
+- Proposed weekly/monthly cron 规格见 `docs/proposed-cron-jobs.md`
 
 ## Weather
 

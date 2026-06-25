@@ -21,13 +21,13 @@
    - 主控 agent：agent-a / z-ai/glm-5.1（Agent A）— **08:00 主任务**
    - 日常 reviewer：不启动；`reviewer_status` 仅作兼容字段，完成自检后写 `SELF_CHECK` 或 `SKIPPED`
    - 08:30 recovery cron job 由 `scripts/recover-daily-brief.ps1` 独立执行，详见 `prompt/recovery-policy.md`，与本主任务 session 无关。
-5. 读取 `status` 配置，在 `status.root/yyyy-MM-dd.json` 创建初始状态文件，`run_started=true`，`validator_status=PENDING`，`reviewer_status=PENDING`，`self_check_status=SKIPPED`，`gate_status=PENDING`。
+5. 读取 `status` 配置，在 `status.root/yyyy-MM-dd.json` 创建初始状态文件，`run_started=true`，`validator_status=PENDING`，`reviewer_status=PENDING`，`self_check_status=SKIPPED`，`gate_status=PENDING`，`throttle_triggered=false`，`degraded_mode=false`，`rate_limit_events=0`，`sources_attempted=0`，`sources_verified=0`，`run_type="main"`。
 
 ## B. 采集与写作
 
 ### 慢速执行与主动节流规则
 
-本节目的是避免短时间窗请求突发触发 provider 限流算法（burst detection），而非耗尽长时配额。
+本规则的目的是避免短时间窗请求突发触发 provider 限流算法（burst detection），而非耗尽长时配额。
 
 - **批次节流**：每批搜索（通常 2-4 个关键词）之间暂停 3-5 秒，再发起下一批。
 - **顺序打开**：最终候选页面一个一个打开，不并发。不要为了凑数打开边缘候选。

@@ -18,21 +18,13 @@
   - 标题：`⚠️ 月报超时未完成`
   - 正文：`YYYY-MM 月报在 00:50 JST 前未完成，已放弃当天生成`
 - **无自动重试**：失败后不重试，放弃当天，留到次月
-- 锁保护：`.monthly-recap.lock`（文件锁，防止与 01:00 归档竞态）
-
-## 文件锁机制
-
-`build-monthly-recap` 脚本（后续实现）写入时创建 `.monthly-recap.lock`：
-- 使用 `New-Item` 原子创建，`-ErrorAction Stop`
-- 锁冲突时暂停重试，最多 3 次
-- `studio_job_58`（01:00 归档）可读锁文件但不主动 unlink
+- 若未来实现脚本，应避免与 01:00 归档任务竞态；若需要锁机制，另开 issue 设计。
 
 ## 命名与路径
 
 | 文件 | 路径 |
 |------|------|
 | `YYYY-MM-月度回顾.md` | `<output.root>/YYYY-MM/` |
-| `.monthly-recap.lock` | `<output.root>/.monthly-recap.lock`（repo-layer 锁） |
 
 ## 通知
 
