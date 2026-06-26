@@ -259,7 +259,7 @@ For each candidate record:
 - relevant learning direction;
 - direct support: `YES` or `NO`.
 
-Only `YES` items enter `## 今日值得读`. If none qualifies, write “今日暂无合适的深度阅读推荐”. Keep the recommendation slightly fuller than news but concise, calm, and practical.
+Only `YES` items enter `## 📖 今日值得读`. If none qualifies, write “今日暂无合适的深度阅读推荐”. Keep the recommendation slightly fuller than news but concise, calm, and practical.
 
 ## Writing
 

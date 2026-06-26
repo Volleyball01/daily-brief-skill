@@ -201,7 +201,7 @@ if ($ExpectedDate -match "^(\d{4}-\d{2})-\d{2}$") {
 # 9. Required sections
 $requiredSections = @(
     "## 📰 今日要闻",
-    "## 今日值得读",
+    "## 📖 今日值得读",
     "## 💬 今日寄语",
     "## 🔍 自检"
 )
@@ -266,7 +266,7 @@ foreach ($duplicate in $duplicateUrls) {
 # 12. Deep Reading format
 $deepReadingSectionMatch = [regex]::Match(
     $contentNormalized,
-    "(?ms)^## 今日值得读\s*\n(?<body>.*?)(?=^##\s|\z)"
+    "(?ms)^## 📖 今日值得读\s*\n(?<body>.*?)(?=^##\s|\z)"
 )
 
 if ($deepReadingSectionMatch.Success) {
