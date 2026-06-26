@@ -291,7 +291,7 @@ if ($status.validator_status -eq "FAIL" -or $status.validator_status -eq "PENDIN
 
         # Fix 3: Missing section placeholders
         if ($content -notmatch "## 📰 今日要闻") { $fixed = $false; Write-Output "CANNOT_FIX: missing 今日要闻 section" }
-        if ($content -notmatch "## 今日值得读") { $fixed = $false; Write-Output "CANNOT_FIX: missing 今日值得读 section" }
+        if ($content -notmatch "## 📖 今日值得读") { $fixed = $false; Write-Output "CANNOT_FIX: missing 今日值得读 section" }
         if ($content -notmatch "## 💬 今日寄语") { $fixed = $false; Write-Output "CANNOT_FIX: missing 今日寄语 section" }
 
         if ($fixed) {

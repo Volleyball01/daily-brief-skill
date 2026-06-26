@@ -143,7 +143,7 @@ try {
     $templateSourceItems = [regex]::Matches($template, "(?m)^\d+\.\s+来源标题：；正文依据：").Count
     Assert-True ($templateNewsItems -eq 1) "Template must contain exactly one news example."
     Assert-True ($templateSourceItems -eq 1) "Template must contain exactly one news-source example."
-    Assert-True ($template -match "## 今日值得读") "Template must contain the Deep Reading section."
+    Assert-True ($template -match "## 📖 今日值得读") "Template must contain the Deep Reading section."
     foreach ($field in @("来源：", "类型：", "推荐理由：", "适合用途：", "链接：")) {
         Assert-True ($template -match [regex]::Escape($field)) "Template is missing Deep Reading field: $field"
     }
@@ -164,7 +164,7 @@ try {
     }
     Assert-True ($prompt -match "deep_reading\.topic_queries") "Prompt must use configured Deep Reading topic_queries."
     Assert-True ($prompt -match "deep_reading\.candidate_limit") "Prompt must use the configured Deep Reading candidate budget."
-    Assert-True ($prompt -match "## 今日值得读") "Prompt must require a separate Deep Reading section."
+    Assert-True ($prompt -match "## 📖 今日值得读") "Prompt must require a separate Deep Reading section."
     Assert-True ($prompt -match "按本地星期轮换起始主题") "Prompt must rotate Deep Reading topics."
     Assert-True ($prompt -match "dedupe_days") "Prompt must skip recently recommended URLs."
     Assert-True ($prompt -match "找到 .*deep_reading\.count_target.*立即停止") "Prompt must stop Deep Reading research at target."
@@ -277,7 +277,7 @@ try {
 
 1. **测试新闻** — 已由来源正文支持。[来源](https://example.com/news)
 
-## 今日值得读
+## 📖 今日值得读
 
 - **一篇值得阅读的政策分析**
   - 来源：Pew Research Center
@@ -335,7 +335,7 @@ try {
 
     # Conflict: 暂无推荐 + actual recommendation must fail
     $replacement = '${1}今日暂无合适的深度阅读推荐。' + "`n" + "`n"
-    $conflictFixture = $fixture -replace "(?ms)^(## 今日值得读\s*\n)(?=- \*\*)", $replacement
+    $conflictFixture = $fixture -replace "(?ms)^(## 📖 今日值得读\s*\n)(?=- \*\*)", $replacement
     [System.IO.File]::WriteAllText($fixturePath, $conflictFixture, [System.Text.UTF8Encoding]::new($false))
     $conflictOutput = & $validatorPath -FilePath $fixturePath -ExpectedDate "2026-06-05" 2>&1
     Assert-True ($LASTEXITCODE -ne 0) "Validator must fail when 暂无推荐 and actual recommendation coexist."
@@ -359,7 +359,7 @@ try {
 
 本次未能核验到足够可靠的重大新闻。
 
-## 今日值得读
+## 📖 今日值得读
 
 今日暂无合适的深度阅读推荐。
 
@@ -397,13 +397,13 @@ try {
 
     $missingSectionFixture = [regex]::Replace(
         $fixture,
-        "(?ms)^## 今日值得读\s*\n.*?(?=^## 💬 今日寄语)",
+        "(?ms)^## 📖 今日值得读\s*\n.*?(?=^## 💬 今日寄语)",
         ""
     )
     [System.IO.File]::WriteAllText($fixturePath, $missingSectionFixture, [System.Text.UTF8Encoding]::new($false))
     $missingSectionOutput = & $validatorPath -FilePath $fixturePath -ExpectedDate "2026-06-05" 2>&1
     Assert-True ($LASTEXITCODE -ne 0) "Validator must fail when the Deep Reading section is missing."
-    Assert-True (($missingSectionOutput -join "`n") -match "缺少固定栏目：## 今日值得读") "Missing-section failure must name the Deep Reading heading."
+    Assert-True (($missingSectionOutput -join "`n") -match "缺少固定栏目：## 📖 今日值得读") "Missing-section failure must name the Deep Reading heading."
 
     $missingLinkFixture = [regex]::Replace(
         $fixture,
