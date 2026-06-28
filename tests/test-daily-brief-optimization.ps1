@@ -33,13 +33,19 @@ try {
     Assert-True ($config.news.query_limit -eq 4) "news.query_limit must cap discovery at four queries."
     Assert-True ($config.news.candidate_limit -eq 8) "news.candidate_limit must cap verification effort at 8."
     Assert-True ($config.deep_reading.enabled -eq $true) "deep_reading must be enabled."
+    Assert-True ($config.deep_reading.count_min -eq 0) "deep_reading.count_min must be 0 so zero recommendations is valid."
     Assert-True ($config.deep_reading.count_target -eq 1) "deep_reading.count_target must be 1."
     Assert-True ($config.deep_reading.count_max -eq 1) "deep_reading.count_max must be 1."
     Assert-True ($config.deep_reading.freshness_days -eq 30) "deep_reading.freshness_days must be 30."
-    Assert-True ($config.deep_reading.dedupe_days -eq 14) "deep_reading.dedupe_days must prevent recent repeats."
+    Assert-True ($config.deep_reading.dedupe_days -eq 7) "deep_reading.dedupe_days must be 7 to reduce dedup cost."
     Assert-True ($config.deep_reading.initial_query_limit -eq 2) "deep_reading.initial_query_limit must start with two queries."
-    Assert-True ($config.deep_reading.query_limit -eq 4) "deep_reading.query_limit must cap discovery at four queries."
-    Assert-True ($config.deep_reading.candidate_limit -eq 4) "deep_reading.candidate_limit must be 4."
+    Assert-True ($config.deep_reading.query_limit -eq 2) "deep_reading.query_limit must cap discovery at two queries."
+    Assert-True ($config.deep_reading.candidate_limit -eq 3) "deep_reading.candidate_limit must be 3."
+    Assert-True ($config.time_budget.enabled -eq $true) "time_budget must be enabled."
+    Assert-True ($config.time_budget.max_time_checks -eq 3) "time_budget.max_time_checks must be 3."
+    Assert-True ($config.time_budget.after_weather_news.no_new_deep_reading_search_after_seconds -eq 120) "time_budget no_new_deep_reading_search_after_seconds must be 120."
+    Assert-True ($config.time_budget.after_weather_news.skip_deep_reading_after_seconds -eq 160) "time_budget skip_deep_reading_after_seconds must be 160."
+    Assert-True ($config.time_budget.after_deep_reading.always_enter_writing -eq $true) "time_budget always_enter_writing must be true."
     Assert-True ($config.main_controller.agent_id -eq "agent-a") "Main controller must be agent-a."
     Assert-True ($config.main_controller.model.id -eq "z-ai/glm-5.1") "Main controller model must be z-ai/glm-5.1."
     Assert-True ($config.main_controller.self_check_required -eq $true) "Agent A self-check must be required."
@@ -167,7 +173,20 @@ try {
     Assert-True ($prompt -match "## 📖 今日值得读") "Prompt must require a separate Deep Reading section."
     Assert-True ($prompt -match "按本地星期轮换起始主题") "Prompt must rotate Deep Reading topics."
     Assert-True ($prompt -match "dedupe_days") "Prompt must skip recently recommended URLs."
-    Assert-True ($prompt -match "找到 .*deep_reading\.count_target.*立即停止") "Prompt must stop Deep Reading research at target."
+    Assert-True ($prompt -match "立即停止；通常为 1 条") "Prompt must stop Deep Reading research at target without quota filling."
+
+    # Phase guardrails
+    Assert-True ($prompt -match '阶段时间预算') "Prompt must contain phase guardrail section."
+    Assert-True ($prompt -match 'run_started_at') "Prompt must record run_started_at in initialization."
+    Assert-True ($prompt -match 'elapsed_seconds') "Prompt must use elapsed_seconds for time checks."
+    Assert-True ($prompt -match '120.*160') "Prompt must define 120/160 second thresholds."
+    Assert-True ($prompt -match '不新增 status JSON 字段') "Prompt must confirm run_started_at is not in status JSON."
+    Assert-True ($prompt -match '时间检查最多发生在以下三个阶段') "Prompt must limit time checks to three phases."
+    Assert-True ($prompt -match '不得补搜索') "Prompt must forbid search extension after Deep Reading."
+    Assert-True ($prompt -match '跳过 Deep Reading') "Prompt must allow skipping Deep Reading when over budget."
+    Assert-True ($prompt -match 'knowledge/deep_reading\.jsonl') "Prompt must use knowledge jsonl for dedup."
+    Assert-True ($prompt -match 'Deep Reading 失败或零条不属于主任务失败') "Prompt must not treat zero DR as main task failure."
+    Assert-True ($prompt -match '不得继续打开候选页来比较更好的一条') "Prompt must forbid quota-filling searches."
 
     # New agent roles
     Assert-True ($prompt -match 'agent-a / z-ai/glm-5\.1（Agent A）') "Prompt main controller must be agent-a/glm-5.1."
@@ -213,6 +232,15 @@ try {
     Assert-True ($skill -match "## Deep Reading") "Skill must define Deep Reading independently from News."
     Assert-True ($skill -match "今日暂无合适的深度阅读推荐") "Skill must allow an explicit no-recommendation result."
 
+    # Phase guardrails and new Deep Reading rules
+    Assert-True ($skill -match 'Phase Guardrails') "Skill must contain Phase Guardrails section."
+    Assert-True ($skill -match 'run_started_at') "Skill must mention run_started_at."
+    Assert-True ($skill -match 'elapsed_seconds') "Skill must mention elapsed_seconds."
+    Assert-True ($skill -match 'count_min = 0') "Skill must state count_min=0 means zero DR is valid."
+    Assert-True ($skill -match 'knowledge/deep_reading\.jsonl') "Skill must use knowledge jsonl for dedup."
+    Assert-True ($skill -match 'Stop immediately after finding') "Skill must stop DR immediately after count_target is met."
+    Assert-True ($skill -match 'weather\.jsonl') "Skill must mention weather.jsonl."
+
     # New agent roles
     Assert-True ($skill -match 'Main controller: agent-a') "Skill main controller must be agent-a."
     Assert-True ($skill -match 'Routine daily reviewer: none') "Skill must remove routine reviewer."
@@ -233,6 +261,40 @@ try {
     # Status tracking
     Assert-True ($skill -match "status JSON") "Skill must mention status JSON file."
     Assert-True ($skill -match "recovery-policy\.md") "Skill must mention recovery-policy.md."
+
+    # Weekly recap assertions
+    $weeklyRecapPath = Join-Path $repoRoot "prompt\weekly-recap.md"
+    Assert-True (Test-Path -LiteralPath $weeklyRecapPath) "weekly-recap.md must exist."
+    $weeklyRecap = Get-Content -LiteralPath $weeklyRecapPath -Raw -Encoding UTF8
+    Assert-True ($weeklyRecap -match 'weather\.jsonl') "Weekly recap must mention weather.jsonl."
+    Assert-True ($weeklyRecap -match 'deep_reading\.jsonl') "Weekly recap must mention deep_reading.jsonl."
+    Assert-True ($weeklyRecap -match '不重新搜索') "Weekly recap must forbid new searches."
+    Assert-True ($weeklyRecap -match '不重新搜索新闻') "Weekly recap must forbid re-searching news."
+    Assert-True ($weeklyRecap -match '不重新搜索 Deep Reading') "Weekly recap must forbid re-searching Deep Reading."
+    Assert-True ($weeklyRecap -match '天气信息足够详细') "Weekly recap must use existing daily weather when sufficient."
+    Assert-True ($weeklyRecap -match '历史天气回填搜索') "Weekly recap may backfill weather for missing days."
+    Assert-True ($weeklyRecap -match 'jsonl 写入失败') "Weekly recap must handle jsonl write failure gracefully."
+    Assert-True ($weeklyRecap -match '默认不重新搜索网页') "Weekly recap must keep the default no-web-search rule with weather backfill exception."
+
+    # JSONL example existence
+    $weatherExamplePath = Join-Path $repoRoot "examples\weather.example.jsonl"
+    $deepReadingExamplePath = Join-Path $repoRoot "examples\deep_reading.example.jsonl"
+    Assert-True (Test-Path -LiteralPath $weatherExamplePath) "weather.example.jsonl must exist."
+    Assert-True (Test-Path -LiteralPath $deepReadingExamplePath) "deep_reading.example.jsonl must exist."
+    $weatherJsonl = Get-Content -LiteralPath $weatherExamplePath -Raw -Encoding UTF8
+    $deepReadingJsonl = Get-Content -LiteralPath $deepReadingExamplePath -Raw -Encoding UTF8
+    $weatherLines = $weatherJsonl -split "`n" | Where-Object { $_.Trim() -ne "" }
+    $deepReadingLines = $deepReadingJsonl -split "`n" | Where-Object { $_.Trim() -ne "" }
+    foreach ($line in $weatherLines) { $null = $line | ConvertFrom-Json }
+    foreach ($line in $deepReadingLines) { $null = $line | ConvertFrom-Json }
+    Assert-True ($weatherLines.Count -ge 1) "weather.example.jsonl must have at least one valid JSON line."
+    Assert-True ($deepReadingLines.Count -ge 1) "deep_reading.example.jsonl must have at least one valid JSON line."
+
+    # Knowledge doc assertions
+    $knowledgeDocPath = Join-Path $repoRoot "docs\knowledge-weather-deep-reading.md"
+    Assert-True (Test-Path -LiteralPath $knowledgeDocPath) "knowledge-weather-deep-reading.md must exist."
+    $knowledgeDoc = Get-Content -LiteralPath $knowledgeDocPath -Raw -Encoding UTF8
+    Assert-True ($knowledgeDoc -match '至少有一类来源信息存在') "Knowledge doc must require at least one source field category."
 
     # Preserved existing rules
     Assert-True ($config.reviewer.audit_skills.reference_only -eq $true) "Audit skills must be reference-only in config."
