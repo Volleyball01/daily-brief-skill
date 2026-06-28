@@ -26,10 +26,15 @@
 | `precipitation_summary` | string | 降水摘要 |
 | `warnings` | array of string | 警报/注意报列表（可选） |
 | `umbrella_advice` | string | 带伞建议（可选） |
-| `source_file` | string | 来源日报文件名 |
+| `source_file` | string | 来源日报文件名；来自日报正文时必填 |
+| `source_name` | string | 来源网站名称；来自历史天气回填时必填（可选） |
+| `source_url` | string | 来源 URL；来自历史天气回填时必填（可选） |
 | `created_from` | string | 创建来源，如 `"weekly-recap"` |
 
-如果天气信息来自周报任务的历史天气回填搜索（而非日报正文），允许额外记录 `source_name` 和 `source_url` 字段。
+来源字段规则：
+- 来自日报正文时，`source_file` 必填。
+- 来自历史天气回填时，`source_name` 和 `source_url` 必填。
+- 至少有一类来源信息存在。
 
 ### 示例
 

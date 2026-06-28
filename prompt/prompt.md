@@ -97,7 +97,7 @@
 1. 优先使用 `deep_reading.topic_queries`，以 `deep_reading.selection_priority` 决定轮换主题顺序。按本地星期轮换起始主题：周一从 `selection_priority` 第 1 项开始，之后每天顺移一项。
 2. 首批只取当前主题及下一个主题在 `topic_queries` 中的查询，数量不超过 `deep_reading.initial_query_limit`；不要每天扫描全部主题。
 3. 去重优先使用 `knowledge/deep_reading.jsonl` 轻量索引。jsonl 不存在或无法读取时，fallback 到读取输出目录最近 `deep_reading.dedupe_days` 天的简报，只提取"今日值得读"URL；已推荐 URL 直接跳过，不读取旧简报其他正文。
-4. 有合格内容就写入，没有就跳过。不为了凑数追加搜索。最多执行 `deep_reading.query_limit` 条查询、打开 `deep_reading.candidate_limit` 个候选。
+4. 找到 `deep_reading.count_target` 条 YES 后立即停止；通常为 1 条。不得继续打开候选页来比较更好的一条。最多执行 `deep_reading.query_limit` 条查询、打开 `deep_reading.candidate_limit` 个候选。
 5. 每个候选只记录：推荐标题、来源页面标题、URL、时间、文章类型、简短推荐理由、适用方向、`YES / NO`。
 6. 仅保留 `YES`，最多 `deep_reading.count_max` 条，输出到 `## 📖 今日值得读`。优先 `deep_reading.freshness_days` 内内容；evergreen 内容须说明不是今日新闻及其长期价值。无合格内容时写"今日暂无合适的深度阅读推荐"。
 7. `deep_reading.discovery_queries` 仅作为 fallback：`topic_queries` 无对应主题或查询不足时使用。

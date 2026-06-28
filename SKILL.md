@@ -263,6 +263,7 @@ Deep Reading is independent from News and answers "what is worth reading careful
 - Rotate the starting topics by local weekday instead of searching every topic daily.
 - Before web research, deduplicate using `knowledge/deep_reading.jsonl`. If the jsonl does not exist or is unreadable, fall back to scanning recent briefs within `dedupe_days` and skip previously recommended URLs.
 - `count_min = 0`: zero recommendations is a valid outcome. Do not search harder to fill a quota.
+- Stop immediately after finding `count_target` YES items (normally 1). Do not open additional candidates to compare for a "better" one.
 
 For each candidate record:
 

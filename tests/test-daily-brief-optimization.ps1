@@ -173,7 +173,7 @@ try {
     Assert-True ($prompt -match "## 📖 今日值得读") "Prompt must require a separate Deep Reading section."
     Assert-True ($prompt -match "按本地星期轮换起始主题") "Prompt must rotate Deep Reading topics."
     Assert-True ($prompt -match "dedupe_days") "Prompt must skip recently recommended URLs."
-    Assert-True ($prompt -match "有合格内容就写入") "Prompt must stop Deep Reading research at target without quota filling."
+    Assert-True ($prompt -match "立即停止；通常为 1 条") "Prompt must stop Deep Reading research at target without quota filling."
 
     # Phase guardrails
     Assert-True ($prompt -match '阶段时间预算') "Prompt must contain phase guardrail section."
@@ -186,7 +186,7 @@ try {
     Assert-True ($prompt -match '跳过 Deep Reading') "Prompt must allow skipping Deep Reading when over budget."
     Assert-True ($prompt -match 'knowledge/deep_reading\.jsonl') "Prompt must use knowledge jsonl for dedup."
     Assert-True ($prompt -match 'Deep Reading 失败或零条不属于主任务失败') "Prompt must not treat zero DR as main task failure."
-    Assert-True ($prompt -match '不为了凑数追加搜索') "Prompt must forbid quota-filling searches."
+    Assert-True ($prompt -match '不得继续打开候选页来比较更好的一条') "Prompt must forbid quota-filling searches."
 
     # New agent roles
     Assert-True ($prompt -match 'agent-a / z-ai/glm-5\.1（Agent A）') "Prompt main controller must be agent-a/glm-5.1."
@@ -238,6 +238,7 @@ try {
     Assert-True ($skill -match 'elapsed_seconds') "Skill must mention elapsed_seconds."
     Assert-True ($skill -match 'count_min = 0') "Skill must state count_min=0 means zero DR is valid."
     Assert-True ($skill -match 'knowledge/deep_reading\.jsonl') "Skill must use knowledge jsonl for dedup."
+    Assert-True ($skill -match 'Stop immediately after finding') "Skill must stop DR immediately after count_target is met."
     Assert-True ($skill -match 'weather\.jsonl') "Skill must mention weather.jsonl."
 
     # New agent roles
@@ -273,7 +274,7 @@ try {
     Assert-True ($weeklyRecap -match '天气信息足够详细') "Weekly recap must use existing daily weather when sufficient."
     Assert-True ($weeklyRecap -match '历史天气回填搜索') "Weekly recap may backfill weather for missing days."
     Assert-True ($weeklyRecap -match 'jsonl 写入失败') "Weekly recap must handle jsonl write failure gracefully."
-    Assert-True ($weeklyRecap -match '不重新搜索网页') "Weekly recap must keep the original no-web-search rule."
+    Assert-True ($weeklyRecap -match '默认不重新搜索网页') "Weekly recap must keep the default no-web-search rule with weather backfill exception."
 
     # JSONL example existence
     $weatherExamplePath = Join-Path $repoRoot "examples\weather.example.jsonl"
@@ -289,9 +290,11 @@ try {
     Assert-True ($weatherLines.Count -ge 1) "weather.example.jsonl must have at least one valid JSON line."
     Assert-True ($deepReadingLines.Count -ge 1) "deep_reading.example.jsonl must have at least one valid JSON line."
 
-    # Knowledge doc existence
+    # Knowledge doc assertions
     $knowledgeDocPath = Join-Path $repoRoot "docs\knowledge-weather-deep-reading.md"
     Assert-True (Test-Path -LiteralPath $knowledgeDocPath) "knowledge-weather-deep-reading.md must exist."
+    $knowledgeDoc = Get-Content -LiteralPath $knowledgeDocPath -Raw -Encoding UTF8
+    Assert-True ($knowledgeDoc -match '至少有一类来源信息存在') "Knowledge doc must require at least one source field category."
 
     # Preserved existing rules
     Assert-True ($config.reviewer.audit_skills.reference_only -eq $true) "Audit skills must be reference-only in config."
