@@ -75,6 +75,17 @@ The purpose of these rules is to prevent short-window request bursts that trigge
 
 Throttle parameters should not be set to `0` as an implicit off-switch. Use `enabled: false` in the throttle config for prompt-level rollback — the agent skips active throttling steps but all other rules remain in force.
 
+### Phase Guardrails (Time Budget)
+
+When `time_budget.enabled` is true, the main task applies prompt-level phase guardrails to prevent over-extending the collection phase.
+
+- Time checks occur at most three times: after initialization, after weather+news collection, and after Deep Reading.
+- `run_started_at` is recorded at initialization and reused for all date-bearing values and elapsed time estimation. Do not fetch the time repeatedly.
+- After weather+news, if `elapsed_seconds >= 160`, skip Deep Reading entirely.
+- If `120 <= elapsed_seconds < 160`, do not start new Deep Reading searches; use only existing knowledge index or fallback dedup results.
+- If `elapsed_seconds < 120`, allow one bounded Deep Reading attempt within configured `query_limit` and `candidate_limit`.
+- After Deep Reading, always proceed to writing, validation, self-check, status, and delivery — no retry, no search extension, no quota filling.
+
 ### Future Fallback Subagent Waiting Protocol
 
 Routine 08:00 delivery must not start reviewer subagents. If a future workflow explicitly requires a subagent:
@@ -205,6 +216,9 @@ In addition to the daily morning brief, this skill supports two periodic review 
 - After weekly/monthly recap generation, events may be appended to `knowledge/events.jsonl`
 - Schema: `docs/knowledge-index-mvp.md`
 - Example: `examples/events.example.jsonl`
+- Weather and Deep Reading knowledge is appended to `knowledge/weather.jsonl` and `knowledge/deep_reading.jsonl` respectively by the weekly recap task.
+- Schema and examples: `docs/knowledge-weather-deep-reading.md`, `examples/weather.example.jsonl`, `examples/deep_reading.example.jsonl`
+- Daily 08:00 main task does not write knowledge jsonl files. It may read them for deduplication.
 
 ### Notification
 
@@ -240,14 +254,15 @@ Only `YES` items enter the brief. Avoid aggregators, content farms, unclear repo
 
 ## Deep Reading
 
-Deep Reading is independent from News and answers “what is worth reading carefully”. Select the configured target, normally one item.
+Deep Reading is independent from News and answers "what is worth reading carefully". Select the configured target, normally one item.
 
 - Prefer content within `freshness_days`.
 - Evergreen content is allowed when configured, but state that it is not today's news and explain its durable value.
 - Use `deep_reading.topic_queries` for topic-to-query mapping; rotate topics by `selection_priority` order. Do not guess topics from the flat `discovery_queries` list.
 - `preferred_sources` are quality hints, not definitive sources; always open the final source page for verification. World Bank / Our World in Data / Pew / The Pudding are high-quality candidates but still require final page verification.
 - Rotate the starting topics by local weekday instead of searching every topic daily.
-- Before web research, scan recent briefs within `dedupe_days` and skip previously recommended URLs.
+- Before web research, deduplicate using `knowledge/deep_reading.jsonl`. If the jsonl does not exist or is unreadable, fall back to scanning recent briefs within `dedupe_days` and skip previously recommended URLs.
+- `count_min = 0`: zero recommendations is a valid outcome. Do not search harder to fill a quota.
 
 For each candidate record:
 

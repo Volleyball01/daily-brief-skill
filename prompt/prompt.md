@@ -21,7 +21,8 @@
    - 主控 agent：agent-a / z-ai/glm-5.1（Agent A）— **08:00 主任务**
    - 日常 reviewer：不启动；`reviewer_status` 仅作兼容字段，完成自检后写 `SELF_CHECK` 或 `SKIPPED`
    - 08:30 recovery cron job 由 `scripts/recover-daily-brief.ps1` 独立执行，详见 `prompt/recovery-policy.md`，与本主任务 session 无关。
-5. 读取 `status` 配置，在 `status.root/yyyy-MM-dd.json` 创建初始状态文件，`run_started=true`，`validator_status=PENDING`，`reviewer_status=PENDING`，`self_check_status=SKIPPED`，`gate_status=PENDING`，`throttle_triggered=false`，`degraded_mode=false`，`rate_limit_events=0`，`sources_attempted=0`，`sources_verified=0`，`run_type="main"`。
+5. 记录 `run_started_at`（当前 JST 时间），用于标题日期、文件名日期、邮件标题和后续粗略耗时判断。`run_started_at` 只用于本次运行上下文，不新增 status JSON 字段。不允许为了计时频繁调用 Get-Date 或其他时间工具。
+6. 读取 `status` 配置，在 `status.root/yyyy-MM-dd.json` 创建初始状态文件，`run_started=true`，`validator_status=PENDING`，`reviewer_status=PENDING`，`self_check_status=SKIPPED`，`gate_status=PENDING`，`throttle_triggered=false`，`degraded_mode=false`，`rate_limit_events=0`，`sources_attempted=0`，`sources_verified=0`，`run_type="main"`。
 
 ## B. 采集与写作
 
@@ -69,18 +70,39 @@
 3. 达到 `news.count_target` 且地区与主题分布合理后立即停止。`verification_queries` 只用于补找可靠原始来源，不默认全部执行。
 4. 每个候选只记录：简报标题、来源页面标题、URL、时间、一个简短支持事实、`YES / NO`。仅保留 `YES`，最多 `news.count_max` 条；允许少于目标或为零。
 
+### 阶段时间预算
+
+本规则是 prompt 层行为约束，不是秒级实时监控或 runtime cancellation。
+
+`time_budget.enabled` 为 true 时：
+
+1. 时间检查最多发生在以下三个阶段：初始化、天气+新闻完成后、Deep Reading 完成后。
+2. 每次检查计算 `elapsed_seconds = 当前 JST 时间 - run_started_at`，仅用于粗略判断，不得为了计时增加工具调用。
+3. `max_time_checks = 3`：不允许在三个阶段之外额外看表。
+
+**天气 + 新闻阶段完成后**，计算 `elapsed_seconds`：
+
+- `elapsed_seconds < 120`：允许按 config 执行一次有限 Deep Reading 搜索，仍不得超过 `query_limit` 和 `candidate_limit`。
+- `120 <= elapsed_seconds < 160`：Deep Reading 不再发起新搜索。只允许使用已有 knowledge jsonl / 已知候选 / 最近 `dedupe_days` 日轻量 URL 去重结果。如果没有合格内容，输出"今日暂无合适的深度阅读推荐"。
+- `elapsed_seconds >= 160`：跳过 Deep Reading，直接写"今日暂无合适的深度阅读推荐"。
+
+**Deep Reading 阶段完成后**，再进行一次检查：
+- 无论 `elapsed_seconds` 是多少，立即进入写稿、保存、validator、自检、status 和 email。
+- 不得补搜索、不得扩展候选、不得为了凑满内容重试。
+
 ### 深度阅读
 
 `deep_reading.enabled` 为 true 时：
 
 1. 优先使用 `deep_reading.topic_queries`，以 `deep_reading.selection_priority` 决定轮换主题顺序。按本地星期轮换起始主题：周一从 `selection_priority` 第 1 项开始，之后每天顺移一项。
 2. 首批只取当前主题及下一个主题在 `topic_queries` 中的查询，数量不超过 `deep_reading.initial_query_limit`；不要每天扫描全部主题。
-3. 搜索前快速读取输出目录最近 `deep_reading.dedupe_days` 天的简报，只提取“今日值得读”URL；已推荐 URL 直接跳过，不读取旧简报其他正文。
-4. 只有首批无合格内容时才继续，最多执行 `deep_reading.query_limit` 条查询、打开 `deep_reading.candidate_limit` 个候选；找到 `deep_reading.count_target` 条后立即停止。
+3. 去重优先使用 `knowledge/deep_reading.jsonl` 轻量索引。jsonl 不存在或无法读取时，fallback 到读取输出目录最近 `deep_reading.dedupe_days` 天的简报，只提取"今日值得读"URL；已推荐 URL 直接跳过，不读取旧简报其他正文。
+4. 有合格内容就写入，没有就跳过。不为了凑数追加搜索。最多执行 `deep_reading.query_limit` 条查询、打开 `deep_reading.candidate_limit` 个候选。
 5. 每个候选只记录：推荐标题、来源页面标题、URL、时间、文章类型、简短推荐理由、适用方向、`YES / NO`。
-6. 仅保留 `YES`，最多 `deep_reading.count_max` 条，输出到 `## 📖 今日值得读`。优先 `deep_reading.freshness_days` 内内容；evergreen 内容须说明不是今日新闻及其长期价值。无合格内容时写“今日暂无合适的深度阅读推荐”。
+6. 仅保留 `YES`，最多 `deep_reading.count_max` 条，输出到 `## 📖 今日值得读`。优先 `deep_reading.freshness_days` 内内容；evergreen 内容须说明不是今日新闻及其长期价值。无合格内容时写"今日暂无合适的深度阅读推荐"。
 7. `deep_reading.discovery_queries` 仅作为 fallback：`topic_queries` 无对应主题或查询不足时使用。
 8. 必须打开最终来源页面；不从搜索摘要、记忆、转载站写内容。
+9. Deep Reading 失败或零条不属于主任务失败，不触发 recovery。
 
 最终简报使用自然、准确的中文。非中文来源的标题、摘要和推荐理由须翻译或准确转述；专有名词可保留原文。核验记录保留原始页面标题，证据只写短事实，不复制长段原文。
 
