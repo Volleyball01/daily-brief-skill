@@ -1,7 +1,8 @@
 使用 `daily-brief` skill 生成并发送今日早间简报。
 
-主控 agent 固定为：agent-a / z-ai/glm-5.1（Agent A）。
-日常发送前不启动 reviewer 子代理；不要求 MiniMax / Agent B做阻塞式审查。
+主控 agent 固定为：MiniMax M2.7（Agent B）—— 永久 controller。
+GLM-5.1（Agent A）和 Qwen 3.6 Plus（Agent C）作为 writer subagent，各仅调用一次，零重试。
+日常发送前不启动 reviewer 子代理。
 
 读取并遵守：
 
@@ -18,8 +19,8 @@
 2. 由同一个本地日期生成标题、星期、天气与新闻日期、目录、文件名和邮件标题。
 3. 读取配置指定的模板，确认输出路径、validator 和邮件命令。
 4. 记录本次运行身份：
-   - 主控 agent：agent-a / z-ai/glm-5.1（Agent A）— **08:00 主任务**
-   - 日常 reviewer：不启动；`reviewer_status` 仅作兼容字段，完成自检后写 `SELF_CHECK` 或 `SKIPPED`
+   - 主控 controller：MiniMax M2.7（Agent B）— **08:00 主任务，永久不可替换**
+   - 日常 reviewer：不启动；`reviewer_status` 仅作兼容字段，完成自检后写 `SKIPPED`
    - 08:30 recovery cron job 由 `scripts/recover-daily-brief.ps1` 独立执行，详见 `prompt/recovery-policy.md`，与本主任务 session 无关。
 5. 记录 `run_started_at`（当前 JST 时间），用于标题日期、文件名日期、邮件标题和后续粗略耗时判断。`run_started_at` 只用于本次运行上下文，不新增 status JSON 字段。不允许为了计时频繁调用 Get-Date 或其他时间工具。
 6. 读取 `status` 配置，在 `status.root/yyyy-MM-dd.json` 创建初始状态文件，`run_started=true`，`validator_status=PENDING`，`reviewer_status=PENDING`，`self_check_status=SKIPPED`，`gate_status=PENDING`，`throttle_triggered=false`，`degraded_mode=false`，`rate_limit_events=0`，`sources_attempted=0`，`sources_verified=0`，`run_type="main"`。
@@ -74,21 +75,22 @@
 
 本规则是 prompt 层行为约束，不是秒级实时监控或 runtime cancellation。
 
-`time_budget.enabled` 为 true 时：
+当前 `time_budget.active_profile` 为 `"none"`（M2.7 主控用），**所有时间预算规则处于禁用状态**。M2.7 采集阶段无时间限制，7-12 分钟正常。
+
+如果未来手动切换至 `"fast_unstable"` profile（GLM 主控时），则采用以下规则：
 
 1. 时间检查最多发生在以下三个阶段：初始化、天气+新闻完成后、Deep Reading 完成后。
-2. 每次检查计算 `elapsed_seconds = 当前 JST 时间 - run_started_at`，仅用于粗略判断，不得为了计时增加工具调用。
-3. `max_time_checks = 3`：不允许在三个阶段之外额外看表。
+2. 每次检查计算 `elapsed_seconds = 当前 JST 时间 - run_started_at`。
+3. `max_time_checks = 3`。
 
-**天气 + 新闻阶段完成后**，计算 `elapsed_seconds`：
+**天气 + 新闻阶段完成后**：
+- `elapsed_seconds < 120`：允许一次有限 Deep Reading 搜索。
+- `120 <= elapsed_seconds < 160`：Deep Reading 不发起新搜索。
+- `elapsed_seconds >= 160`：跳过 Deep Reading。
 
-- `elapsed_seconds < 120`：允许按 config 执行一次有限 Deep Reading 搜索，仍不得超过 `query_limit` 和 `candidate_limit`。
-- `120 <= elapsed_seconds < 160`：Deep Reading 不再发起新搜索。只允许使用已有 knowledge jsonl / 已知候选 / 最近 `dedupe_days` 日轻量 URL 去重结果。如果没有合格内容，输出"今日暂无合适的深度阅读推荐"。
-- `elapsed_seconds >= 160`：跳过 Deep Reading，直接写"今日暂无合适的深度阅读推荐"。
+**Deep Reading 阶段完成后**：无论 `elapsed_seconds` 是多少，立即进入写稿。
 
-**Deep Reading 阶段完成后**，再进行一次检查：
-- 无论 `elapsed_seconds` 是多少，立即进入写稿、保存、validator、自检、status 和 email。
-- 不得补搜索、不得扩展候选、不得为了凑满内容重试。
+**Writer subagent 调用不受 time_budget 约束**——M2.7 采集完后无条件进入 writer 链路。
 
 ### 深度阅读
 
@@ -108,7 +110,48 @@
 
 按模板写入配置计算出的同一个文件。删除 HTML 注释和所有占位符，确保文件存在且非空。
 
-## C. 校验与Agent A P0/P1 自检
+## B+. Writer Subagent 链路
+
+M2.7 controller 采集完来源并整理 verified source bundle 后，按以下顺序调用 writer：
+
+```text
+1. GLM-5.1 primary writer（仅一次，不重试）
+   → 成功：使用输出，跳过 Qwen
+   → 失败：立即进入 Qwen
+
+2. Qwen 3.6 Plus fallback writer（仅一次，不重试）
+   → 成功：使用输出
+   → 失败：controller 进入自写模式
+
+3. M2.7 controller self-writing mode
+   → controller 基于 verified source bundle 直接生成候选正文
+   → 不是低质量兜底，是正式候选稿
+```
+
+Writer subagent 契约详见 `docs/writer-worker-contract.md`。关键约束：
+
+- Writer 不搜索网页、不读文件、不写文件、不发邮件、不决定门禁。
+- Writer 只能使用 controller 提供的 verified source bundle 中的事实。
+- Writer 输出必须经过 controller 的 sanity check 后才写盘。
+
+### Writer Output Sanity Check
+
+Controller 收到 writer 输出后，不得直接写盘。必须检查：
+
+1. 是否是完整 Markdown 正文（非建议、解释、草稿说明）
+2. 是否包含 AI 过程文本
+3. 是否新增 source bundle 以外的链接、数字、事实判断
+4. 是否残留占位符
+5. 是否包含必须栏目
+6. 日期、星期、地点是否与 controller 提供的一致
+7. 是否过长、过短、空输出或截断
+8. 是否包含工具调用日志、JSON、debug 信息
+9. 是否使用未授权来源
+10. 是否严重文风偏差
+
+违规则丢弃输出，进入下一 fallback。
+
+## C. 校验与 Controller P0/P1 自检
 
 1. 对已保存文件运行配置指定的 validator。必须使用：
 
@@ -117,7 +160,7 @@ pwsh -File <validator.path> -FilePath <output_file> -ExpectedDate <yyyy-MM-dd> -
 ```
 
 2. validator 未 `PASS` 时，修复同一个文件并重跑一次。仍未 `PASS` 则停止，进入故障报告流程。
-3. validator `PASS` 后，Agent A只做一次发送前 P0/P1 自检。
+3. validator `PASS` 后，M2.7 controller 只做一次发送前 P0/P1 自检。
 
 ### C1. 自检范围
 
@@ -127,7 +170,7 @@ pwsh -File <validator.path> -FilePath <output_file> -ExpectedDate <yyyy-MM-dd> -
 - 地点是否正确。
 - 是否有空字段、占位符、失败提示。
 - 是否有 AI 过程文字或调试文字。
-- 是否有明显无来源重大判断，尤其是战争、灾害、重大政治/外交、剧烈市场波动、公共安全、公共卫生等高风险内容。
+- 是否有明显无来源重大判断。
 - 是否有重复段落。
 - 是否有严重结构破损。
 
@@ -144,15 +187,15 @@ pwsh -File <validator.path> -FilePath <output_file> -ExpectedDate <yyyy-MM-dd> -
 | 场景 | 行为 |
 |---|---|
 | validator FAIL | 不发送，生成故障报告 |
-| validator PASS + agent-a self-check PASS | 发送 |
-| validator PASS + agent-a self-check FAIL (P0/P1) | 不发送，生成故障报告 |
+| validator PASS + self-check PASS | 发送 |
+| validator PASS + self-check FAIL (P0/P1) | 不发送，生成故障报告 |
 
 关键原则：
 
 - **validator 是硬门禁**：validator 未通过绝对不发送。
-- **日常 reviewer 子代理不在主链路中**：不启动 MiniMax / Agent B阻塞式审查，不等待 reviewer。
-- 自检 PASS 时设置 `self_check_status=PASS`、`reviewer_status=SELF_CHECK` 或 `SKIPPED`、`gate_status=SENDABLE`、`delivery_allowed=true`、`delivery_reason=validator_pass_agent-a_self_check_pass`。
-- 自检 FAIL 时设置 `self_check_status=FAIL`、`reviewer_status=SELF_CHECK` 或 `SKIPPED`、`gate_status=BLOCKED`、`delivery_allowed=false`，并说明 P0/P1 原因。
+- **日常 reviewer 子代理不在主链路中**：不启动阻塞式审查，不等待 reviewer。
+- 自检 PASS 时设置 `self_check_status=PASS`、`reviewer_status=SKIPPED`、`gate_status=SENDABLE`、`delivery_allowed=true`、`delivery_reason=validator_pass_controller_self_check_pass`。
+- 自检 FAIL 时设置 `self_check_status=FAIL`、`reviewer_status=SKIPPED`、`gate_status=BLOCKED`、`delivery_allowed=false`，并说明 P0/P1 原因。
 
 ## C4. Future Fallback 子代理等待协议
 
@@ -165,7 +208,7 @@ pwsh -File <validator.path> -FilePath <output_file> -ExpectedDate <yyyy-MM-dd> -
 
 ## D. 故障报告流程
 
-当硬门禁（validator FAIL 且无法修复）或Agent A自检发现 P0/P1 问题时，不得发送正式简报，改为生成 `YYYY-MM-DD-早间简报-故障报告.md`。
+当硬门禁（validator FAIL 且无法修复）或自检发现 P0/P1 问题时，不得发送正式简报，改为生成 `YYYY-MM-DD-早间简报-故障报告.md`。
 
 1. 不发送正式早间简报。
 2. 在同一月份输出目录生成故障报告：`YYYY-MM-DD-早间简报-故障报告.md`。
@@ -186,7 +229,7 @@ pwsh -File <validator.path> -FilePath <output_file> -ExpectedDate <yyyy-MM-dd> -
 
 ## E. 发送
 
-按照门禁决策逻辑（C3 节）决定是否发送。只有 validator PASS 且Agent A P0/P1 自检 PASS 时，才发送正式简报。
+按照门禁决策逻辑（C3 节）决定是否发送。只有 validator PASS 且 P0/P1 自检 PASS 时，才发送正式简报。
 
 正式邮件必须使用：
 
@@ -206,9 +249,12 @@ pwsh -File <validator.path> -FilePath <output_file> -ExpectedDate <yyyy-MM-dd> -
 
 运行摘要（如需）可包含：
 
-- 主控 agent：agent-a / z-ai/glm-5.1（Agent A）
+- 主控 controller：MiniMax M2.7（Agent B）
 - reviewer 是否实际调用：否（日常链路 SKIPPED）
-- reviewer 兼容字段：`SELF_CHECK` / `SKIPPED`
+- reviewer 兼容字段：`SKIPPED`
+- primary writer：GLM-5.1（Agent A），status：PASS / FAIL / SKIPPED
+- fallback writer：Qwen 3.6 Plus（Agent C），status：PASS / FAIL / SKIPPED
+- controller self-writing：是否启用
 - self-check 结果：`PASS` / `FAIL` / `SKIPPED`
 - 是否发送正式简报
 - 如果没有发送正式简报，说明原因

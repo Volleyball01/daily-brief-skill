@@ -22,22 +22,23 @@ Do not repeat successful research. Stop each research module as soon as its targ
 
 ### Agents
 
-- Main controller: agent-a / z-ai/glm-5.1 (Agent A).
-- Routine daily reviewer: none. Do not invoke MiniMax / minimax / minimaxai/minimax-m2.7 as a blocking daily reviewer.
-- Agent A performs one P0/P1 self-check after validator `PASS`.
-- Formal delivery gate: validator `PASS` is the **hard gate** (required). Agent A self-check is limited to P0/P1 blockers and must not start subagents.
-- MiniMax / Agent B is reserved only as a future fallback, not part of the normal 08:00 send path.
+- Main controller: MiniMax M2.7 / minimaxai/minimax-m2.7（Agent B）— permanent, irreplaceable.
+- Routine daily reviewer: none. Do not invoke a blocking daily reviewer subagent.
+- Controller performs one P0/P1 self-check after validator `PASS`.
+- Formal delivery gate: validator `PASS` is the **hard gate** (required). Controller self-check is limited to P0/P1 blockers and must not start subagents.
+- Writer subagent pipeline: GLM-5.1 primary writer → Qwen 3.6 Plus fallback writer → M2.7 controller self-writing mode. Each external writer is invoked at most once with zero retry.
+- GPT-5.x is reserved for non-blocking high-value audit only (major news days, post-change verification, manual trigger). Not part of the daily 08:00 send path.
 
 ### Gate Rules
 
 - **Validator FAIL**: do not send. Generate fault report.
 - **Validator PASS + self-check PASS**: send.
 - **Validator PASS + self-check FAIL with any P0/P1**: do not send. Generate fault report.
-- Routine `reviewer_status` should be `SELF_CHECK` or `SKIPPED` for compatibility; do not leave it `PENDING` after agent-a self-check completes.
+- Routine `reviewer_status` should be `SKIPPED` for compatibility; do not leave it `PENDING` after self-check completes.
 
-### Agent A P0/P1 Self-Check
+### Controller P0/P1 Self-Check
 
-After validator `PASS`, agent-a performs exactly one self-check before sending. The self-check must cover only P0/P1 issues:
+After validator `PASS`, the controller performs exactly one self-check before sending. The self-check must cover only P0/P1 issues:
 
 - correct date;
 - correct location;
@@ -52,7 +53,7 @@ Self-check constraints:
 - Do not run new searches.
 - Do not launch subagents.
 - Do not rewrite the full brief.
-- If no P0/P1 issue is found, set `self_check_status=PASS`, `reviewer_status=SELF_CHECK` or `SKIPPED`, `gate_status=SENDABLE`, `delivery_allowed=true`, and `delivery_reason=validator_pass_agent-a_self_check_pass`.
+- If no P0/P1 issue is found, set `self_check_status=PASS`, `reviewer_status=SKIPPED`, `gate_status=SENDABLE`, `delivery_allowed=true`, and `delivery_reason=validator_pass_controller_self_check_pass`.
 - If a P0/P1 issue is found, set `self_check_status=FAIL`, `gate_status=BLOCKED`, `delivery_allowed=false`, and do not send.
 
 ### Slow Execution & Active Throttle Rules
@@ -77,7 +78,9 @@ Throttle parameters should not be set to `0` as an implicit off-switch. Use `ena
 
 ### Phase Guardrails (Time Budget)
 
-When `time_budget.enabled` is true, the main task applies prompt-level phase guardrails to prevent over-extending the collection phase.
+Time budget is controlled by `time_budget.active_profile` in config. Current profile is `"none"` (M2.7 controller): all time budget rules are disabled. Writer subagent invocation is never constrained by time budget.
+
+If the profile is manually switched to `"fast_unstable"` (GLM controller scenario):
 
 - Time checks occur at most three times: after initialization, after weather+news collection, and after Deep Reading.
 - `run_started_at` is recorded at initialization and reused for all date-bearing values and elapsed time estimation. Do not fetch the time repeatedly.
@@ -297,9 +300,9 @@ The validator checks mechanical properties: file/date/path consistency, required
 
 Validator `PASS` is the **hard gate**. Without it, no brief is sent under any circumstance.
 
-### P0/P1 Gate: Agent A Self-Check
+### P0/P1 Gate: Controller Self-Check
 
-Agent A uses the self-check rules in this file and `prompt/reviewer-checklist.md` as a compatibility checklist. This step is not a separate reviewer and must not start a subagent.
+The controller uses the self-check rules in this file and `prompt/reviewer-checklist.md` as a compatibility checklist. This step is not a separate reviewer and must not start a subagent.
 
 The self-check covers:
 
@@ -323,7 +326,7 @@ Only P0/P1 issues block delivery. P2/P3 issues alone do not block and must not t
 
 1. Run validator first.
 2. Validator FAIL → fault report, no send.
-3. Validator PASS → agent-a performs one P0/P1 self-check without new search, subagents, or full rewrite.
+3. Validator PASS → controller performs one P0/P1 self-check without new search, subagents, or full rewrite.
 4. Self-check PASS → send.
 5. Self-check FAIL with P0/P1 → fault report, no send.
 
@@ -331,7 +334,7 @@ Only P0/P1 issues block delivery. P2/P3 issues alone do not block and must not t
 
 - Insufficient verified content: publish fewer items, including zero.
 - Validator is the **hard gate**. Validator failure: repair and rerun once; if unresolved, do not deliver.
-- Agent A P0/P1 self-check is required after validator `PASS`. If no P0/P1 is found, send; if any P0/P1 is found, do not send.
+- Controller P0/P1 self-check is required after validator `PASS`. If no P0/P1 is found, send; if any P0/P1 is found, do not send.
 - Save failure: do not deliver.
 - When the hard gate blocks formal delivery (unresolved validator failure or self-check P0/P1 failure), create `YYYY-MM-DD-早间简报-故障报告.md` containing date, weather collection status, news collection status, validator status, self-check status, compatible reviewer status, and the reason formal delivery was skipped.
 - If saving the failure report itself fails, do not attempt formal delivery; report through the calling task/system log only.
@@ -345,8 +348,11 @@ Only P0/P1 issues block delivery. P2/P3 issues alone do not block and must not t
 Output a brief run summary only when running manually, in dry-run or debug mode, or when the process fails. Normal cron success does not require a summary. Never write the summary to the local output directory.
 
 When a summary is needed, it may include:
-- main controller: agent-a / z-ai/glm-5.1 (Agent A);
-- reviewer result: `SELF_CHECK` or `SKIPPED` for routine runs; older values may appear only in fallback/manual contexts;
+- main controller: MiniMax M2.7 / minimaxai/minimax-m2.7（Agent B）;
+- reviewer result: `SKIPPED` for routine runs; older values may appear only in fallback/manual contexts;
+- primary writer: GLM-5.1（Agent A），status: PASS / FAIL / SKIPPED;
+- fallback writer: Qwen 3.6 Plus（Agent C），status: PASS / FAIL / SKIPPED;
+- controller self-writing: enabled or not;
 - self-check result: `PASS`, `FAIL`, or `SKIPPED`;
 - whether the formal brief was sent;
 - if not sent, the reason.
