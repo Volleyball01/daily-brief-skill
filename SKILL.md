@@ -13,7 +13,7 @@ Produce a concise Chinese Markdown brief using the configured local date, locati
 
 1. **Initialize**: read config and template; get system time; convert it to the configured timezone; derive every date-bearing value from that one local date.
 2. **Research and write**: collect weather, news, and Deep Reading with progressive search and compact verification records; save one output file.
-3. **Validate and self-check**: run the deterministic validator (hard gate), then perform the agent-a P0/P1 self-check; write status file.
+3. **Validate and self-check**: run the deterministic validator (hard gate), then perform the controller P0/P1 self-check; write status file.
 4. **Deliver**: send only the existing, non-empty file that passed the validator hard gate and has no P0/P1 self-check findings.
 
 Do not repeat successful research. Stop each research module as soon as its target is met with adequate quality.
@@ -167,7 +167,7 @@ Field semantics:
 - `run_started`: set true at the beginning of the 08:00 main task.
 - `brief_written`: file exists and is non-empty (independent of validator).
 - `validator_status`: `PASS` / `FAIL` / `PENDING`.
-- `reviewer_status`: `SELF_CHECK` / `SKIPPED` / `PASS` / `FIX` / `FAIL` / `UNAVAILABLE` / `PENDING`. Routine 08:00 runs should use `SELF_CHECK` or `SKIPPED`; the older reviewer values remain for compatibility and future fallback only.
+- `reviewer_status`: `SELF_CHECK` / `SKIPPED` / `PASS` / `FIX` / `FAIL` / `UNAVAILABLE` / `PENDING`. Routine 08:00 runs should use `SKIPPED`; the older reviewer values remain for compatibility and future fallback only.
 - `self_check_status`: `PASS` / `FAIL` / `SKIPPED`.
 - `gate_status`: `PENDING` / `SENDABLE` / `BLOCKED`.
 - `delivery_allowed`: final gate decision. `true` only when all gates pass.

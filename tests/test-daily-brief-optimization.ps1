@@ -57,7 +57,9 @@ try {
     # writer_pipeline must exist
     Assert-True ($null -ne $config.writer_pipeline) "writer_pipeline config must exist."
     Assert-True ($config.writer_pipeline.primary_writer.model.id -eq "z-ai/glm-5.1") "Primary writer must be GLM-5.1."
-    Assert-True ($config.writer_pipeline.fallback_writer.model.id -eq "qwen/qwen3.6-plus") "Fallback writer must be Qwen 3.6 Plus."
+    Assert-True ($config.writer_pipeline.fallback_writer.agent_id -eq "agent-c") "Fallback writer agent_id must be agent-c."
+    Assert-True ($config.writer_pipeline.fallback_writer.model.provider -eq "vercel") "Fallback writer provider must be vercel."
+    Assert-True ($config.writer_pipeline.fallback_writer.model.id -eq "alibaba/qwen3.6-plus") "Fallback writer must be Qwen 3.6 Plus."
     Assert-True ($config.writer_pipeline.controller_self_writing.enabled -eq $true) "Controller self-writing mode must be enabled."
     Assert-True ($config.reviewer.required -eq $false) "Routine reviewer must not be required."
     Assert-True ($config.reviewer.agent_id -eq "none") "Routine reviewer agent_id must be none."
@@ -111,6 +113,7 @@ try {
     Assert-True ($null -ne $mainJob) "cron reference must include studio_job_63 main daily-brief job."
     Assert-True ($mainJob.enabled -eq $true) "Main daily-brief cron reference must remain enabled."
     Assert-True ($mainJob.prompt -match "prompt\\prompt\.md") "Main cron prompt must reference prompt.md instead of embedding full rules."
+    Assert-True ($mainJob.prompt -match "docs\\agent-invocation-contract\.md") "Main cron prompt must reference agent invocation contract."
     Assert-True ($mainJob.prompt -match "M2.7|minimax") "Main cron prompt must reference M2.7/minimax as controller."
     Assert-True ($mainJob.prompt -match "不启动 reviewer 子代理") "Main cron prompt must forbid routine reviewer subagents."
     Assert-True ($mainJob.prompt -match "writer") "Main cron prompt must reference writer subagent pipeline."

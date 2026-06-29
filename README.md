@@ -42,7 +42,7 @@ Important boundaries:
 
 - `SKILL.md`: skill contract, delivery gate, review policy, and failure policy.
 - `config/daily-brief.config.json`: timezone, paths, weather/news/deep-reading budgets, validator/email contracts, self-check settings, and compatible reviewer fields.
-- `prompt/prompt.md`: cron prompt used by the agent-a controller.
+- `prompt/prompt.md`: cron prompt used by the M2.7 controller.
 - `templates/daily-brief.md`: Markdown output template.
 - `scripts/validate-daily-brief.ps1`: deterministic validator for saved brief files.
 - `scripts/调用方式.md`: exact validator and email invocation contracts.
@@ -63,7 +63,7 @@ The routine sending path does not start a reviewer subagent. The `reviewer_statu
 
 The self-check covers only P0/P1 issues: date, location, empty fields/placeholders/failure text, AI process or debug text, obvious major unsourced judgments, duplicate paragraphs, and severe structural breakage. It must not run new searches, start subagents, or rewrite the full brief.
 
-The validator remains the **hard gate**: validator failure always blocks delivery. A failure report is generated when validator fails after the allowed repair attempt or when agent-a self-check finds P0/P1 issues.
+The validator remains the **hard gate**: validator failure always blocks delivery. A failure report is generated when validator fails after the allowed repair attempt or when controller self-check finds P0/P1 issues.
 
 ## Validation
 
