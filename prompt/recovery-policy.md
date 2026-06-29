@@ -14,6 +14,31 @@ Recovery 负责：
 - 如果原状态是 validator FAIL/PENDING，recovery 机械修复后即使 validator 通过，也只能保持 `gate_status=PENDING`、`delivery_allowed=false` 并通知人工确认；只有此前已经有 `reviewer_status=PASS` 或明确的可发送门禁，才允许恢复到 SENDABLE 后调用 `send-if-ready.ps1`。
 - 如果状态文件里的 validator 状态已过期（状态为 FAIL/PENDING，但重跑 validator 已通过），recovery 只更新机械状态并保持人工门禁，不自动发送。
 - 无法解决时发桌面通知，保留状态文件供排查。
+- **Recovery 不执行内容 P0/P1 审查**。机械复检通过后，`self_check_status` 必须写为 `SKIPPED`（不是 `PASS`），`delivery_allowed` 保持 `false`。
+
+## 补发条件（prior_content_approval 定义）
+
+Recovery 只有在以下全部条件同时满足时，才允许调用 `send-if-ready.ps1` 自动补发：
+
+```text
+gate_status=SENDABLE
+delivery_allowed=true
+validator_status=PASS
+brief_written=true
+```
+
+如果 status 只是：
+
+```text
+validator_status=PASS
+self_check_status=SKIPPED
+gate_status=PENDING
+delivery_allowed=false
+```
+
+则 recovery 不得发送，只能保留状态并通知人工确认。
+
+即使 recovery 在脚本中根据旧状态（pre-existing SENDABLE + delivery_allowed=true）恢复为可发送，也必须确保这些字段是在主任务或之前已确认的内容门禁中写入的，而非 recovery 自身推断。
 
 Recovery 不负责：
 - 生成简报（不重新采集天气、新闻、深度阅读）。
@@ -27,7 +52,7 @@ Recovery 不负责：
 
 | 方面            | 08:00 主任务              | 08:30 Recovery                   |
 | ------------- | ---------------------- | -------------------------------- |
-| Agent         | agent-a / z-ai/glm-5.1 | minimax / minimaxai/minimax-m2.7 |
+| Agent         | minimax / minimaxai/minimax-m2.7（Agent B） | minimax / minimaxai/minimax-m2.7 |
 | 职责            | 生成、校验、审查、发送、写状态        | 检查状态、可能恢复、成功清理、失败通知              |
 | 状态生命周期        | 初始创建 → 逐步更新 → 最终确定     | 读取已有 → 成功后删除 → 失败后保留             |
 | send-if-ready | 不由主任务调用                | 条件满足时作为子动作调用                     |

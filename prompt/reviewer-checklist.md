@@ -1,6 +1,6 @@
-# Agent A Self-Check Checklist — Daily Brief
+# Controller Self-Check Checklist — Daily Brief
 
-本文件保留 `reviewer-checklist.md` 名称以兼容旧引用。日常 08:00 主链路中，它不是子代理 reviewer 指南，而是Agent A发送前一次性 P0/P1 自检 checklist。
+本文件保留 `reviewer-checklist.md` 名称以兼容旧引用。日常 08:00 主链路中，它不是子代理 reviewer 指南，而是 controller 发送前一次性 P0/P1 自检 checklist。
 
 ## 使用范围
 
@@ -67,18 +67,18 @@
 
 ```text
 self_check_status=PASS
-reviewer_status=SELF_CHECK
+reviewer_status=SKIPPED
 gate_status=SENDABLE
 delivery_allowed=true
-delivery_reason=validator_pass_agent-a_self_check_pass
+delivery_reason=validator_pass_controller_self_check_pass
 ```
 
 自检发现 P0/P1：
 
 ```text
 self_check_status=FAIL
-reviewer_status=SELF_CHECK
+reviewer_status=SKIPPED
 gate_status=BLOCKED
 delivery_allowed=false
-delivery_reason=blocked_agent-a_self_check_p0_p1
+delivery_reason=blocked_controller_self_check_p0_p1
 ```
