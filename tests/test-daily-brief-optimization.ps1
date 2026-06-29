@@ -258,7 +258,7 @@ try {
     Assert-True ($skill -match 'Routine daily reviewer: none') "Skill must remove routine reviewer."
     Assert-True ($skill -match 'writer subagent pipeline') "Skill must reference writer subagent pipeline."
     Assert-True ($skill -match 'controller self-writing mode') "Skill must define controller self-writing mode."
-    Assert-True ($skill -match 'permanent, irreplaceable') "Skill must state M2.7 controller is permanent and irreplaceable."
+    Assert-True ($skill -match 'current production controller') "Skill must state M2.7 is current production controller."
     Assert-True ($skill -match 'GPT-5\.x is reserved.*non-blocking') "Skill must reserve GPT for non-blocking high-value audit only."
     Assert-True ($skill -notmatch 'agent-a as a reviewer') "Skill must not require agent-a as reviewer."
 
@@ -342,13 +342,13 @@ try {
     $modelCorePath = Join-Path $repoRoot "docs\model-core-upgrade-design.md"
     Assert-True (Test-Path -LiteralPath $modelCorePath) "model-core-upgrade-design.md must exist."
     $modelCore = Get-Content -LiteralPath $modelCorePath -Raw -Encoding UTF8
-    Assert-True ($modelCore -match 'M2.7.*permanent') "Model core doc must state M2.7 is permanent controller."
+    Assert-True ($modelCore -match 'M2.7.*current production') "Model core doc must state M2.7 is current production controller."
 
     $writerContractPath = Join-Path $repoRoot "docs\writer-worker-contract.md"
     Assert-True (Test-Path -LiteralPath $writerContractPath) "writer-worker-contract.md must exist."
     $writerContract = Get-Content -LiteralPath $writerContractPath -Raw -Encoding UTF8
     Assert-True ($writerContract -match '你不会搜索网页') "Writer contract must forbid web search."
-    Assert-True ($writerContract -match '你不会写文件') "Writer contract must forbid file writing."
+    Assert-True ($writerContract -match '你不会修改文件') "Writer contract must forbid file writing."
     Assert-True ($writerContract -match '你不会发送通知或邮件') "Writer contract must forbid sending notifications."
 
     # New: recovery writes SKIPPED not PASS for self_check_status
@@ -365,7 +365,7 @@ try {
     Assert-True ($callGuide -match "--markdown") "Call guide must use --markdown."
     Assert-True ($callGuide -notmatch "(?<!-)-Subject") "Call guide must not use single-dash -Subject."
     Assert-True ($callGuide -match "validator 是硬门禁") "Call guide must state validator is hard gate."
-    Assert-True ($callGuide -match "Agent A是 08:00 主控") "Call guide must state agent-a is main controller."
+    Assert-True ($callGuide -match "M2\.7 是 08:00 主控") "Call guide must state M2.7 is main controller."
     Assert-True ($callGuide -match "日常 reviewer 子代理不在主链路中") "Call guide must remove routine reviewer subagents."
     Assert-True ($callGuide -match "validator_pass_controller_self_check_pass") "Call guide must document controller self-check delivery reason."
     Assert-True ($callGuide -notmatch "reviewer_unavailable") "Call guide must not keep reviewer-unavailable as routine path."
