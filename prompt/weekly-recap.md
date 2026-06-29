@@ -42,12 +42,24 @@
 4. 如果 `knowledge/` 目录或 `deep_reading.jsonl` 不存在，静默创建。
 5. 如果 jsonl 写入失败，不影响已生成的周报 Markdown。
 
+### 事件提取
+
+1. 基于本周已生成的周报 Markdown，提取本周的 2-5 个关键事件。
+2. 每个事件按以下 schema 追加到 `<output.root>/knowledge/events.jsonl`：
+   - `period`：`YYYY-Wxx`（本周 ISO 周编号）
+   - `topic`：主题名（2-8 字）
+   - `what_changed`：本周发生了什么变化（1-3 句）
+   - `why_it_matters`：为什么值得关注（1-2 句）
+   - `source_file`：`YYYY-Wxx-本周回顾.md`
+   - `tags`：标签列表（2-4 个）
+3. 如果 `knowledge/` 目录或 `events.jsonl` 不存在，静默创建。
+4. 如果 jsonl 写入失败，不影响已生成的周报 Markdown。
+
 ### 约束
 
 - 不重新搜索新闻。
 - 不重新搜索 Deep Reading。
 - jsonl 写入失败属于非阻塞失败，只在运行摘要/维护备注中说明，不额外发桌面通知。
-- 周报任务不写 `events.jsonl`（该文件由月报任务或其他机制维护）。
 - 不允许记录 API key、真实账户、隐私路径或邮件信息。
 
 ## 输出
