@@ -181,6 +181,8 @@ Field semantics:
 
 An independent 08:30 recovery cron job handles status checking, cleanup, and recovery. See `prompt/recovery-policy.md` for full design.
 
+Recovery performs mechanical checks only. It does NOT perform content P0/P1 review. After mechanical recovery, `self_check_status` is written as `SKIPPED` (never `PASS`), `gate_status` remains `PENDING`, and `delivery_allowed` remains `false` unless prior content approval (reviewer PASS or already-SENDABLE gate) was present before recovery ran.
+
 ## Weekly & Monthly Recap
 
 In addition to the daily morning brief, this skill supports two periodic review tasks. These are triggered by independent cron jobs, outside the 08:00 main task scope. They do not search the web or send email.

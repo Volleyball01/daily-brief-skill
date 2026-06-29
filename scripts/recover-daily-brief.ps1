@@ -216,7 +216,7 @@ if ($status.validator_status -eq "PASS" -and ($status.gate_status -eq "PENDING" 
 
     # Mechanical check passed, but this does not prove content has no P0/P1 issue.
     if (-not $DryRun) {
-        Invoke-UpdateStatus -Field "self_check_status" -Value "PASS"
+        Invoke-UpdateStatus -Field "self_check_status" -Value "SKIPPED"
         Invoke-UpdateStatus -Field "gate_status" -Value "PENDING"
         Invoke-UpdateStatus -Field "delivery_allowed" -Value $false
         Invoke-UpdateStatus -Field "delivery_reason" -Value "manual_review_required_after_mechanical_check"
@@ -259,7 +259,7 @@ if ($status.validator_status -eq "FAIL" -or $status.validator_status -eq "PENDIN
         if (-not $DryRun) {
             Invoke-UpdateStatus -Field "brief_written" -Value $true
             Invoke-UpdateStatus -Field "validator_status" -Value "PASS"
-            Invoke-UpdateStatus -Field "self_check_status" -Value "PASS"
+            Invoke-UpdateStatus -Field "self_check_status" -Value "SKIPPED"
             Invoke-UpdateStatus -Field "gate_status" -Value "PENDING"
             Invoke-UpdateStatus -Field "delivery_allowed" -Value $false
             Invoke-UpdateStatus -Field "delivery_reason" -Value "manual_review_required_after_stale_validator_status"
@@ -313,7 +313,7 @@ if ($status.validator_status -eq "FAIL" -or $status.validator_status -eq "PENDIN
                     if (-not $DryRun) {
                         Invoke-UpdateStatus -Field "brief_written" -Value $true
                         Invoke-UpdateStatus -Field "validator_status" -Value "PASS"
-                        Invoke-UpdateStatus -Field "self_check_status" -Value "PASS"
+                        Invoke-UpdateStatus -Field "self_check_status" -Value "SKIPPED"
                         Invoke-UpdateStatus -Field "gate_status" -Value "PENDING"
                         Invoke-UpdateStatus -Field "delivery_allowed" -Value $false
                         Invoke-UpdateStatus -Field "delivery_reason" -Value "manual_review_required_after_recovery_fix"
@@ -337,7 +337,7 @@ if ($status.validator_status -eq "FAIL" -or $status.validator_status -eq "PENDIN
                 if (-not $DryRun) {
                     Invoke-UpdateStatus -Field "brief_written" -Value $true
                     Invoke-UpdateStatus -Field "validator_status" -Value "PASS"
-                    Invoke-UpdateStatus -Field "self_check_status" -Value "PASS"
+                    Invoke-UpdateStatus -Field "self_check_status" -Value "SKIPPED"
                     Invoke-UpdateStatus -Field "gate_status" -Value "SENDABLE"
                     Invoke-UpdateStatus -Field "delivery_allowed" -Value $true
                     Invoke-UpdateStatus -Field "delivery_reason" -Value "validator_pass_after_recovery_fix_with_prior_content_approval"
@@ -434,7 +434,7 @@ if ($status.reviewer_status -eq "FAIL") {
             # Re-validate
             & $validatorPath -FilePath $briefFile -ExpectedDate $Date -TimeZone $config.validator_timezone_id -StatusRoot $statusDir 2>&1 | Out-Null
             if ($LASTEXITCODE -eq 0) {
-                Invoke-UpdateStatus -Field "self_check_status" -Value "PASS"
+                Invoke-UpdateStatus -Field "self_check_status" -Value "SKIPPED"
                 Invoke-UpdateStatus -Field "gate_status" -Value "PENDING"
                 Invoke-UpdateStatus -Field "delivery_allowed" -Value $false
                 Invoke-UpdateStatus -Field "delivery_reason" -Value "manual_review_required_after_recovery_fix"

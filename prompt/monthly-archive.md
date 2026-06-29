@@ -1,11 +1,13 @@
 本文件是 daily-brief skill 月度归档任务的指令文件。SKILL.md 的「Weekly & Monthly Recap > Monthly Archive」章节定义了入口和约束，本文件定义具体执行规则。
 
-## 核心安全原则
+执行前必须读取并遵守：
+- `<skill_root>/SKILL.md`（参见 Monthly Archive 章节）
+- `<skill_root>/config/daily-brief.config.json`
 
-- 严禁修改任何每日简报正文内容。
-- 严禁重命名每日简报文件。
-- 严禁覆盖已有目标目录。
-- 所有目录级操作必须使用 shell 命令，不要用 write 工具逐个重写文件。
+不得内嵌本文件之外的完整规则。
+不得修改每日简报正文。
+不得重命名每日简报文件。
+不得覆盖已有目标目录。
 
 ## 执行步骤
 
