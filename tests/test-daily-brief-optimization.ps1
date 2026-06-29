@@ -116,7 +116,7 @@ try {
     Assert-True ($mainJob.prompt -match "writer") "Main cron prompt must reference writer subagent pipeline."
     Assert-True ($mainJob.prompt.Length -lt 2000) "Main cron prompt must stay compact to avoid duplicating the full prompt."
     Assert-True ($mainJob.executor.prompt -eq $mainJob.prompt) "Main cron executor prompt must match the compact top-level prompt."
-    Assert-True ($mainJob.executor.agentId -eq "agent-a") "Main cron executor must be agent-a."
+    Assert-True ($mainJob.executor.agentId -eq "minimax") "Main cron executor must be minimax (M2.7)."
     $recoveryJob = $cronReference.jobs | Where-Object { $_.id -eq "studio_job_64" } | Select-Object -First 1
     Assert-True ($null -ne $recoveryJob) "cron reference must include studio_job_64 recovery job."
     Assert-True ($recoveryJob.schedule -eq "30 8 * * *") "Recovery cron schedule must be 08:30 JST."
@@ -367,7 +367,7 @@ try {
     Assert-True ($callGuide -match "validator 是硬门禁") "Call guide must state validator is hard gate."
     Assert-True ($callGuide -match "Agent A是 08:00 主控") "Call guide must state agent-a is main controller."
     Assert-True ($callGuide -match "日常 reviewer 子代理不在主链路中") "Call guide must remove routine reviewer subagents."
-    Assert-True ($callGuide -match "validator_pass_agent-a_self_check_pass") "Call guide must document agent-a self-check delivery reason."
+    Assert-True ($callGuide -match "validator_pass_controller_self_check_pass") "Call guide must document controller self-check delivery reason."
     Assert-True ($callGuide -notmatch "reviewer_unavailable") "Call guide must not keep reviewer-unavailable as routine path."
     Assert-True ($callGuide -match "send-if-ready") "Call guide must mention send-if-ready."
 
@@ -592,7 +592,7 @@ try {
             [string]$GateStatus = "SENDABLE",
             [bool]$DeliveryAllowed = $true,
             [bool]$EmailSent = $false,
-            [string]$DeliveryReason = "validator_pass_agent-a_self_check_pass"
+            [string]$DeliveryReason = "validator_pass_controller_self_check_pass"
         )
         return @{
             date = "2026-06-05"
@@ -684,7 +684,7 @@ try {
     $checklistContent = Get-Content -LiteralPath $checklistPath -Raw -Encoding UTF8
     Assert-True ($checklistContent -match "self_check_status=PASS") "reviewer-checklist must contain self-check PASS status."
     Assert-True ($checklistContent -match "self_check_status=FAIL") "reviewer-checklist must contain self-check FAIL status."
-    Assert-True ($checklistContent -match "validator_pass_agent-a_self_check_pass") "reviewer-checklist must contain agent-a self-check delivery reason."
+    Assert-True ($checklistContent -match "validator_pass_controller_self_check_pass") "reviewer-checklist must contain controller self-check delivery reason."
     Assert-True ($checklistContent -match "P0") "reviewer-checklist must reference P0 severity."
     Assert-True ($checklistContent -match "P1") "reviewer-checklist must reference P1 severity."
     Assert-True ($checklistContent -match "日期") "reviewer-checklist must check date."

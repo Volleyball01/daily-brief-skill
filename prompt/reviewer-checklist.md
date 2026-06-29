@@ -70,7 +70,7 @@ self_check_status=PASS
 reviewer_status=SELF_CHECK
 gate_status=SENDABLE
 delivery_allowed=true
-delivery_reason=validator_pass_agent-a_self_check_pass
+delivery_reason=validator_pass_controller_self_check_pass
 ```
 
 自检发现 P0/P1：

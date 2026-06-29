@@ -59,7 +59,7 @@ The 08:00 main controller is:
 
 The controller manages the full pipeline: source collection, verified source bundle preparation, writer subagent invocation (GLM-5.1 primary, Qwen 3.6 Plus fallback), writer output sanity check, validator, P0/P1 self-check, and email delivery. External writer subagents are invoked at most once each with zero retry.
 
-The routine sending path does not start a reviewer subagent. The `reviewer_status` field remains for compatibility and should be written as `SELF_CHECK` or `SKIPPED` during routine runs.
+The routine sending path does not start a reviewer subagent. The `reviewer_status` field remains for compatibility and should be written as `SKIPPED` during routine runs. Content self-check result belongs to `self_check_status`.
 
 The self-check covers only P0/P1 issues: date, location, empty fields/placeholders/failure text, AI process or debug text, obvious major unsourced judgments, duplicate paragraphs, and severe structural breakage. It must not run new searches, start subagents, or rewrite the full brief.
 

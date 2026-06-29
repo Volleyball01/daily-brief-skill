@@ -22,7 +22,7 @@ Do not repeat successful research. Stop each research module as soon as its targ
 
 ### Agents
 
-- Main controller: MiniMax M2.7 / minimaxai/minimax-m2.7（Agent B）— permanent, irreplaceable.
+- Main controller: MiniMax M2.7 / minimaxai/minimax-m2.7（Agent B）— current production controller. Do not change the controller without explicit config/profile update, tests, and runtime sync.
 - Routine daily reviewer: none. Do not invoke a blocking daily reviewer subagent.
 - Controller performs one P0/P1 self-check after validator `PASS`.
 - Formal delivery gate: validator `PASS` is the **hard gate** (required). Controller self-check is limited to P0/P1 blockers and must not start subagents.
@@ -171,7 +171,7 @@ Field semantics:
 - `self_check_status`: `PASS` / `FAIL` / `SKIPPED`.
 - `gate_status`: `PENDING` / `SENDABLE` / `BLOCKED`.
 - `delivery_allowed`: final gate decision. `true` only when all gates pass.
-- `delivery_reason`: descriptive string, e.g. `validator_pass_agent-a_self_check_pass`.
+- `delivery_reason`: descriptive string, e.g. `validator_pass_controller_self_check_pass`.
 - `sent_at`: ISO timestamp when email was sent (null if not sent).
 - `throttle_triggered`: true if any throttle action (pause, degrade, stop) was taken during source collection.
 - `degraded_mode`: true if the task entered degraded mode (429-triggered budget reduction or stop).

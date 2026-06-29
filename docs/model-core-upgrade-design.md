@@ -1,11 +1,11 @@
 # Model Core Upgrade Design
 
-本文件记录 daily-brief-skill 从 GLM-5.1 主控到 MiniMax M2.7 永久主控的模型内核升级设计。详细讨论见 `issues/011-daily-brief-model-core-upgrade.md`。
+本文件记录 daily-brief-skill 从 GLM-5.1 主控到 MiniMax M2.7 主控的模型内核升级设计。详细讨论见 `issues/011-daily-brief-model-core-upgrade.md`。
 
 ## 最终架构
 
 ```
-MiniMax M2.7 controller（永久主控，不可替换）
+MiniMax M2.7 controller（current production controller）
         │
         ├─ 读取 config / template / prompt / SKILL.md
         ├─ 确定 JST 日期、输出路径、邮件标题
@@ -29,7 +29,7 @@ MiniMax M2.7 controller（永久主控，不可替换）
 
 ## 核心原则
 
-- M2.7 负责控制、工具、来源、文件、门禁和发送。永久不可替换。
+- M2.7 负责控制、工具、来源、文件、门禁和发送。当前生产主控，不通过 config/profile 更新、测试和 runtime 同步不得更换。
 - GLM-5.1 作为 writer subagent，有机会就写，失败不纠缠。
 - Qwen 3.6 Plus 负责写作兜底，不掌握流程控制权。
 - 每个 writer 仅调用一次，零重试。

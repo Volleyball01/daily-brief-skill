@@ -1,6 +1,6 @@
 使用 `daily-brief` skill 生成并发送今日早间简报。
 
-主控 agent 固定为：MiniMax M2.7（Agent B）—— 永久 controller。
+主控 agent 固定为：MiniMax M2.7（Agent B）—— 08:00 当前主控。不通过 config/profile 明确更新、测试和 runtime 同步，不得更换。
 GLM-5.1（Agent A）和 Qwen 3.6 Plus（Agent C）作为 writer subagent，各仅调用一次，零重试。
 日常发送前不启动 reviewer 子代理。
 
@@ -19,7 +19,7 @@ GLM-5.1（Agent A）和 Qwen 3.6 Plus（Agent C）作为 writer subagent，各�
 2. 由同一个本地日期生成标题、星期、天气与新闻日期、目录、文件名和邮件标题。
 3. 读取配置指定的模板，确认输出路径、validator 和邮件命令。
 4. 记录本次运行身份：
-   - 主控 controller：MiniMax M2.7（Agent B）— **08:00 主任务，永久不可替换**
+   - 主控 controller：MiniMax M2.7（Agent B）— **08:00 主任务，当前主控**
    - 日常 reviewer：不启动；`reviewer_status` 仅作兼容字段，完成自检后写 `SKIPPED`
    - 08:30 recovery cron job 由 `scripts/recover-daily-brief.ps1` 独立执行，详见 `prompt/recovery-policy.md`，与本主任务 session 无关。
 5. 记录 `run_started_at`（当前 JST 时间），用于标题日期、文件名日期、邮件标题和后续粗略耗时判断。`run_started_at` 只用于本次运行上下文，不新增 status JSON 字段。不允许为了计时频繁调用 Get-Date 或其他时间工具。
@@ -80,17 +80,15 @@ GLM-5.1（Agent A）和 Qwen 3.6 Plus（Agent C）作为 writer subagent，各�
 如果未来手动切换至 `"fast_unstable"` profile（GLM 主控时），则采用以下规则：
 
 1. 时间检查最多发生在以下三个阶段：初始化、天气+新闻完成后、Deep Reading 完成后。
-2. 每次检查计算 `elapsed_seconds = 当前 JST 时间 - run_started_at`。
-3. `max_time_checks = 3`。
+2. 每次检查计算 `elapsed_seconds = 当前 JST 时间 - run_started_at`，仅用于粗略判断，不得为了计时增加工具调用。
+3. `max_time_checks = 3`：不允许在三个阶段之外额外看表。
 
 **天气 + 新闻阶段完成后**：
-- `elapsed_seconds < 120`：允许一次有限 Deep Reading 搜索。
-- `120 <= elapsed_seconds < 160`：Deep Reading 不发起新搜索。
-- `elapsed_seconds >= 160`：跳过 Deep Reading。
+- `elapsed_seconds < 120`：允许按 config 执行一次有限 Deep Reading 搜索，仍不得超过 `query_limit` 和 `candidate_limit`。
+- `120 <= elapsed_seconds < 160`：Deep Reading 不再发起新搜索。只允许使用已有 knowledge jsonl / 已知候选 / 最近 `dedupe_days` 日轻量 URL 去重结果。如果没有合格内容，输出"今日暂无合适的深度阅读推荐"。
+- `elapsed_seconds >= 160`：跳过 Deep Reading，直接写"今日暂无合适的深度阅读推荐"。
 
-**Deep Reading 阶段完成后**：无论 `elapsed_seconds` 是多少，立即进入写稿。
-
-**Writer subagent 调用不受 time_budget 约束**——M2.7 采集完后无条件进入 writer 链路。
+**Deep Reading 阶段完成后**：无论 `elapsed_seconds` 是多少，立即进入写稿。不得补搜索、不得扩展候选、不得为了凑满内容重试。
 
 ### 深度阅读
 
