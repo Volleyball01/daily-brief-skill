@@ -260,7 +260,7 @@ try {
     Assert-True ($skill -match 'controller self-writing mode') "Skill must define controller self-writing mode."
     Assert-True ($skill -match 'permanent, irreplaceable') "Skill must state M2.7 controller is permanent and irreplaceable."
     Assert-True ($skill -match 'GPT-5\.x is reserved.*non-blocking') "Skill must reserve GPT for non-blocking high-value audit only."
-    Assert-True ($skill -notmatch 'qiwngyan as a reviewer') "Skill must not require agent-a as reviewer."
+    Assert-True ($skill -notmatch 'agent-a as a reviewer') "Skill must not require agent-a as reviewer."
 
     # New gate logic
     Assert-True ($skill -match 'hard gate') "Skill must define validator as hard gate."

@@ -67,7 +67,7 @@
 
 ```text
 self_check_status=PASS
-reviewer_status=SELF_CHECK
+reviewer_status=SKIPPED
 gate_status=SENDABLE
 delivery_allowed=true
 delivery_reason=validator_pass_controller_self_check_pass
@@ -77,7 +77,7 @@ delivery_reason=validator_pass_controller_self_check_pass
 
 ```text
 self_check_status=FAIL
-reviewer_status=SELF_CHECK
+reviewer_status=SKIPPED
 gate_status=BLOCKED
 delivery_allowed=false
 delivery_reason=blocked_agent-a_self_check_p0_p1

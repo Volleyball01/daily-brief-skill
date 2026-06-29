@@ -41,7 +41,7 @@ MiniMax M2.7 controller（current production controller）
 
 | 模型 | 角色 | 职责 |
 |------|------|------|
-| MiniMax M2.7 | Permanent Controller | 流程、工具、来源、文件、validator、自检、发送、故障报告 |
+| MiniMax M2.7 | Current Production Controller | 流程、工具、来源、文件、validator、自检、发送、故障报告 |
 | GLM-5.1 | Primary Writer | 基于 verified source bundle 写最终中文 Markdown 正文 |
 | Qwen 3.6 Plus | Fallback Writer | GLM 失败后接管写作，同样只基于 source bundle |
 | M2.7 Self-Writing | Controller Writing | 外部 writer 全部失败时，controller 直接生成正式候选稿 |
