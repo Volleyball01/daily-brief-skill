@@ -2,7 +2,7 @@
 
 HanaAgent daily morning brief skill. This repository defines the prompt, config, template, validator, tests, and reference cron-job design for generating a Chinese morning brief.
 
-The current workflow uses agent-a / GLM-5.1 as the main 08:00 cron controller. Routine daily delivery no longer starts a blocking reviewer subagent.
+The current workflow uses MiniMax M2.7 as the permanent 08:00 main controller. GLM-5.1 and Qwen 3.6 Plus serve as writer subagents. Routine daily delivery no longer starts a blocking reviewer subagent.
 
 ## What This Does
 
@@ -10,15 +10,15 @@ The current workflow uses agent-a / GLM-5.1 as the main 08:00 cron controller. R
 - Selects verified daily news from reliable final source pages.
 - Adds one Deep Reading recommendation when a suitable source is available.
 - Validates the Markdown output with a deterministic PowerShell validator.
-- Runs one agent-a P0/P1 self-check after validator `PASS`.
+- Runs one P0/P1 self-check after validator `PASS`.
 - Sends only when the validator hard gate passes and the self-check finds no P0/P1 blocker.
 
 Formal delivery requires:
 
 - validator `PASS` (hard gate)
-- agent-a self-check `PASS` for P0/P1 blockers
+- self-check `PASS` for P0/P1 blockers
 
-MiniMax / Agent B is not required for routine daily review. If a future fallback explicitly starts a subagent, the main thread should wait passively for `<hana-background-result>` and avoid polling or retry loops.
+The controller may invoke GLM-5.1 as primary writer and Qwen 3.6 Plus as fallback writer (each at most once, zero retry). If both external writers fail, the controller enters self-writing mode.
 
 ## Agent Quick Start
 
@@ -53,11 +53,13 @@ Important boundaries:
 
 The 08:00 main controller is:
 
-- agent: `agent-a`
-- model: `z-ai/glm-5.1`
-- role: `Agent A`
+- agent: `minimax`
+- model: `minimaxai/minimax-m2.7`
+- role: permanent controller
 
-The routine sending path does not start a reviewer subagent and does not require MiniMax / Agent B blocking review. The `reviewer_status` field remains for compatibility and should be written as `SELF_CHECK` or `SKIPPED` during routine runs.
+The controller manages the full pipeline: source collection, verified source bundle preparation, writer subagent invocation (GLM-5.1 primary, Qwen 3.6 Plus fallback), writer output sanity check, validator, P0/P1 self-check, and email delivery. External writer subagents are invoked at most once each with zero retry.
+
+The routine sending path does not start a reviewer subagent. The `reviewer_status` field remains for compatibility and should be written as `SELF_CHECK` or `SKIPPED` during routine runs.
 
 The self-check covers only P0/P1 issues: date, location, empty fields/placeholders/failure text, AI process or debug text, obvious major unsourced judgments, duplicate paragraphs, and severe structural breakage. It must not run new searches, start subagents, or rewrite the full brief.
 

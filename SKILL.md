@@ -187,7 +187,7 @@ In addition to the daily morning brief, this skill supports two periodic review 
 
 ### Weekly Recap
 
-- **Trigger**: every Sunday 21:00 JST (independent cron job, active)
+- **Trigger**: every Sunday 21:00 JST (independent cron job, **proposed** — supported by repository design, considered active only after the corresponding runtime cron job is created and enabled)
 - **Instruction file**: `prompt/weekly-recap.md`
 - **Input**: reads Mon-Sun daily briefs for the current week; cross-month days are located by each day's own YYYY-MM directory; output is saved to the Sunday's month
 - **Output**: `YYYY-Wxx-本周回顾.md`, saved to `<output.root>/YYYY-MM/`
@@ -195,7 +195,7 @@ In addition to the daily morning brief, this skill supports two periodic review 
 
 ### Monthly Recap
 
-- **Trigger**: 1st of each month 00:05 JST (independent cron job, active)
+- **Trigger**: 1st of each month 00:05 JST (independent cron job, **proposed** — supported by repository design, considered active only after the corresponding runtime cron job is created and enabled)
 - **Instruction file**: `prompt/monthly-recap.md`
 - **Design doc**: `docs/monthly-recap-design.md`
 - **Input**: all daily briefs + weekly recaps from the previous month
@@ -227,7 +227,7 @@ In addition to the daily morning brief, this skill supports two periodic review 
 
 ### Cron Job Reference
 
-- Current live jobs (58, 64, 65) are defined in `设计参考/cron-jobs.json`
+- Current live jobs (58, 63, 64) are defined in `设计参考/cron-jobs.json`; `nextNum` = 65
 - Proposed weekly/monthly cron specs: `docs/proposed-cron-jobs.md`
 
 ## Weather
