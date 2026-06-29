@@ -5,7 +5,8 @@
 knowledge index 是 Issue #6 的 Phase 4。目的：为周报/月报中的跨期主题提供一个极简的、可追加的事件日志。
 
 **MVP 原则**：
-- append-only：只追加，不重写，不去重
+- append-only：只追加，不重写
+- 去重：追加前按 `period` + `source_file` + `topic` 检查已有记录，重复则跳过
 - 不做向量检索
 - 不做全文索引
 - 不自动清理（后续可选）

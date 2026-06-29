@@ -276,6 +276,15 @@ try {
     Assert-True ($weeklyRecap -match 'jsonl 写入失败') "Weekly recap must handle jsonl write failure gracefully."
     Assert-True ($weeklyRecap -match '默认不重新搜索网页') "Weekly recap must keep the default no-web-search rule with weather backfill exception."
 
+    # New: events.jsonl idempotency and privacy assertions
+    Assert-True ($weeklyRecap -match '1-3') "Weekly recap must limit events to 1-3."
+    Assert-True ($weeklyRecap -notmatch '2-5') "Weekly recap must not allow 2-5 events (now 1-3)."
+    Assert-True ($weeklyRecap -match '可少于 1 条或跳过') "Weekly recap must allow fewer than 1 event or skip when content insufficient."
+    Assert-True ($weeklyRecap -match 'period.*source_file.*topic') "Weekly recap must dedup by period + source_file + topic."
+    Assert-True ($weeklyRecap -match '不重复追加') "Weekly recap must skip duplicate events."
+    Assert-True ($weeklyRecap -match '改写为泛化描述') "Weekly recap must require generalizing events with private content."
+    Assert-True ($weeklyRecap -match '月报.*events.*不在本次变更') "Weekly recap must clarify monthly recap events not implemented."
+
     # JSONL example existence
     $weatherExamplePath = Join-Path $repoRoot "examples\weather.example.jsonl"
     $deepReadingExamplePath = Join-Path $repoRoot "examples\deep_reading.example.jsonl"
@@ -295,6 +304,13 @@ try {
     Assert-True (Test-Path -LiteralPath $knowledgeDocPath) "knowledge-weather-deep-reading.md must exist."
     $knowledgeDoc = Get-Content -LiteralPath $knowledgeDocPath -Raw -Encoding UTF8
     Assert-True ($knowledgeDoc -match '至少有一类来源信息存在') "Knowledge doc must require at least one source field category."
+
+    # New: knowledge-index-mvp dedup assertion
+    $knowledgeIndexPath = Join-Path $repoRoot "docs\knowledge-index-mvp.md"
+    Assert-True (Test-Path -LiteralPath $knowledgeIndexPath) "knowledge-index-mvp.md must exist."
+    $knowledgeIndex = Get-Content -LiteralPath $knowledgeIndexPath -Raw -Encoding UTF8
+    Assert-True ($knowledgeIndex -match 'period.*source_file.*topic') "Knowledge index mvp must dedup by period + source_file + topic."
+    Assert-True ($knowledgeIndex -notmatch '不去重') "Knowledge index mvp must not claim no dedup."
 
     # Preserved existing rules
     Assert-True ($config.reviewer.audit_skills.reference_only -eq $true) "Audit skills must be reference-only in config."
