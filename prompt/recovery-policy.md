@@ -52,7 +52,7 @@ Recovery 不负责：
 
 | 方面            | 08:00 主任务              | 08:30 Recovery                   |
 | ------------- | ---------------------- | -------------------------------- |
-| Agent         | agent-a / z-ai/glm-5.1 | minimax / minimaxai/minimax-m2.7 |
+| Agent         | minimax / minimaxai/minimax-m2.7（Agent B） | minimax / minimaxai/minimax-m2.7 |
 | 职责            | 生成、校验、审查、发送、写状态        | 检查状态、可能恢复、成功清理、失败通知              |
 | 状态生命周期        | 初始创建 → 逐步更新 → 最终确定     | 读取已有 → 成功后删除 → 失败后保留             |
 | send-if-ready | 不由主任务调用                | 条件满足时作为子动作调用                     |
