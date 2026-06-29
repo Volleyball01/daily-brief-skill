@@ -17,7 +17,10 @@ report.md
 .env
 *.secret.*
 
-# WorkBuddy session artifacts (local planning, memory, scratch)
-.planning/
+# AI agent session artifacts
+.agents/
+.codex/
 .workbuddy/
+
+# Planning and Progress
 planning-and-progress/
