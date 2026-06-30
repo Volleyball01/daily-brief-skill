@@ -222,6 +222,7 @@ In addition to the daily morning brief, this skill supports two periodic review 
 
 - After weekly recap generation, events may be appended to `knowledge/events.jsonl`. Monthly recap must not append to `events.jsonl`; it writes second-order records to `knowledge/monthly_knowledge.jsonl`.
 - Schema: `docs/knowledge-index-mvp.md`
+- Monthly knowledge schema: `docs/monthly-knowledge-design.md`
 - Example: `examples/events.example.jsonl`
 - Weather and Deep Reading knowledge is appended to `knowledge/weather.jsonl` and `knowledge/deep_reading.jsonl` respectively by the weekly recap task.
 - Schema and examples: `docs/knowledge-weather-deep-reading.md`, `examples/weather.example.jsonl`, `examples/deep_reading.example.jsonl`
