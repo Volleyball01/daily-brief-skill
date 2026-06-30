@@ -15,7 +15,7 @@
 | **文件** | `knowledge/events.jsonl` | `knowledge/monthly_knowledge.jsonl` |
 | **定位** | 发生了什么 | 这些事连起来意味着什么 |
 | **粒度** | 单周事件 | 跨周综合 / 趋势 / 观察框架 |
-| **写入条件** | 周报生成后追加 | 月报生成后列出候选，经确认落库 |
+| **写入条件** | 周报生成后追加 | 月报生成后直接追加 |
 | **消费者** | 日报去重、上下文 | 月报跨月接力、日报按需查询（远期）、人类回顾 |
 
 ## Schema
@@ -34,6 +34,8 @@
 | `shifts` | string[] | 跨周方向变化（转变，不是事件列表） |
 | `source_periods` | string[] | 引用的周次，如 `["2026-W23", "2026-W25"]` |
 | `structural_gain` | string | 说明比单周事件多了什么理解 |
+| `span_days` | integer | 覆盖天数，必须 ≥14 |
+| `confidence` | string | `high` / `medium` / `low` |
 
 ### 可选字段
 
@@ -43,8 +45,6 @@
 | `open` | string[] | 未闭合线索，下月继续追踪 |
 | `note` | string | 元认知注释：写这条时的把握程度 |
 | `source_files` | string[] | 引用的周报/月报文件名 |
-| `confidence` | string | `high` / `medium` / `low` |
-| `span_days` | integer | 覆盖天数，≥14 |
 
 ### 示例
 
@@ -64,30 +64,25 @@
 
 ## 硬约束
 
-月报 agent 在生成知识候选时必须满足：
+月报 agent 在生成知识记录时必须满足：
 
 1. **来源锚定**：每条记录必须引用 ≥2 个不同周次的一阶来源（周报 events 或周报 Markdown）
-2. **时间跨度**：覆盖范围 ≥14 天（`span_days` ≥ 14），除非有 `exception_reason`
+2. **时间跨度**：覆盖范围 ≥14 天（`span_days` ≥ 14）
 3. **类型标记**：`type` 必须属于上述枚举
 4. **结构性增益**：`structural_gain` 必须说明这条记录比单个周报事件多了什么理解
 5. **禁止伪事实**：`type: forecast` 的记录不得伪装为确定性陈述
 
-## 候选输出协议
+## 写入协议
 
-月报 agent 不得直接写入 `monthly_knowledge.jsonl`。流程：
+月报 agent 在生成月度回顾 Markdown 后，将符合硬约束的二阶知识记录直接追加到 `<output.root>/knowledge/monthly_knowledge.jsonl`。不设候选或 pending 步骤。
 
-1. 月报生成 Markdown 后，在通知发送之前，输出拟追加的候选条目
-2. 候选以 Markdown 代码块内嵌 JSONL 预览格式列出
-3. 等待人类确认或自动化 validator 检查
-4. 确认后由独立步骤（或下次月报执行时）落库
-
-此协议的设计目标是让Agent A描述的"越权舒适感"失效——显式列出候选的行为本身就是一个意识检查点。
+这是月报自己的知识库，写入属于权限内操作。禁止写入 `knowledge/events.jsonl`（该文件由周报独占）。
 
 ## 与周报知识库的关系
 
 | | `events.jsonl`（周报） | `monthly_knowledge.jsonl`（月报） |
 |---|---|---|
-| **写入权限** | 仅周报 | 仅月报（候选模式） |
+| **写入权限** | 仅周报 | 仅月报 |
 | **period 格式** | `YYYY-Wxx` | `YYYY-MM` |
 | **粒度标记** | 无（隐含 week） | `granularity: "month"` |
 | **去重键** | period + source_file + topic | period + topic + thesis 相似度 |
