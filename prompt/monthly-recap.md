@@ -45,23 +45,23 @@
 
 月报不得写入 `knowledge/events.jsonl`。该文件由周报独占维护，记录一阶事实（"发生了什么"）。
 
-月报沉淀的是二阶知识——跨周综合、结构识别和趋势判断（"这些事情连起来意味着什么"）。写入目标为 `<output.root>/knowledge/monthly_knowledge.jsonl`。
+月报沉淀的是二阶知识——跨周综合、结构识别和趋势判断（"这些事情连起来意味着什么"）。最终落库目标为 `<output.root>/knowledge/monthly_knowledge.jsonl`。月报生成 Markdown 后，将符合硬约束的知识记录直接追加到该文件。
 
 ### 硬约束
 
 每条月报知识记录必须满足：
 - 来源锚定：引用 ≥2 个一阶事件（周报 events.jsonl 中的记录，或不同周次的周报 Markdown 文件）
 - 时间跨度：覆盖范围 ≥14 天
-- 类型标记：`insight`（跨周综合）/ `trend`（趋势判断）/ `watchlist`（后续观察变量）/ `open_question`（开放问题）
+- 类型标记：`insight`（跨周综合）/ `trend`（趋势判断）/ `watchlist`（后续观察变量）/ `open_question`（开放问题）/ `forecast`（预测）
 - 结构性增益：说明这条记录比单个周报事件多了什么理解（不是复述，而是连接、转向、弧线或持续变量识别）
 - 禁止把预测写作事实；预测应标注 `type: forecast` 并注明置信度
 
-### 候选输出协议
+### 字段与示例
 
-月报生成 Markdown 后，在通知发送之前，必须在输出中显式列出拟追加的月报知识条目。格式为 Markdown 代码块内嵌 JSONL 预览，每条记录包含以下字段：
+每条记录为一行合法 JSON，包含以下字段：
 
 ```jsonl
-{"period":"YYYY-MM","granularity":"month","type":"insight","topic":"主题名","thesis":"本月主线判断，一句话","shifts":["跨周方向变化"],"carry":["上月判断被验证/修正了什么"],"open":["未闭合线索"],"note":"元认知注释：写这条时的把握有多大","source_periods":["YYYY-Wxx","YYYY-Wxx"],"structural_gain":"比单周事件多了什么理解"}
+{"period":"2026-06","granularity":"month","type":"insight","topic":"波斯湾冲突弧线","thesis":"美伊冲突走完从升级到脆弱停火的完整弧线","shifts":["美伊关系从军事对抗转向外交谈判框架"],"carry":["（首月无 carry）"],"open":["7月多哈会谈能否落实海峡通行"],"note":"波斯湾部分把握较大，W23-W26周报素材充分","source_periods":["2026-W23","2026-W24","2026-W25","2026-W26"],"structural_gain":"将四周分散事件综合为完整弧线","span_days":28,"confidence":"high"}
 ```
 
 - thesis：月报不是周报的扩写而是反刍。周报没有论点只有列表，月报必须有判断。
@@ -69,8 +69,12 @@
 - carry：跨月接力，让下月报知道上月判断被验证或修正了什么。
 - open：未闭合线索，显式标记避免下月遗忘。
 - note：元认知注释，记录写这条时的把握程度，为未来的自我校准留存档案。
+- span_days：覆盖天数，硬约束要求 ≥14。
+- confidence：`high` / `medium` / `low`，必填。
 
-列出候选后等待确认。不直接写入 `monthly_knowledge.jsonl`。
+### 写入
+
+月报生成 Markdown 后，将符合硬约束的记录直接追加到 `monthly_knowledge.jsonl`。不设候选或 pending 步骤——月报在自己的知识库领地内拥有完整写入权限。
 
 ### 去重
 
