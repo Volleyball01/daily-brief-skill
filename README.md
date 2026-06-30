@@ -31,9 +31,23 @@ If you are an agent working in this repository, read these files first, in this 
 5. `scripts/validate-daily-brief.ps1`
 6. `scripts/调用方式.md`
 
+## Repository vs Runtime Boundary
+
+This repository is the design and skill-source repository for the daily brief workflow. It maintains the intended contract: `SKILL.md`, prompt files, config, templates, scripts, tests, docs, and reference cron-job design.
+
+It is not the live HanaAgent runtime database. The runtime system controls active cron jobs, job IDs, enabled or disabled state, `nextRunAt` / `lastRunAt`, actor and executor routing, actual model routing, session logs, status cleanup, and email delivery results.
+
+Source-of-truth rules:
+
+- For actual execution, runtime logs and active runtime records win.
+- For intended design and workflow contract, repository docs win.
+- `设计参考/cron-jobs.json` is a reference snapshot / desired-state example, not proof of what actually ran.
+- Job ID differences between the repository reference and runtime logs are not automatically bugs.
+- Do not modify live HanaAgent runtime jobs from this repository unless the user explicitly asks for a system-side operation.
+
 Important boundaries:
 
-- `设计参考/cron-jobs.json` is a reference copy only. It is not guaranteed to be the live HanaAgent runtime cron config.
+- `设计参考/cron-jobs.json` is a reference copy only, not the live HanaAgent runtime source of truth.
 - Do not modify HanaAgent runtime core code from this repository.
 - Do not send email during tests unless the user explicitly asks for a live send.
 - Do not commit generated local artifacts such as `diff.diff` or `report.md`.

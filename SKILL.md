@@ -18,6 +18,8 @@ Produce a concise Chinese Markdown brief using the configured local date, locati
 
 Do not repeat successful research. Stop each research module as soon as its target is met with adequate quality.
 
+Runtime note: this repository is not the live HanaAgent runtime database. Treat `设计参考/cron-jobs.json` as a reference snapshot; verify actual jobs and execution from runtime logs.
+
 ## Core Rules
 
 ### Agents
