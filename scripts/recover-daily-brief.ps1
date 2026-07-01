@@ -57,6 +57,11 @@ if ([string]::IsNullOrWhiteSpace($Date)) {
     }
 }
 
+# Validate resolved date before any string operations
+if ($Date -notmatch '^\d{4}-\d{2}-\d{2}$') {
+    throw "日期格式无效: '$Date'，期望格式 yyyy-MM-dd。请检查 config.validator_timezone_id 或手动指定 -Date 参数。"
+}
+
 if ($DryRun) {
     Write-Output "=== DRY RUN: recover-daily-brief for $Date ==="
 }

@@ -29,6 +29,7 @@ Runtime note: this repository is not the live HanaAgent runtime database. Treat 
 - Controller performs one P0/P1 self-check after validator `PASS`.
 - Formal delivery gate: validator `PASS` is the **hard gate** (required). Controller self-check is limited to P0/P1 blockers and must not start subagents.
 - Writer subagent pipeline: GLM-5.1 primary writer → Qwen 3.6 Plus fallback writer → M2.7 controller self-writing mode. Each external writer is invoked at most once with zero retry.
+- Writer subagent invocation: pass only `agent` (agent-a / agent-c). Do NOT pass `model`. Each target agent uses its own default model. The writer config's `model` field is intentionally null; do not attempt to read or assemble it from provider/id fragments.
 - GPT-5.x is reserved for non-blocking high-value audit only (major news days, post-change verification, manual trigger). Not part of the daily 08:00 send path.
 
 ### Gate Rules

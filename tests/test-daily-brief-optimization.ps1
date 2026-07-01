@@ -56,10 +56,10 @@ try {
     Assert-True ($config.main_controller.delivery_reason_on_pass -eq "validator_pass_controller_self_check_pass") "Self-check pass delivery reason must be controller-based."
     # writer_pipeline must exist
     Assert-True ($null -ne $config.writer_pipeline) "writer_pipeline config must exist."
-    Assert-True ($config.writer_pipeline.primary_writer.model.id -eq "z-ai/glm-5.1") "Primary writer must be GLM-5.1."
+    Assert-True ($config.writer_pipeline.primary_writer.agent_id -eq "agent-a") "Primary writer agent_id must be agent-a."
+    Assert-True ($null -eq $config.writer_pipeline.primary_writer.model) "Primary writer model must be null (uses agent default)."
     Assert-True ($config.writer_pipeline.fallback_writer.agent_id -eq "agent-c") "Fallback writer agent_id must be agent-c."
-    Assert-True ($config.writer_pipeline.fallback_writer.model.provider -eq "vercel") "Fallback writer provider must be vercel."
-    Assert-True ($config.writer_pipeline.fallback_writer.model.id -eq "alibaba/qwen3.6-plus") "Fallback writer must be Qwen 3.6 Plus."
+    Assert-True ($null -eq $config.writer_pipeline.fallback_writer.model) "Fallback writer model must be null (uses agent default)."
     Assert-True ($config.writer_pipeline.controller_self_writing.enabled -eq $true) "Controller self-writing mode must be enabled."
     Assert-True ($config.reviewer.required -eq $false) "Routine reviewer must not be required."
     Assert-True ($config.reviewer.agent_id -eq "none") "Routine reviewer agent_id must be none."
