@@ -38,6 +38,11 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+# Force UTF-8 output to prevent garbled text when called from non-UTF-8 shells
+$Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+[Console]::OutputEncoding = $Utf8NoBom
+$OutputEncoding = $Utf8NoBom
+
 function Resolve-TimeZoneId {
     param([string]$TimeZoneId)
     switch ($TimeZoneId) {
