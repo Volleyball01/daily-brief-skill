@@ -153,7 +153,7 @@ Controller 收到 writer 输出后，不得直接写盘。必须检查：
 
 Writer 不负责 `## 🔍 自检`，此栏目由 controller 在写盘后、validator 之前追加。
 
-**追加时机**：writer 输出通过 sanity check 并写入文件后，立即追加。必须在 validator 运行之前完成。
+**追加时机**：外部 writer 或 controller self-writing mode 产出的正文主体通过 sanity check 并写入文件后，立即追加。必须在 validator 运行之前完成。
 
 **追加内容**：基于 controller 采集阶段已验证的来源记录生成，包括：
 - **天气来源**：实际查询的天气页面与核验数据
