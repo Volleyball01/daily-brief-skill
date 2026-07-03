@@ -1,6 +1,8 @@
 # Model Core Upgrade Design
 
-> 本文档记录 daily-brief-skill 的模型内核架构演进。当前生产配置以 `config/daily-brief.config.json` 和 `SKILL.md` 为准。
+> **本文档是历史设计记录，不是当前运行链路 source of truth。**
+> 当前运行链路以 `config/daily-brief.config.json`、`SKILL.md`、`prompt/prompt.md` 和 HanaAgent runtime agent 配置为准。
+> 文档中出现的具体模型名用于历史说明，不代表 active workflow 仍硬编码模型。
 
 本文件最初记录从 GLM-5.1 主控到 MiniMax M2.7 主控的升级设计（2026-06）。2026-07 切换为Agent A（agent-a）主控，writer 链路保持Agent A → Agent C两级不变。详细历史讨论见 `issues/011-daily-brief-model-core-upgrade.md`。
 

@@ -80,6 +80,23 @@ Controller 接收 writer 输出后必须检查：
 9. 是否使用未授权来源。
 10. 是否出现严重文风偏差。
 
+## 同 Agent 自调用说明
+
+当前生产配置允许 `agent-a` controller 调用独立的 `agent-a` writer subagent。
+这不是 controller 内联自写，而是一个 isolated writer session。
+
+即使 primary writer 与 controller 使用相同 agent_id，writer session 仍必须遵守本契约：
+
+- 不搜索网页
+- 不读写文件
+- 不发送邮件或通知
+- 不更新 status JSON
+- 不决定 delivery_allowed
+- 只基于 controller 提供的 verified source bundle 写正文主体
+- 不输出 `## 🔍 自检`
+
+如果 primary writer 输出失败或违反契约，controller 必须丢弃该输出并进入 fallback writer。
+
 ## 验证
 
 ```powershell

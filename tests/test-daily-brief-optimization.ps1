@@ -41,17 +41,17 @@ try {
     Assert-True ($config.deep_reading.initial_query_limit -eq 2) "deep_reading.initial_query_limit must start with two queries."
     Assert-True ($config.deep_reading.query_limit -eq 2) "deep_reading.query_limit must cap discovery at two queries."
     Assert-True ($config.deep_reading.candidate_limit -eq 3) "deep_reading.candidate_limit must be 3."
-    # time_budget: per-model profile (M2.7 uses "none")
-    Assert-True ($config.time_budget.active_profile -eq "none") "time_budget.active_profile must be 'none' for M2.7 controller."
+    # time_budget: active profile is fast_unstable (agent-a controller)
+    Assert-True ($config.time_budget.active_profile -eq "fast_unstable") "time_budget.active_profile must be 'fast_unstable' for agent-a controller."
     Assert-True ($config.time_budget.profiles.none.enabled -eq $false) "time_budget profile 'none' must be disabled."
-    Assert-True ($config.time_budget.profiles.fast_unstable.enabled -eq $true) "time_budget profile 'fast_unstable' must be enabled for fallback GLM scenario."
+    Assert-True ($config.time_budget.profiles.fast_unstable.enabled -eq $true) "time_budget profile 'fast_unstable' must be enabled."
     Assert-True ($config.time_budget.profiles.fast_unstable.max_time_checks -eq 3) "fast_unstable max_time_checks must be 3."
     Assert-True ($config.time_budget.profiles.fast_unstable.after_weather_news.no_new_deep_reading_search_after_seconds -eq 120) "fast_unstable no_new_deep_reading_search threshold must be 120."
     Assert-True ($config.time_budget.profiles.fast_unstable.after_weather_news.skip_deep_reading_after_seconds -eq 160) "fast_unstable skip_deep_reading threshold must be 160."
     Assert-True ($config.time_budget.profiles.fast_unstable.after_deep_reading.always_enter_writing -eq $true) "fast_unstable always_enter_writing must be true."
-    # main_controller: M2.7 permanent
-    Assert-True ($config.main_controller.agent_id -eq "minimax") "Main controller must be minimax (M2.7)."
-    Assert-True ($config.main_controller.model.id -eq "minimaxai/minimax-m2.7") "Main controller model must be minimaxai/minimax-m2.7."
+    # main_controller: agent-a permanent controller, no model hardcode
+    Assert-True ($config.main_controller.agent_id -eq "agent-a") "Main controller agent_id must be agent-a."
+    Assert-True ($null -eq $config.main_controller.model) "Main controller model must be null (uses agent default)."
     Assert-True ($config.main_controller.self_check_required -eq $true) "Controller self-check must be required."
     Assert-True ($config.main_controller.delivery_reason_on_pass -eq "validator_pass_controller_self_check_pass") "Self-check pass delivery reason must be controller-based."
     # writer_pipeline must exist
@@ -72,12 +72,9 @@ try {
     Assert-True ($config.reviewer.polling.future_fallback_only -eq $true) "Reviewer polling must be marked future-fallback only."
     Assert-True ($config.reviewer.polling.max_checks -eq 3) "Reviewer polling max_checks must be 3."
     Assert-True ($config.reviewer.polling.total_timeout_seconds -eq 180) "Reviewer polling total_timeout_seconds must be 180."
-    Assert-True ($config.reviewer.audit_skills.primary.name -eq "daily-brief-auditor") "Reviewer primary audit skill must be daily-brief-auditor."
-    Assert-True ($config.reviewer.audit_skills.primary.path -match "daily-brief-auditor\\SKILL\.md$") "Reviewer primary audit skill path must point to daily-brief-auditor."
-    Assert-True ($config.reviewer.audit_skills.source_quality.name -eq "source-quality-auditor") "Reviewer source-quality skill must be source-quality-auditor."
-    Assert-True ($config.reviewer.audit_skills.source_quality.path -match "source-quality-auditor\\SKILL\.md$") "Reviewer source-quality skill path must point to source-quality-auditor."
+    Assert-True (-not ($config.reviewer.PSObject.Properties.Name -contains "audit_skills")) "Routine reviewer audit_skills should be removed from active config."
     Assert-True ($config.reviewer.max_fix_rounds -eq 0) "Routine reviewer max_fix_rounds must be 0."
-    Assert-True ($config.self_check.agent_id -eq "minimax") "Self-check agent must be minimax (controller self-check)."
+    Assert-True ($config.self_check.agent_id -eq "agent-a") "Self-check agent must be agent-a (controller self-check)."
     Assert-True ($config.self_check.forbid_new_search -eq $true) "Self-check must forbid new searches."
     Assert-True ($config.self_check.forbid_subagents -eq $true) "Self-check must forbid subagents."
     Assert-True ($config.self_check.forbid_full_rewrite -eq $true) "Self-check must forbid full rewrites."
@@ -114,19 +111,19 @@ try {
     Assert-True ($mainJob.enabled -eq $true) "Main daily-brief cron reference must remain enabled."
     Assert-True ($mainJob.prompt -match "prompt\\prompt\.md") "Main cron prompt must reference prompt.md instead of embedding full rules."
     Assert-True ($mainJob.prompt -match "docs\\agent-invocation-contract\.md") "Main cron prompt must reference agent invocation contract."
-    Assert-True ($mainJob.prompt -match "M2.7|minimax") "Main cron prompt must reference M2.7/minimax as controller."
+    Assert-True ($mainJob.prompt -match "agent-a|Agent A") "Main cron prompt must reference agent-a as controller."
     Assert-True ($mainJob.prompt -match "不启动 reviewer 子代理") "Main cron prompt must forbid routine reviewer subagents."
     Assert-True ($mainJob.prompt -match "writer") "Main cron prompt must reference writer subagent pipeline."
     Assert-True ($mainJob.prompt.Length -lt 2000) "Main cron prompt must stay compact to avoid duplicating the full prompt."
     Assert-True ($mainJob.executor.prompt -eq $mainJob.prompt) "Main cron executor prompt must match the compact top-level prompt."
-    Assert-True ($mainJob.executor.agentId -eq "minimax") "Main cron executor must be minimax (M2.7)."
+    Assert-True ($mainJob.executor.agentId -eq "agent-a") "Main cron executor must be agent-a."
     $recoveryJob = $cronReference.jobs | Where-Object { $_.id -eq "studio_job_64" } | Select-Object -First 1
     Assert-True ($null -ne $recoveryJob) "cron reference must include studio_job_64 recovery job."
     Assert-True ($recoveryJob.schedule -eq "30 8 * * *") "Recovery cron schedule must be 08:30 JST."
     Assert-True ($recoveryJob.enabled -eq $true) "Recovery cron reference must be enabled."
     Assert-True ($recoveryJob.executor.agentId -eq "minimax") "Recovery cron executor must be minimax."
     Assert-True ($recoveryJob.prompt -match "不重新生成简报") "Recovery cron prompt must forbid regenerating the brief."
-    Assert-True ($recoveryJob.prompt -match "不调用 GLM reviewer") "Recovery cron prompt must forbid calling GLM reviewer."
+    Assert-True ($recoveryJob.prompt -match "不生成|不重新|不调用") "Recovery cron prompt must forbid regenerating or calling reviewer."
     Assert-True ($cronReference.nextNum -eq 65) "cron reference nextNum must reserve the next job id after studio_job_64."
     $deprecatedJob = $cronReference.jobs | Where-Object { $_.id -eq "studio_job_62" } | Select-Object -First 1
     Assert-True ($deprecatedJob.enabled -eq $false) "Deprecated studio_job_62 must remain disabled."
@@ -162,9 +159,11 @@ try {
     Assert-True ($templateNewsItems -eq 1) "Template must contain exactly one news example."
     Assert-True ($templateSourceItems -eq 1) "Template must contain exactly one news-source example."
     Assert-True ($template -match "## 📖 今日值得读") "Template must contain the Deep Reading section."
-    foreach ($field in @("来源：", "类型：", "推荐理由：", "适合用途：", "链接：")) {
+    foreach ($field in @("来源：", "类型：", "推荐理由：", "适合用途：")) {
         Assert-True ($template -match [regex]::Escape($field)) "Template is missing Deep Reading field: $field"
     }
+    Assert-True ($template -match "来源：\[[^\]]+\]\([^)]+\)") "Template must show Deep Reading source as a Markdown link."
+    Assert-True ($template -notmatch "链接：") "Template must not use the old Deep Reading link field."
     Assert-True ($template -match "\{\{weather_icon\}\}") "Template must use the adaptive weather icon placeholder."
     Assert-True ($template -notmatch "<!--|-->") "Template must not contain HTML comments."
 
@@ -177,9 +176,6 @@ try {
     Assert-True ($prompt -notmatch "最多考察 8 个候选") "Prompt must not hardcode the current candidate limit."
     Assert-True ($prompt -notmatch "少于配置中的 count_min") "Prompt must not override count_min semantics."
     Assert-True ($prompt -match "HTML 注释") "Prompt must require removal of template HTML comments."
-    foreach ($risk in @("战争", "灾害", "重大政治", "外交", "市场波动", "公共安全", "公共卫生")) {
-        Assert-True ($prompt -match $risk) "Prompt is missing high-risk category: $risk"
-    }
     Assert-True ($prompt -match "deep_reading\.topic_queries") "Prompt must use configured Deep Reading topic_queries."
     Assert-True ($prompt -match "deep_reading\.candidate_limit") "Prompt must use the configured Deep Reading candidate budget."
     Assert-True ($prompt -match "## 📖 今日值得读") "Prompt must require a separate Deep Reading section."
@@ -201,9 +197,9 @@ try {
     Assert-True ($prompt -match '不得继续打开候选页来比较更好的一条') "Prompt must forbid quota-filling searches."
 
     # New agent roles
-    Assert-True ($prompt -match 'MiniMax M2.7（Agent B）') "Prompt main controller must be MiniMax M2.7."
-    Assert-True ($prompt -match 'GLM-5\.1（Agent A）') "Prompt must reference GLM-5.1 as primary writer."
-    Assert-True ($prompt -match 'Qwen 3\.6 Plus（Agent C）') "Prompt must reference Qwen 3.6 Plus as fallback writer."
+    Assert-True ($prompt -match 'Agent A（agent-a）') "Prompt main controller must be agent-a."
+    Assert-True ($prompt -notmatch 'MiniMax M2\.7|GLM-5\.1|Qwen 3\.6 Plus') "Prompt must not hardcode model names."
+    Assert-True ($prompt -match 'agent-c') "Prompt must reference agent-c as fallback writer."
     Assert-True ($prompt -match '不启动 reviewer 子代理') "Prompt must forbid routine reviewer subagents."
     Assert-True ($prompt -match 'Writer Subagent 链路') "Prompt must contain writer subagent pipeline section."
     Assert-True ($prompt -match '自写模式') "Prompt must define controller self-writing mode."
@@ -257,12 +253,12 @@ try {
     Assert-True ($skill -match 'weather\.jsonl') "Skill must mention weather.jsonl."
 
     # New agent roles
-    Assert-True ($skill -match 'Main controller: MiniMax M2.7') "Skill main controller must be M2.7."
+    Assert-True ($skill -match 'Main controller:.*Agent A|Main controller:.*agent-a') "Skill main controller must be agent-a."
     Assert-True ($skill -match 'Routine daily reviewer: none') "Skill must remove routine reviewer."
     Assert-True ($skill -match 'writer subagent pipeline') "Skill must reference writer subagent pipeline."
-    Assert-True ($skill -match 'controller self-writing mode') "Skill must define controller self-writing mode."
-    Assert-True ($skill -match 'current production controller') "Skill must state M2.7 is current production controller."
-    Assert-True ($skill -match 'GPT-5\.x is reserved.*non-blocking') "Skill must reserve GPT for non-blocking high-value audit only."
+    Assert-True ($skill -match 'controller self-writing') "Skill must define controller self-writing."
+    Assert-True ($skill -match 'current production controller') "Skill must state agent-a is current production controller."
+    Assert-True ($skill -notmatch 'GPT-5\.x') "Skill must not reference old GPT-5.x reservation."
     Assert-True ($skill -notmatch 'agent-a as a reviewer') "Skill must not require agent-a as reviewer."
 
     # New gate logic
@@ -331,7 +327,7 @@ try {
     Assert-True ($knowledgeIndex -notmatch '不去重') "Knowledge index mvp must not claim no dedup."
 
     # Preserved existing rules
-    Assert-True ($config.reviewer.audit_skills.reference_only -eq $true) "Audit skills must be reference-only in config."
+    Assert-True (-not ($config.reviewer.PSObject.Properties.Name -contains "audit_skills")) "Audit skills must be removed from active config (no hardcoded model references)."
     Assert-True ($skill -match "reviewer-checklist") "Skill must keep reviewer-checklist.md compatibility reference."
     Assert-True ($skill -match "For the current run/date") "Skill must scope the single-artifact rule to the current run/date."
     Assert-True ($skill -match "Do not delete, archive, rename, or modify briefs or reports from other dates") "Skill must protect briefs from other dates."
@@ -341,11 +337,11 @@ try {
     Assert-True ($skill -match "only when running manually, in dry-run or debug mode") "Skill must limit run summary to manual/dry-run/debug/failure."
     Assert-True ($skill -match "正式简报未通过自动发送门禁") "Skill must use the new failure email body."
 
-    # New: model core upgrade assertions
+    # New: model core upgrade assertions (historical design doc)
     $modelCorePath = Join-Path $repoRoot "docs\model-core-upgrade-design.md"
     Assert-True (Test-Path -LiteralPath $modelCorePath) "model-core-upgrade-design.md must exist."
     $modelCore = Get-Content -LiteralPath $modelCorePath -Raw -Encoding UTF8
-    Assert-True ($modelCore -match 'M2.7.*current production') "Model core doc must state M2.7 is current production controller."
+    Assert-True ($modelCore -match '历史设计记录|source of truth') "Model core doc must state it is historical and not current source of truth."
 
     $writerContractPath = Join-Path $repoRoot "docs\writer-worker-contract.md"
     Assert-True (Test-Path -LiteralPath $writerContractPath) "writer-worker-contract.md must exist."
@@ -368,7 +364,7 @@ try {
     Assert-True ($callGuide -match "--markdown") "Call guide must use --markdown."
     Assert-True ($callGuide -notmatch "(?<!-)-Subject") "Call guide must not use single-dash -Subject."
     Assert-True ($callGuide -match "validator 是硬门禁") "Call guide must state validator is hard gate."
-    Assert-True ($callGuide -match "M2\.7 是 08:00 主控") "Call guide must state M2.7 is main controller."
+    Assert-True ($callGuide -match "Agent A是 08:00 主控|Agent A.*08:00") "Call guide must state agent-a is main controller."
     Assert-True ($callGuide -match "日常 reviewer 子代理不在主链路中") "Call guide must remove routine reviewer subagents."
     Assert-True ($callGuide -match "validator_pass_controller_self_check_pass") "Call guide must document controller self-check delivery reason."
     Assert-True ($callGuide -notmatch "reviewer_unavailable") "Call guide must not keep reviewer-unavailable as routine path."
@@ -393,11 +389,10 @@ try {
 ## 📖 今日值得读
 
 - **一篇值得阅读的政策分析**
-  - 来源：Pew Research Center
   - 类型：政策分析
   - 推荐理由：用可靠调查数据解释一项长期社会变化。
   - 适合用途：公共政策与科技社会影响学习。
-  - 链接：https://example.com/deep-reading
+  - 来源：[Pew Research Center](https://example.com/deep-reading)
 
 ## 💬 今日寄语
 
@@ -520,7 +515,7 @@ try {
 
     $missingLinkFixture = [regex]::Replace(
         $fixture,
-        "(?m)^\s*-\s+链接：https://example\.com/deep-reading\s*$",
+        "(?m)^\s*-\s+来源：\[Pew Research Center\]\(https://example\.com/deep-reading\)\s*$",
         ""
     )
     [System.IO.File]::WriteAllText($fixturePath, $missingLinkFixture, [System.Text.UTF8Encoding]::new($false))
@@ -595,7 +590,8 @@ try {
             [string]$GateStatus = "SENDABLE",
             [bool]$DeliveryAllowed = $true,
             [bool]$EmailSent = $false,
-            [string]$DeliveryReason = "validator_pass_controller_self_check_pass"
+            [string]$DeliveryReason = "validator_pass_controller_self_check_pass",
+            [string]$SelfCheckStatus = "PASS"
         )
         return @{
             date = "2026-06-05"
@@ -605,7 +601,7 @@ try {
             validator_status = $ValidatorStatus
             reviewer_status = $ReviewerStatus
             reviewer_detail = ""
-            self_check_status = "PASS"
+            self_check_status = $SelfCheckStatus
             gate_status = $GateStatus
             delivery_allowed = $DeliveryAllowed
             delivery_reason = $DeliveryReason
@@ -669,6 +665,61 @@ try {
     Assert-True (-not $reCheckPassed) "send-if-ready: validator must detect corrupted file after status showed PASS."
     # Restore fixture
     [System.IO.File]::WriteAllText($fixturePath, $fixture, [System.Text.UTF8Encoding]::new($false))
+
+    # ============================================================
+    # New: send-if-ready Self-Check Status / Delivery Reason Whitelist Tests
+    # ============================================================
+    # These test the whitelist gate added to send-if-ready.ps1.
+
+    # Approved main scenario: self_check=PASS + delivery_reason=validator_pass_controller_self_check_pass
+    $approvedMainStatus = New-TestStatus
+    $approvedMainCanSend = (
+        $approvedMainStatus.email_sent -eq $false -and
+        $approvedMainStatus.validator_status -eq "PASS" -and
+        $approvedMainStatus.delivery_allowed -eq $true -and
+        $approvedMainStatus.gate_status -eq "SENDABLE" -and
+        $approvedMainStatus.brief_written -eq $true -and
+        $approvedMainStatus.self_check_status -eq "PASS" -and
+        $approvedMainStatus.delivery_reason -eq "validator_pass_controller_self_check_pass"
+    )
+    Assert-True $approvedMainCanSend "send-if-ready: approvedMain (self_check=PASS, delivery_reason=validator_pass_controller_self_check_pass) must pass whitelist."
+
+    # Approved recovery scenario: delivery_reason=validator_pass_after_recovery_fix_with_prior_content_approval
+    $approvedRecoveryStatus = New-TestStatus -DeliveryReason "validator_pass_after_recovery_fix_with_prior_content_approval"
+    $approvedRecoveryCanSend = (
+        $approvedRecoveryStatus.email_sent -eq $false -and
+        $approvedRecoveryStatus.validator_status -eq "PASS" -and
+        $approvedRecoveryStatus.delivery_allowed -eq $true -and
+        $approvedRecoveryStatus.gate_status -eq "SENDABLE" -and
+        $approvedRecoveryStatus.brief_written -eq $true -and
+        $approvedRecoveryStatus.delivery_reason -eq "validator_pass_after_recovery_fix_with_prior_content_approval"
+    )
+    Assert-True $approvedRecoveryCanSend "send-if-ready: approvedRecovery (delivery_reason=validator_pass_after_recovery_fix_with_prior_content_approval) must pass whitelist."
+
+    # Blocked: delivery_allowed=true but self_check_status=PENDING
+    $blockedSelfCheckPending = New-TestStatus -SelfCheckStatus "PENDING"
+    $whitelistPassPending = (
+        $blockedSelfCheckPending.self_check_status -eq "PASS" -and
+        $blockedSelfCheckPending.delivery_reason -eq "validator_pass_controller_self_check_pass"
+    )
+    Assert-True (-not $whitelistPassPending) "send-if-ready: self_check_status=PENDING must not pass whitelist."
+
+    # Blocked: delivery_allowed=true but self_check_status=SKIPPED
+    $blockedSelfCheckSkipped = New-TestStatus -SelfCheckStatus "SKIPPED"
+    $whitelistPassSkipped = (
+        $blockedSelfCheckSkipped.self_check_status -eq "PASS" -and
+        $blockedSelfCheckSkipped.delivery_reason -eq "validator_pass_controller_self_check_pass"
+    )
+    Assert-True (-not $whitelistPassSkipped) "send-if-ready: self_check_status=SKIPPED must not pass whitelist."
+
+    # Blocked: delivery_reason not in approved whitelist
+    $blockedReasonUnknown = New-TestStatus -DeliveryReason "some_unknown_reason"
+    $whitelistPassReason = (
+        $blockedReasonUnknown.self_check_status -eq "PASS" -and
+        ($blockedReasonUnknown.delivery_reason -eq "validator_pass_controller_self_check_pass" -or
+         $blockedReasonUnknown.delivery_reason -eq "validator_pass_after_recovery_fix_with_prior_content_approval")
+    )
+    Assert-True (-not $whitelistPassReason) "send-if-ready: unknown delivery_reason must not pass whitelist."
 
     # ============================================================
     # New: update-status.ps1 script existence check

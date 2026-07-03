@@ -151,6 +151,28 @@ if (-not $validatorPassed) {
 
 Write-Output "Validator re-check PASS."
 
+# --- Self-check status and delivery_reason whitelist ---
+$approvedMain = (
+    $status.self_check_status -eq "PASS" -and
+    $status.delivery_reason -eq "validator_pass_controller_self_check_pass"
+)
+
+$approvedRecovery = (
+    $status.delivery_reason -eq "validator_pass_after_recovery_fix_with_prior_content_approval"
+)
+
+if (-not ($approvedMain -or $approvedRecovery)) {
+    Write-Output "BLOCKED: self_check_status=$($status.self_check_status) delivery_reason=$($status.delivery_reason) not in approved whitelist"
+    $status.gate_status = "BLOCKED"
+    $status.delivery_allowed = $false
+    $status.delivery_reason = "blocked_self_check_or_delivery_reason_not_approved"
+    $status.error = "send-if-ready: self_check_status/delivery_reason not in approved whitelist"
+    $status.updated_at = (Get-Date -Format "o")
+    $json = $status | ConvertTo-Json -Depth 3
+    [System.IO.File]::WriteAllText($statusFile, $json, [System.Text.UTF8Encoding]::new($false))
+    exit 1
+}
+
 # --- Conditions met: send email ---
 Write-Output "All conditions met. Sending email for $Date..."
 
