@@ -24,13 +24,12 @@ Runtime note: this repository is not the live HanaAgent runtime database. Treat 
 
 ### Agents
 
-- Main controller: MiniMax M2.7 / minimaxai/minimax-m2.7（Agent B）— current production controller. Do not change the controller without explicit config/profile update, tests, and runtime sync.
+- Main controller: Agent A（agent-a）— current production controller. Do not change the controller without explicit config/profile update, tests, and runtime sync.
 - Routine daily reviewer: none. Do not invoke a blocking daily reviewer subagent.
 - Controller performs one P0/P1 self-check after validator `PASS`.
 - Formal delivery gate: validator `PASS` is the **hard gate** (required). Controller self-check is limited to P0/P1 blockers and must not start subagents.
-- Writer subagent pipeline: GLM-5.1 primary writer → Qwen 3.6 Plus fallback writer → M2.7 controller self-writing mode. Each external writer is invoked at most once with zero retry.
-- Writer subagent invocation: pass only `agent` (agent-a / agent-c). Do NOT pass `model`. Each target agent uses its own default model. The writer config's `model` field is intentionally null; do not attempt to read or assemble it from provider/id fragments.
-- GPT-5.x is reserved for non-blocking high-value audit only (major news days, post-change verification, manual trigger). Not part of the daily 08:00 send path.
+- Writer subagent pipeline: primary writer → fallback writer → 主控自写模式. Each external writer is invoked at most once with zero retry.
+- Writer subagent invocation: pass only `agent` (agent-a primary writer / agent-c fallback writer). Do NOT pass `model`. Each target agent uses its own default model. The writer config's `model` field is intentionally null; do not attempt to read or assemble it from provider/id fragments.
 
 ### Gate Rules
 
@@ -81,9 +80,9 @@ Throttle parameters should not be set to `0` as an implicit off-switch. Use `ena
 
 ### Phase Guardrails (Time Budget)
 
-Time budget is controlled by `time_budget.active_profile` in config. Current profile is `"none"` (M2.7 controller): all time budget rules are disabled. Writer subagent invocation is never constrained by time budget.
+Time budget is controlled by `time_budget.active_profile` in config. Writer subagent invocation is never constrained by time budget.
 
-If the profile is manually switched to `"fast_unstable"` (GLM controller scenario):
+If the active profile has time budget rules enabled:
 
 - Time checks occur at most three times: after initialization, after weather+news collection, and after Deep Reading.
 - `run_started_at` is recorded at initialization and reused for all date-bearing values and elapsed time estimation. Do not fetch the time repeatedly.
@@ -295,6 +294,7 @@ Only `YES` items enter `## 📖 今日值得读`. If none qualifies, write “�
 - Avoid sensationalism, preaching, internal reasoning, tool logs, and self-introduction.
 - Start directly with an H1 and follow the template headings.
 - Remove template comments and placeholders.
+- Every news item and Deep Reading recommendation must include exactly one clickable Markdown link: `[source name or short label](URL)`. Link text must be informative (source name, short summary), never generic placeholders like "来源" "链接" or "点击查看".
 
 ## Review Contract
 
@@ -352,10 +352,10 @@ Only P0/P1 issues block delivery. P2/P3 issues alone do not block and must not t
 Output a brief run summary only when running manually, in dry-run or debug mode, or when the process fails. Normal cron success does not require a summary. Never write the summary to the local output directory.
 
 When a summary is needed, it may include:
-- main controller: MiniMax M2.7 / minimaxai/minimax-m2.7（Agent B）;
+- main controller: Agent A（agent-a）;
 - reviewer result: `SKIPPED` for routine runs; older values may appear only in fallback/manual contexts;
-- primary writer: GLM-5.1（Agent A），status: PASS / FAIL / SKIPPED;
-- fallback writer: Qwen 3.6 Plus（Agent C），status: PASS / FAIL / SKIPPED;
+- primary writer: Agent A，status: PASS / FAIL / SKIPPED;
+- fallback writer: Agent C，status: PASS / FAIL / SKIPPED;
 - controller self-writing: enabled or not;
 - self-check result: `PASS`, `FAIL`, or `SKIPPED`;
 - whether the formal brief was sent;

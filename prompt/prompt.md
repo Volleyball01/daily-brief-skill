@@ -1,7 +1,7 @@
 使用 `daily-brief` skill 生成并发送今日早间简报。
 
-主控 agent 固定为：MiniMax M2.7（Agent B）—— 08:00 当前主控。不通过 config/profile 明确更新、测试和 runtime 同步，不得更换。
-GLM-5.1（Agent A）和 Qwen 3.6 Plus（Agent C）作为 writer subagent，各仅调用一次，零重试。
+主控 agent 固定为：Agent A（agent-a）—— 08:00 当前主控。不通过 config/profile 明确更新、测试和 runtime 同步，不得更换。
+Agent A（agent-a）和Agent C（agent-c）作为 writer subagent，各仅调用一次，零重试。
 日常发送前不启动 reviewer 子代理。
 
 读取并遵守：
@@ -19,7 +19,7 @@ GLM-5.1（Agent A）和 Qwen 3.6 Plus（Agent C）作为 writer subagent，各�
 2. 由同一个本地日期生成标题、星期、天气与新闻日期、目录、文件名和邮件标题。
 3. 读取配置指定的模板，确认输出路径、validator 和邮件命令。
 4. 记录本次运行身份：
-   - 主控 controller：MiniMax M2.7（Agent B）— **08:00 主任务，当前主控**
+   - 主控 controller：Agent A（agent-a）— **08:00 主任务，当前主控**
    - 日常 reviewer：不启动；`reviewer_status` 仅作兼容字段，完成自检后写 `SKIPPED`
    - 08:30 recovery cron job 由 `scripts/recover-daily-brief.ps1` 独立执行，详见 `prompt/recovery-policy.md`，与本主任务 session 无关。
 5. 记录 `run_started_at`（当前 JST 时间），用于标题日期、文件名日期、邮件标题和后续粗略耗时判断。`run_started_at` 只用于本次运行上下文，不新增 status JSON 字段。不允许为了计时频繁调用 Get-Date 或其他时间工具。
@@ -75,9 +75,7 @@ GLM-5.1（Agent A）和 Qwen 3.6 Plus（Agent C）作为 writer subagent，各�
 
 本规则是 prompt 层行为约束，不是秒级实时监控或 runtime cancellation。
 
-当前 `time_budget.active_profile` 为 `"none"`（M2.7 主控用），**所有时间预算规则处于禁用状态**。M2.7 采集阶段无时间限制，7-12 分钟正常。
-
-如果未来手动切换至 `"fast_unstable"` profile（GLM 主控时），则采用以下规则：
+当前 `time_budget.active_profile` 由 config 控制。如果 active profile 的时间预算规则已启用，则采用以下规则：
 
 1. 时间检查最多发生在以下三个阶段：初始化、天气+新闻完成后、Deep Reading 完成后。
 2. 每次检查计算 `elapsed_seconds = 当前 JST 时间 - run_started_at`，仅用于粗略判断，不得为了计时增加工具调用。
@@ -110,18 +108,18 @@ GLM-5.1（Agent A）和 Qwen 3.6 Plus（Agent C）作为 writer subagent，各�
 
 ## B+. Writer Subagent 链路
 
-M2.7 controller 采集完来源并整理 verified source bundle 后，按以下顺序调用 writer：
+主控采集完来源并整理 verified source bundle 后，按以下顺序调用 writer：
 
 ```text
-1. GLM-5.1 primary writer（仅一次，不重试）
-   → 成功：使用输出，跳过 Qwen
-   → 失败：立即进入 Qwen
+1. primary writer（仅一次，不重试）
+   → 成功：使用输出，跳过 fallback
+   → 失败：立即进入 fallback
 
-2. Qwen 3.6 Plus fallback writer（仅一次，不重试）
+2. fallback writer（仅一次，不重试）
    → 成功：使用输出
    → 失败：controller 进入自写模式
 
-3. M2.7 controller self-writing mode
+3. 主控自写模式
    → controller 基于 verified source bundle 直接生成候选正文
    → 不是低质量兜底，是正式候选稿
 ```
@@ -154,8 +152,8 @@ Controller 收到 writer 输出后，不得直接写盘。必须检查：
 Writer 不负责 `## 🔍 自检`，此栏目由 controller 在写盘后、validator 之前追加。
 
 **追加时机**：
-- 外部 writer（GLM-5.1 / Qwen 3.6 Plus）产出的正文主体通过 sanity check 并写入文件后，controller 立即追加 `## 🔍 自检`。必须在 validator 运行之前完成。
-- M2.7 controller self-writing mode 时，controller 自行在正文中写入完整的 `## 🔍 自检`，不额外追加。
+- 外部 writer（Agent A / Agent C）产出的正文主体通过 sanity check 并写入文件后，controller 立即追加 `## 🔍 自检`。必须在 validator 运行之前完成。
+- 主控自写模式时，controller 自行在正文中写入完整的 `## 🔍 自检`，不额外追加。
 
 **追加内容**：基于 controller 采集阶段已验证的来源记录生成，包括：
 - **天气来源**：实际查询的天气页面与核验数据
@@ -164,7 +162,7 @@ Writer 不负责 `## 🔍 自检`，此栏目由 controller 在写盘后、valid
 
 **约束**：
 - 外部 writer 路线：使用 `edit` 工具在 `## 💬 今日寄语` 之后追加
-- M2.7 self-writing 路线：直接在正文中生成完整 `## 🔍 自检`，不得重复追加
+- 主控自写路线：直接在正文中生成完整 `## 🔍 自检`，不得重复追加
 - 只使用采集阶段已打开/核验的来源，不补搜、不凭记忆编造
 - 最终文件中 `## 🔍 自检` 必须恰好出现一次
 - 如果 writer 输出意外包含 `## 🔍 自检`，视为 writer sanity check FAIL，进入下一 fallback
@@ -180,7 +178,7 @@ pwsh -File <validator.path> -FilePath <output_file> -ExpectedDate <yyyy-MM-dd> -
 ```
 
 2. validator 未 `PASS` 时，修复同一个文件并重跑一次。仍未 `PASS` 则停止，进入故障报告流程。
-3. validator `PASS` 后，M2.7 controller 只做一次发送前 P0/P1 自检。
+3. validator `PASS` 后，主控只做一次发送前 P0/P1 自检。
 
 ### C1. 自检范围
 
@@ -226,17 +224,6 @@ pwsh -File <validator.path> -FilePath <output_file> -ExpectedDate <yyyy-MM-dd> -
 3. 只有超过明确超时时间，才允许有限次数状态检查。
 4. 429、启动失败或不可用时立即降级记录，不连续重试，不形成等待/轮询循环。
 
-## C5. 高价值抽检触发条件
-
-高价值抽检不是日常 08:00 自动链路的一部分，不作为每日发送门禁。仅在以下场景中使用：
-
-1. 重大新闻日，例如战争、灾害、重大政治事件、外交变动、市场波动、公共安全事件、公共卫生事件。
-2. 刚完成模型、prompt、validator 或发送链路改版后。
-3. 连续几天简报质量异常，需要阶段性复查。
-4. 手动补跑失败简报，需要人工看守。
-5. 周报、月报或重要总结类输出。
-6. 用户手动要求"今天多检查一遍"。
-
 ## D. 故障报告流程
 
 当硬门禁（validator FAIL 且无法修复）或自检发现 P0/P1 问题时，不得发送正式简报，改为生成 `YYYY-MM-DD-早间简报-故障报告.md`。
@@ -280,11 +267,11 @@ pwsh -File <validator.path> -FilePath <output_file> -ExpectedDate <yyyy-MM-dd> -
 
 运行摘要（如需）可包含：
 
-- 主控 controller：MiniMax M2.7（Agent B）
+- 主控 controller：Agent A（agent-a）
 - reviewer 是否实际调用：否（日常链路 SKIPPED）
 - reviewer 兼容字段：`SKIPPED`
-- primary writer：GLM-5.1（Agent A），status：PASS / FAIL / SKIPPED
-- fallback writer：Qwen 3.6 Plus（Agent C），status：PASS / FAIL / SKIPPED
+- primary writer：Agent A，status：PASS / FAIL / SKIPPED
+- fallback writer：Agent C，status：PASS / FAIL / SKIPPED
 - controller self-writing：是否启用
 - self-check 结果：`PASS` / `FAIL` / `SKIPPED`
 - 是否发送正式简报

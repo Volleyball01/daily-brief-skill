@@ -308,9 +308,9 @@ if ($deepReadingSectionMatch.Success) {
             }
         }
 
-        $deepReadingLinkPattern = "(?m)^\s*-\s+链接：\s*(?:https?://\S+|\[[^\]]+\]\(https?://[^)]+\))\s*$"
+        $deepReadingLinkPattern = "(?m)^\s*-\s+来源：\s*\[[^\]]+\]\(https?://[^)]+\)\s*$"
         if ($deepReadingContent -notmatch $deepReadingLinkPattern) {
-            Add-Error "“今日值得读”存在推荐时必须包含非空 HTTP(S) 链接。"
+            Add-Error "“今日值得读”存在推荐时，来源行必须包含 Markdown 格式链接：来源：[来源名](URL)。不得使用裸 URL 或旧版"链接："格式。"
         }
     }
 }
@@ -375,7 +375,8 @@ $placeholderPatterns = @(
     "文章类型",
     "为什么值得读",
     "可用于哪个方向",
-    "https://example.com/article"
+    "https://example.com/article",
+    "来源：[来源名称](链接)"
 )
 
 foreach ($pattern in $placeholderPatterns) {

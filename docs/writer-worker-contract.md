@@ -1,6 +1,6 @@
 # Writer Worker Contract
 
-本文件定义 daily-brief-skill 中所有外部 writer subagent（GLM-5.1 primary writer、Qwen 3.6 Plus fallback writer）的通用契约。Writer 只负责产出候选 Markdown 正文，不控制流程。
+本文件定义 daily-brief-skill 中所有外部 writer subagent（Agent A primary writer、Agent C fallback writer）的通用契约。Writer 只负责产出候选 Markdown 正文，不控制流程。
 
 ## 角色定义
 
@@ -79,6 +79,23 @@ Controller 接收 writer 输出后必须检查：
 8. 是否包含工具调用日志或内部推理。
 9. 是否使用未授权来源。
 10. 是否出现严重文风偏差。
+
+## 同 Agent 自调用说明
+
+当前生产配置允许 `agent-a` controller 调用独立的 `agent-a` writer subagent。
+这不是 controller 内联自写，而是一个 isolated writer session。
+
+即使 primary writer 与 controller 使用相同 agent_id，writer session 仍必须遵守本契约：
+
+- 不搜索网页
+- 不读写文件
+- 不发送邮件或通知
+- 不更新 status JSON
+- 不决定 delivery_allowed
+- 只基于 controller 提供的 verified source bundle 写正文主体
+- 不输出 `## 🔍 自检`
+
+如果 primary writer 输出失败或违反契约，controller 必须丢弃该输出并进入 fallback writer。
 
 ## 验证
 
