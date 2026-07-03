@@ -12,6 +12,10 @@
     email_sent=false
     brief file exists and non-empty
   Re-runs validator before send. If validator fails, does NOT send.
+    self_check_status / delivery_reason whitelist:
+      - approvedMain:  self_check_status=PASS AND delivery_reason=validator_pass_controller_self_check_pass
+      - approvedRecovery: delivery_reason=validator_pass_after_recovery_fix_with_prior_content_approval
+    If neither approvedMain nor approvedRecovery, BLOCK and do NOT send.
 
 .PARAMETER Date
   Date in yyyy-MM-dd format. Defaults to today in JST.
