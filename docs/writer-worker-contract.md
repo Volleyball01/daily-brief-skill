@@ -1,6 +1,6 @@
 # Writer Worker Contract
 
-本文件定义 daily-brief-skill 中所有外部 writer subagent（GLM-5.1 primary writer、Qwen 3.6 Plus fallback writer）的通用契约。Writer 只负责产出候选 Markdown 正文，不控制流程。
+本文件定义 daily-brief-skill 中所有外部 writer subagent（Agent A primary writer、Agent C fallback writer）的通用契约。Writer 只负责产出候选 Markdown 正文，不控制流程。
 
 ## 角色定义
 

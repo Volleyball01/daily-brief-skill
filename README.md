@@ -2,7 +2,7 @@
 
 HanaAgent daily morning brief skill. This repository defines the prompt, config, template, validator, tests, and reference cron-job design for generating a Chinese morning brief.
 
-The current workflow uses MiniMax M2.7 as the permanent 08:00 main controller. GLM-5.1 and Qwen 3.6 Plus serve as writer subagents. Routine daily delivery no longer starts a blocking reviewer subagent.
+The current workflow uses Agent A as the permanent 08:00 main controller. Agent A and Agent C serve as writer subagents. Routine daily delivery no longer starts a blocking reviewer subagent.
 
 ## What This Does
 
@@ -18,7 +18,7 @@ Formal delivery requires:
 - validator `PASS` (hard gate)
 - self-check `PASS` for P0/P1 blockers
 
-The controller may invoke GLM-5.1 as primary writer and Qwen 3.6 Plus as fallback writer (each at most once, zero retry). If both external writers fail, the controller enters self-writing mode.
+The controller may invoke Agent A as primary writer and Agent C as fallback writer (each at most once, zero retry). If both external writers fail, the controller enters self-writing mode.
 
 ## Agent Quick Start
 
@@ -56,7 +56,7 @@ Important boundaries:
 
 - `SKILL.md`: skill contract, delivery gate, review policy, and failure policy.
 - `config/daily-brief.config.json`: timezone, paths, weather/news/deep-reading budgets, validator/email contracts, self-check settings, and compatible reviewer fields.
-- `prompt/prompt.md`: cron prompt used by the M2.7 controller.
+- `prompt/prompt.md`: cron prompt used by the main controller.
 - `templates/daily-brief.md`: Markdown output template.
 - `scripts/validate-daily-brief.ps1`: deterministic validator for saved brief files.
 - `scripts/调用方式.md`: exact validator and email invocation contracts.
@@ -67,11 +67,10 @@ Important boundaries:
 
 The 08:00 main controller is:
 
-- agent: `minimax`
-- model: `minimaxai/minimax-m2.7`
+- agent: `agent-a`
 - role: permanent controller
 
-The controller manages the full pipeline: source collection, verified source bundle preparation, writer subagent invocation (GLM-5.1 primary, Qwen 3.6 Plus fallback), writer output sanity check, validator, P0/P1 self-check, and email delivery. External writer subagents are invoked at most once each with zero retry.
+The controller manages the full pipeline: source collection, verified source bundle preparation, writer subagent invocation (Agent A primary, Agent C fallback), writer output sanity check, validator, P0/P1 self-check, and email delivery. External writer subagents are invoked at most once each with zero retry.
 
 The routine sending path does not start a reviewer subagent. The `reviewer_status` field remains for compatibility and should be written as `SKIPPED` during routine runs. Content self-check result belongs to `self_check_status`.
 
