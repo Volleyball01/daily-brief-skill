@@ -41,24 +41,28 @@ try {
     Assert-True ($config.deep_reading.initial_query_limit -eq 2) "deep_reading.initial_query_limit must start with two queries."
     Assert-True ($config.deep_reading.query_limit -eq 2) "deep_reading.query_limit must cap discovery at two queries."
     Assert-True ($config.deep_reading.candidate_limit -eq 3) "deep_reading.candidate_limit must be 3."
-    # time_budget: active profile is fast_unstable (agent-a controller)
-    Assert-True ($config.time_budget.active_profile -eq "fast_unstable") "time_budget.active_profile must be 'fast_unstable' for agent-a controller."
-    Assert-True ($config.time_budget.profiles.none.enabled -eq $false) "time_budget profile 'none' must be disabled."
-    Assert-True ($config.time_budget.profiles.fast_unstable.enabled -eq $true) "time_budget profile 'fast_unstable' must be enabled."
-    Assert-True ($config.time_budget.profiles.fast_unstable.max_time_checks -eq 3) "fast_unstable max_time_checks must be 3."
-    Assert-True ($config.time_budget.profiles.fast_unstable.after_weather_news.no_new_deep_reading_search_after_seconds -eq 120) "fast_unstable no_new_deep_reading_search threshold must be 120."
-    Assert-True ($config.time_budget.profiles.fast_unstable.after_weather_news.skip_deep_reading_after_seconds -eq 160) "fast_unstable skip_deep_reading threshold must be 160."
-    Assert-True ($config.time_budget.profiles.fast_unstable.after_deep_reading.always_enter_writing -eq $true) "fast_unstable always_enter_writing must be true."
+    # time_budget: active profile is relaxed (stable mode, no time limit)
+    Assert-True ($config.time_budget.active_profile -eq "relaxed") "time_budget.active_profile must be 'relaxed' for stable agent-a controller."
+    Assert-True ($config.time_budget.profiles.relaxed.enabled -eq $true) "time_budget profile 'relaxed' must be selectable."
+    Assert-True (-not ($config.time_budget.profiles.relaxed.PSObject.Properties.Name -contains "after_weather_news")) "relaxed profile must not define cutoff rules."
+    Assert-True (-not ($config.time_budget.profiles.relaxed.PSObject.Properties.Name -contains "after_deep_reading")) "relaxed profile must not define after_deep_reading rules."
+    Assert-True ($config.time_budget.profiles.strict.enabled -eq $true) "time_budget profile 'strict' must be enabled (available for toggling)."
+    Assert-True ($config.time_budget.profiles.strict.max_time_checks -eq 3) "strict max_time_checks must be 3."
+    Assert-True ($config.time_budget.profiles.strict.after_weather_news.no_new_deep_reading_search_after_seconds -eq 120) "strict no_new_deep_reading_search threshold must be 120."
+    Assert-True ($config.time_budget.profiles.strict.after_weather_news.skip_deep_reading_after_seconds -eq 160) "strict skip_deep_reading threshold must be 160."
+    Assert-True ($config.time_budget.profiles.strict.after_deep_reading.always_enter_writing -eq $true) "strict always_enter_writing must be true."
     # main_controller: agent-a permanent controller, no model hardcode
     Assert-True ($config.main_controller.agent_id -eq "agent-a") "Main controller agent_id must be agent-a."
     Assert-True ($null -eq $config.main_controller.model) "Main controller model must be null (uses agent default)."
     Assert-True ($config.main_controller.self_check_required -eq $true) "Controller self-check must be required."
     Assert-True ($config.main_controller.delivery_reason_on_pass -eq "validator_pass_controller_self_check_pass") "Self-check pass delivery reason must be controller-based."
-    # writer_pipeline must exist
+    # writer_pipeline must exist and current production mode is inline
     Assert-True ($null -ne $config.writer_pipeline) "writer_pipeline config must exist."
-    Assert-True ($config.writer_pipeline.primary_writer.agent_id -eq "agent-a") "Primary writer agent_id must be agent-a."
+    Assert-True ($config.writer_pipeline.mode -in @("inline", "pipeline")) "writer_pipeline.mode must be inline or pipeline."
+    Assert-True ($config.writer_pipeline.mode -eq "inline") "Current production writer_pipeline.mode must be inline."
+    Assert-True ($config.writer_pipeline.primary_writer.agent_id -eq "agent-a") "Primary writer agent_id must be agent-a for pipeline fallback configuration."
     Assert-True ($null -eq $config.writer_pipeline.primary_writer.model) "Primary writer model must be null (uses agent default)."
-    Assert-True ($config.writer_pipeline.fallback_writer.agent_id -eq "agent-c") "Fallback writer agent_id must be agent-c."
+    Assert-True ($config.writer_pipeline.fallback_writer.agent_id -eq "agent-c") "Fallback writer agent_id must be agent-c for pipeline fallback configuration."
     Assert-True ($null -eq $config.writer_pipeline.fallback_writer.model) "Fallback writer model must be null (uses agent default)."
     Assert-True ($config.writer_pipeline.controller_self_writing.enabled -eq $true) "Controller self-writing mode must be enabled."
     Assert-True ($config.reviewer.required -eq $false) "Routine reviewer must not be required."
@@ -168,7 +172,7 @@ try {
     Assert-True ($template -notmatch "<!--|-->") "Template must not contain HTML comments."
 
     $prompt = Get-Content -LiteralPath $promptPath -Raw -Encoding UTF8
-    foreach ($phase in @("A. 初始化", "B. 采集与写作", "B+. Writer Subagent 链路", "C. 校验与 Controller P0/P1 自检", "D. 故障报告流程", "E. 发送", "F. 运行摘要")) {
+    foreach ($phase in @("A. 初始化", "B. 采集与写作", "B+. 写作模式", "C. 校验与 Controller P0/P1 自检", "D. 故障报告流程", "E. 发送", "F. 运行摘要")) {
         Assert-True ($prompt -match [regex]::Escape($phase)) "Prompt is missing phase: $phase"
     }
     Assert-True ($prompt -match "news\.candidate_limit") "Prompt must reference news.candidate_limit instead of hardcoding the candidate budget."
@@ -187,7 +191,9 @@ try {
     Assert-True ($prompt -match '阶段时间预算') "Prompt must contain phase guardrail section."
     Assert-True ($prompt -match 'run_started_at') "Prompt must record run_started_at in initialization."
     Assert-True ($prompt -match 'elapsed_seconds') "Prompt must use elapsed_seconds for time checks."
-    Assert-True ($prompt -match '120.*160') "Prompt must define 120/160 second thresholds."
+    Assert-True ($prompt -match 'no_new_deep_reading_search_after_seconds') "Prompt must use configured no-new-search cutoff field."
+    Assert-True ($prompt -match 'skip_deep_reading_after_seconds') "Prompt must use configured skip-Deep-Reading cutoff field."
+    Assert-True ($prompt -match '无时间限制') "Prompt must document no-time-limit profiles."
     Assert-True ($prompt -match '不新增 status JSON 字段') "Prompt must confirm run_started_at is not in status JSON."
     Assert-True ($prompt -match '时间检查最多发生在以下三个阶段') "Prompt must limit time checks to three phases."
     Assert-True ($prompt -match '不得补搜索') "Prompt must forbid search extension after Deep Reading."
@@ -199,9 +205,13 @@ try {
     # New agent roles
     Assert-True ($prompt -match 'Agent A（agent-a）') "Prompt main controller must be agent-a."
     Assert-True ($prompt -notmatch 'MiniMax M2\.7|GLM-5\.1|Qwen 3\.6 Plus') "Prompt must not hardcode model names."
-    Assert-True ($prompt -match 'agent-c') "Prompt must reference agent-c as fallback writer."
+    Assert-True ($prompt -match 'config\.writer_pipeline\.mode') "Prompt must reference config-driven writer mode instead of hardcoding fallback writer."
     Assert-True ($prompt -match '不启动 reviewer 子代理') "Prompt must forbid routine reviewer subagents."
-    Assert-True ($prompt -match 'Writer Subagent 链路') "Prompt must contain writer subagent pipeline section."
+    Assert-True ($prompt -match '写作方式由 `config\.writer_pipeline\.mode` 控制') "Prompt must make writing mode config-driven."
+    Assert-True ($prompt -match '当前配置若为 `inline`') "Prompt must define inline mode."
+    Assert-True ($prompt -match '不启动 primary writer subagent') "Prompt inline mode must forbid primary writer subagent."
+    Assert-True ($prompt -match '不启动 fallback writer subagent') "Prompt inline mode must forbid fallback writer subagent."
+    Assert-True ($prompt -match '仅当 `config\.writer_pipeline\.mode` 为 `pipeline`') "Prompt must limit writer subagents to pipeline mode."
     Assert-True ($prompt -match '自写模式') "Prompt must define controller self-writing mode."
 
     # New gate logic
@@ -255,7 +265,9 @@ try {
     # New agent roles
     Assert-True ($skill -match 'Main controller:.*Agent A|Main controller:.*agent-a') "Skill main controller must be agent-a."
     Assert-True ($skill -match 'Routine daily reviewer: none') "Skill must remove routine reviewer."
-    Assert-True ($skill -match 'writer subagent pipeline') "Skill must reference writer subagent pipeline."
+    Assert-True ($skill -match 'Writing mode follows `writer_pipeline\.mode`') "Skill must make writing mode config-driven."
+    Assert-True ($skill -match 'In `inline` mode, the controller writes') "Skill must define inline writing mode."
+    Assert-True ($skill -match 'In `pipeline` mode') "Skill must define pipeline writer mode."
     Assert-True ($skill -match 'controller self-writing') "Skill must define controller self-writing."
     Assert-True ($skill -match 'current production controller') "Skill must state agent-a is current production controller."
     Assert-True ($skill -notmatch 'GPT-5\.x') "Skill must not reference old GPT-5.x reservation."

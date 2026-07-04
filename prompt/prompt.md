@@ -1,7 +1,7 @@
 使用 `daily-brief` skill 生成并发送今日早间简报。
 
 主控 agent 固定为：Agent A（agent-a）—— 08:00 当前主控。不通过 config/profile 明确更新、测试和 runtime 同步，不得更换。
-Agent A（agent-a）和Agent C（agent-c）作为 writer subagent，各仅调用一次，零重试。
+写作方式由 `config.writer_pipeline.mode` 控制。当前若为 `inline`，主控 controller 自行完成写作，不启动 writer subagent；若为 `pipeline`，才按 primary writer → fallback writer → 主控自写模式执行。
 日常发送前不启动 reviewer 子代理。
 
 读取并遵守：
@@ -75,18 +75,23 @@ Agent A（agent-a）和Agent C（agent-c）作为 writer subagent，各仅调用
 
 本规则是 prompt 层行为约束，不是秒级实时监控或 runtime cancellation。
 
-当前 `time_budget.active_profile` 由 config 控制。如果 active profile 的时间预算规则已启用，则采用以下规则：
+当前 `time_budget.active_profile` 由 config 控制。先读取 active profile 对应对象：
+
+- 若 active profile 不存在，或 profile 中没有 `after_weather_news` / `after_deep_reading` 等时间预算字段，则视为**无时间限制**。继续完整执行配置允许的天气、新闻与 Deep Reading 流程，不应用 120/160 秒截断。
+- 只有当 active profile 明确提供时间预算字段时，才采用以下规则。`enabled` 只表示该 profile 可作为当前配置使用，不得单独解释为启用 120/160 秒截断。
+
+启用时间预算字段时：
 
 1. 时间检查最多发生在以下三个阶段：初始化、天气+新闻完成后、Deep Reading 完成后。
 2. 每次检查计算 `elapsed_seconds = 当前 JST 时间 - run_started_at`，仅用于粗略判断，不得为了计时增加工具调用。
-3. `max_time_checks = 3`：不允许在三个阶段之外额外看表。
+3. `max_time_checks` 使用 config 中的值；不允许在配置规定阶段之外额外看表。
 
 **天气 + 新闻阶段完成后**：
-- `elapsed_seconds < 120`：允许按 config 执行一次有限 Deep Reading 搜索，仍不得超过 `query_limit` 和 `candidate_limit`。
-- `120 <= elapsed_seconds < 160`：Deep Reading 不再发起新搜索。只允许使用已有 knowledge jsonl / 已知候选 / 最近 `dedupe_days` 日轻量 URL 去重结果。如果没有合格内容，输出"今日暂无合适的深度阅读推荐"。
-- `elapsed_seconds >= 160`：跳过 Deep Reading，直接写"今日暂无合适的深度阅读推荐"。
+- `elapsed_seconds < no_new_deep_reading_search_after_seconds`：允许按 config 执行一次有限 Deep Reading 搜索，仍不得超过 `query_limit` 和 `candidate_limit`。
+- `no_new_deep_reading_search_after_seconds <= elapsed_seconds < skip_deep_reading_after_seconds`：Deep Reading 不再发起新搜索。只允许使用已有 knowledge jsonl / 已知候选 / 最近 `dedupe_days` 日轻量 URL 去重结果。如果没有合格内容，输出"今日暂无合适的深度阅读推荐"。
+- `elapsed_seconds >= skip_deep_reading_after_seconds`：跳过 Deep Reading，直接写"今日暂无合适的深度阅读推荐"。
 
-**Deep Reading 阶段完成后**：无论 `elapsed_seconds` 是多少，立即进入写稿。不得补搜索、不得扩展候选、不得为了凑满内容重试。
+**Deep Reading 阶段完成后**：如果 active profile 配置了 `after_deep_reading.always_enter_writing=true`，立即进入写稿。不得补搜索、不得扩展候选、不得为了凑满内容重试。
 
 ### 深度阅读
 
@@ -106,9 +111,23 @@ Agent A（agent-a）和Agent C（agent-c）作为 writer subagent，各仅调用
 
 按模板写入配置计算出的同一个文件。删除 HTML 注释和所有占位符，确保文件存在且非空。
 
-## B+. Writer Subagent 链路
+## B+. 写作模式
 
-主控采集完来源并整理 verified source bundle 后，按以下顺序调用 writer：
+主控采集完来源并整理 verified source bundle 后，必须读取 `config.writer_pipeline.mode` 决定写作方式。
+
+### `inline` 模式
+
+当前配置若为 `inline`：
+
+1. 不启动 primary writer subagent。
+2. 不启动 fallback writer subagent。
+3. controller 基于 verified source bundle 直接生成完整候选正文。
+4. controller 自行写入完整的 `## 🔍 自检` 栏目。
+5. 这不是降级兜底，而是当前配置指定的正式写作路径。
+
+### `pipeline` 模式
+
+仅当 `config.writer_pipeline.mode` 为 `pipeline` 时，才按以下顺序调用 writer：
 
 ```text
 1. primary writer（仅一次，不重试）
@@ -124,7 +143,7 @@ Agent A（agent-a）和Agent C（agent-c）作为 writer subagent，各仅调用
    → 不是低质量兜底，是正式候选稿
 ```
 
-Writer subagent 契约详见 `docs/writer-worker-contract.md`。关键约束：
+Writer subagent 契约详见 `docs/writer-worker-contract.md`。pipeline 模式下的关键约束：
 
 - Writer 不搜索网页、不读文件、不写文件、不发邮件、不决定门禁。
 - Writer 只能使用 controller 提供的 verified source bundle 中的事实。
@@ -132,7 +151,7 @@ Writer subagent 契约详见 `docs/writer-worker-contract.md`。关键约束：
 
 ### Writer Output Sanity Check
 
-Controller 收到 writer 输出后，不得直接写盘。必须检查：
+本节仅适用于 `pipeline` 模式。Controller 收到 writer 输出后，不得直接写盘。必须检查：
 
 1. 是否是完整 Markdown 正文（非建议、解释、草稿说明）
 2. 是否包含 AI 过程文本
@@ -149,11 +168,12 @@ Controller 收到 writer 输出后，不得直接写盘。必须检查：
 
 ### B++. Controller 追加自检栏目
 
-Writer 不负责 `## 🔍 自检`，此栏目由 controller 在写盘后、validator 之前追加。
+`## 🔍 自检` 栏目始终由 controller 负责，必须在 validator 运行之前进入最终文件。
 
 **追加时机**：
-- 外部 writer（Agent A / Agent C）产出的正文主体通过 sanity check 并写入文件后，controller 立即追加 `## 🔍 自检`。必须在 validator 运行之前完成。
-- 主控自写模式时，controller 自行在正文中写入完整的 `## 🔍 自检`，不额外追加。
+- `inline` 模式：controller 自行在正文中写入完整的 `## 🔍 自检`，不启动 writer，不额外追加重复栏目。
+- `pipeline` 模式的外部 writer 路线：外部 writer（Agent A / Agent C）产出的正文主体通过 sanity check 并写入文件后，controller 立即追加 `## 🔍 自检`。必须在 validator 运行之前完成。
+- `pipeline` 模式的主控自写路线：controller 自行在正文中写入完整的 `## 🔍 自检`，不额外追加。
 
 **追加内容**：基于 controller 采集阶段已验证的来源记录生成，包括：
 - **天气来源**：实际查询的天气页面与核验数据
@@ -161,8 +181,8 @@ Writer 不负责 `## 🔍 自检`，此栏目由 controller 在写盘后、valid
 - **深度阅读来源**：推荐条目的来源与推荐依据
 
 **约束**：
-- 外部 writer 路线：使用 `edit` 工具在 `## 💬 今日寄语` 之后追加
-- 主控自写路线：直接在正文中生成完整 `## 🔍 自检`，不得重复追加
+- `pipeline` 外部 writer 路线：使用 `edit` 工具在 `## 💬 今日寄语` 之后追加
+- `inline` 或 `pipeline` 主控自写路线：直接在正文中生成完整 `## 🔍 自检`，不得重复追加
 - 只使用采集阶段已打开/核验的来源，不补搜、不凭记忆编造
 - 最终文件中 `## 🔍 自检` 必须恰好出现一次
 - 如果 writer 输出意外包含 `## 🔍 自检`，视为 writer sanity check FAIL，进入下一 fallback
@@ -270,9 +290,10 @@ pwsh -File <validator.path> -FilePath <output_file> -ExpectedDate <yyyy-MM-dd> -
 - 主控 controller：Agent A（agent-a）
 - reviewer 是否实际调用：否（日常链路 SKIPPED）
 - reviewer 兼容字段：`SKIPPED`
-- primary writer：Agent A，status：PASS / FAIL / SKIPPED
-- fallback writer：Agent C，status：PASS / FAIL / SKIPPED
-- controller self-writing：是否启用
+- writer mode：`inline` / `pipeline`
+- primary writer：inline 时为 SKIPPED；pipeline 时记录Agent A，status：PASS / FAIL / SKIPPED
+- fallback writer：inline 时为 SKIPPED；pipeline 时记录Agent C，status：PASS / FAIL / SKIPPED
+- controller self-writing：是否启用 / 是否为 inline 正式路径
 - self-check 结果：`PASS` / `FAIL` / `SKIPPED`
 - 是否发送正式简报
 - 如果没有发送正式简报，说明原因

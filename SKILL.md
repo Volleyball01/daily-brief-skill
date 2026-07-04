@@ -28,8 +28,8 @@ Runtime note: this repository is not the live HanaAgent runtime database. Treat 
 - Routine daily reviewer: none. Do not invoke a blocking daily reviewer subagent.
 - Controller performs one P0/P1 self-check after validator `PASS`.
 - Formal delivery gate: validator `PASS` is the **hard gate** (required). Controller self-check is limited to P0/P1 blockers and must not start subagents.
-- Writer subagent pipeline: primary writer → fallback writer → 主控自写模式. Each external writer is invoked at most once with zero retry.
-- Writer subagent invocation: pass only `agent` (agent-a primary writer / agent-c fallback writer). Do NOT pass `model`. Each target agent uses its own default model. The writer config's `model` field is intentionally null; do not attempt to read or assemble it from provider/id fragments.
+- Writing mode follows `writer_pipeline.mode` in config. In `inline` mode, the controller writes the brief directly and must not invoke writer subagents. In `pipeline` mode, use primary writer → fallback writer → controller self-writing; each external writer is invoked at most once with zero retry.
+- Writer subagent invocation applies only in `pipeline` mode: pass only `agent` (agent-a primary writer / agent-c fallback writer). Do NOT pass `model`. Each target agent uses its own default model. The writer config's `model` field is intentionally null; do not attempt to read or assemble it from provider/id fragments.
 
 ### Gate Rules
 
@@ -80,16 +80,18 @@ Throttle parameters should not be set to `0` as an implicit off-switch. Use `ena
 
 ### Phase Guardrails (Time Budget)
 
-Time budget is controlled by `time_budget.active_profile` in config. Writer subagent invocation is never constrained by time budget.
+Time budget is controlled by `time_budget.active_profile` in config. Writer subagent invocation, when pipeline mode is active, is never constrained by time budget.
 
-If the active profile has time budget rules enabled:
+Read the active profile object before applying any cutoff. If the active profile is missing, or if it does not define explicit cutoff fields such as `after_weather_news` / `after_deep_reading`, treat it as no time limit and complete weather, news, and Deep Reading within the normal configured search budgets. Do not infer the 120/160 second cutoff from `enabled` alone; `enabled` only means the profile can be selected.
+
+If the active profile defines explicit time budget fields:
 
 - Time checks occur at most three times: after initialization, after weather+news collection, and after Deep Reading.
 - `run_started_at` is recorded at initialization and reused for all date-bearing values and elapsed time estimation. Do not fetch the time repeatedly.
-- After weather+news, if `elapsed_seconds >= 160`, skip Deep Reading entirely.
-- If `120 <= elapsed_seconds < 160`, do not start new Deep Reading searches; use only existing knowledge index or fallback dedup results.
-- If `elapsed_seconds < 120`, allow one bounded Deep Reading attempt within configured `query_limit` and `candidate_limit`.
-- After Deep Reading, always proceed to writing, validation, self-check, status, and delivery — no retry, no search extension, no quota filling.
+- After weather+news, if `elapsed_seconds >= skip_deep_reading_after_seconds`, skip Deep Reading entirely.
+- If `no_new_deep_reading_search_after_seconds <= elapsed_seconds < skip_deep_reading_after_seconds`, do not start new Deep Reading searches; use only existing knowledge index or fallback dedup results.
+- If `elapsed_seconds < no_new_deep_reading_search_after_seconds`, allow one bounded Deep Reading attempt within configured `query_limit` and `candidate_limit`.
+- After Deep Reading, proceed to writing, validation, self-check, status, and delivery according to `after_deep_reading` rules — no retry, no search extension, no quota filling.
 
 ### Future Fallback Subagent Waiting Protocol
 
