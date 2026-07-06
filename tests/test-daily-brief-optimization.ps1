@@ -897,6 +897,10 @@ try {
     Assert-True ($dailyRuntime -match 'Validator.*调用契约') "daily-runtime must define validator contract."
     Assert-True ($dailyRuntime -match 'update-daily-brief-status\.ps1') "daily-runtime must reference status script."
     Assert-True ($dailyRuntime -match '发送门禁') "daily-runtime must define send gate."
+    Assert-True ($dailyRuntime -match 'P0/P1') "daily-runtime must require controller P0/P1 self-check after validator PASS."
+    Assert-True ($dailyRuntime -match 'self_check_status=PASS') "daily-runtime must write self_check_status=PASS on approved main delivery."
+    Assert-True ($dailyRuntime -match 'reviewer_status=SKIPPED') "daily-runtime must keep routine reviewer_status=SKIPPED."
+    Assert-True ($dailyRuntime -match 'delivery_reason=validator_pass_controller_self_check_pass') "daily-runtime must write approved delivery_reason for send-if-ready whitelist."
     Assert-True ($dailyRuntime -match '今日寄语.*中文') "daily-runtime must require Chinese for today's message."
     Assert-True ($dailyRuntime -match '失败.*降级') "daily-runtime must define failure degradation."
     Assert-True ($dailyRuntime.Length -lt (Get-Content -LiteralPath $skillPath -Raw -Encoding UTF8).Length) "daily-runtime must be shorter than SKILL.md."
@@ -914,6 +918,11 @@ try {
     Assert-True ($runtimeConfig.news.count_target -eq 4) "Runtime config news.count_target must be 4."
     Assert-True ($runtimeConfig.deep_reading.count_target -eq 1) "Runtime config deep_reading.count_target must be 1."
     Assert-True ($runtimeConfig.deep_reading.failure_is_nonfatal -eq $true) "Runtime config deep_reading.failure_is_nonfatal must be true."
+    Assert-True ($runtimeConfig.self_check.required -eq $true) "Runtime config must require controller self-check."
+    Assert-True ($runtimeConfig.self_check.scope -eq "P0/P1 only") "Runtime config self-check scope must be P0/P1 only."
+    Assert-True ($runtimeConfig.self_check.status_on_pass -eq "PASS") "Runtime config self-check pass status must be PASS."
+    Assert-True ($runtimeConfig.self_check.reviewer_status_on_pass -eq "SKIPPED") "Runtime config routine reviewer status must be SKIPPED."
+    Assert-True ($runtimeConfig.self_check.delivery_reason_on_pass -eq "validator_pass_controller_self_check_pass") "Runtime config must preserve send-if-ready delivery_reason whitelist."
     Assert-True ($runtimeConfig.output.root -notmatch '<.*>') "Runtime config must not contain placeholders."
     Assert-True ($runtimeConfig.validator.path -notmatch '<.*>') "Runtime config paths must be real, not placeholders."
 
@@ -976,7 +985,7 @@ try {
             -EndDate "2026-07-05" `
             -OutputRoot $tempOutputRoot `
             -ArchiveRoot (Join-Path $tempOutputRoot "archive") 2>&1
-        
+
         $pathsJson = ($pathsOutput -join "`n") | ConvertFrom-Json
         Assert-True ($pathsJson.Count -eq 6) "list-weekly-brief-paths must return 6 entries for 2026-06-30 to 2026-07-05."
 

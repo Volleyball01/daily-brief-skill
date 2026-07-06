@@ -1,6 +1,6 @@
 # daily-runtime.md
 
-> 用途：08:00 JST 每日早间简报主任务运行时短指令。  
+> 用途：08:00 JST 每日早间简报主任务运行时短指令。
 > 本文件只保留 routine run 必需规则。维护说明、架构说明、历史背景请看 SKILL.md 和 docs，不在 routine run 中读取。
 
 ## 1. 时间与日期
@@ -103,12 +103,21 @@ pwsh -File <status_update_script> -Date <yyyy-MM-dd> -StatusRoot <status.root> -
 
 ## 9. 发送门禁
 
+validator `PASS` 后，controller 必须做一次发送前 P0/P1 自检：
+
+- 只检查日期错误、地点错误、空字段/占位符/失败提示、AI 过程或调试文字、明显无来源重大判断、重复段落、严重结构破损。
+- 不重新搜索，不启动子代理，不重写全文，不为了 P2/P3 小问题延迟发送。
+- 自检 PASS 时写入 `self_check_status=PASS`、`reviewer_status=SKIPPED`、`gate_status=SENDABLE`、`delivery_allowed=true`、`delivery_reason=validator_pass_controller_self_check_pass`。
+- 自检 FAIL 时写入 `self_check_status=FAIL`、`reviewer_status=SKIPPED`、`gate_status=BLOCKED`、`delivery_allowed=false`、`delivery_reason=blocked_controller_self_check_p0_p1`，不得发送。
+
 只有同时满足以下条件才允许发送：
 
 - brief_written = true
 - validator_status = PASS
+- self_check_status = PASS
 - gate_status = SENDABLE
 - delivery_allowed = true
+- delivery_reason = validator_pass_controller_self_check_pass
 - email_sent != true
 
 发送后更新 status。
