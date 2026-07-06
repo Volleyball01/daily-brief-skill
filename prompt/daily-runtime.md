@@ -1,0 +1,121 @@
+# daily-runtime.md
+
+> 用途：08:00 JST 每日早间简报主任务运行时短指令。  
+> 本文件只保留 routine run 必需规则。维护说明、架构说明、历史背景请看 SKILL.md 和 docs，不在 routine run 中读取。
+
+## 1. 时间与日期
+
+- 使用 Asia/Tokyo / JST。
+- 每次运行先确认当前 JST 日期。
+- 输出日期、文件名、邮件标题、validator ExpectedDate 必须一致。
+- 不要使用 UTC 日期作为日报日期。
+
+## 2. 必读文件
+
+routine run 只读取：
+
+1. `config/daily-runtime.config.json`
+2. `templates/daily-brief.md`
+
+除非出现 debug/recovery 指令，不读取完整 `SKILL.md`、总 config、reviewer checklist 或脚本源码。
+
+## 3. 采集范围
+
+### 天气
+
+- 目标地区：配置中的默认地区。
+- 必须打开最终天气来源页面。
+- 需要包含天气、气温、降水概率、带伞建议、警报/注意报。
+
+### 新闻
+
+- 目标：约 4 条重要新闻。
+- 必须打开最终来源页面。
+- 不从搜索摘要、记忆、转载站直接写正文。
+- 达到目标数量且来源分布合理后停止搜索，不进行无意义追加轮次。
+
+### Deep Reading
+
+- 目标：1 篇值得读的长文/报告/研究型材料。
+- 若 Deep Reading 搜索失败或无合格结果，不视为主任务失败。
+- 先读取 `knowledge/deep_reading.jsonl` 做 URL 去重；如不可用，fallback 到最近 `deep_reading.dedupe_days` 天日报正文中的 Deep Reading URL。
+- 已推荐过的 URL 跳过。
+
+## 4. 来源核验
+
+每个来源 fetch 后，立即提取紧凑证据：
+
+- title
+- url
+- published_at / updated_at，如可得
+- source
+- supporting_fact，一句话
+- verified: YES / NO
+
+写作和自检只使用这些紧凑证据，不复制长段原文。
+
+## 5. 写作语言
+
+- 最终简报必须使用自然、准确的简体中文。
+- 非中文来源的标题、摘要和推荐理由须翻译或准确转述。
+- 专有名词、机构名、原始页面标题或必要引文可保留原文。
+- 除上述必要情形外，正文栏目不得使用日语、英语或其他外语整句。
+- `## 💬 今日寄语` 必须完全使用中文，不得出现日文假名、日语语法或日文整句。
+
+## 6. 输出文件
+
+- 按 runtime config 计算输出路径。
+- 输出文件名格式：`YYYY-MM-DD-早间简报.md`。
+- 删除模板注释和所有占位符。
+- 文件必须存在且非空。
+
+## 7. Validator 调用契约
+
+不要读取 validator 脚本源码来理解参数。
+
+使用固定格式：
+
+```powershell
+pwsh -File <validator.path> -FilePath <output_file> -ExpectedDate <yyyy-MM-dd> -TimeZone <validator_timezone_id>
+```
+
+如果 runtime config 提供 `status.root` 且 validator 支持：
+
+```powershell
+pwsh -File <validator.path> -FilePath <output_file> -ExpectedDate <yyyy-MM-dd> -TimeZone <validator_timezone_id> -StatusRoot <status.root>
+```
+
+validator 未 PASS，不得发送。
+
+## 8. 状态 JSON 写入
+
+- 不要用 write 工具直接传 JSON object。
+- 状态初始化和更新必须使用 `update-daily-brief-status.ps1` 脚本。
+- `write` 工具只允许写字符串内容。
+
+调用方式：
+
+```powershell
+pwsh -File <status_update_script> -Date <yyyy-MM-dd> -StatusRoot <status.root> -PatchJson '<json string>'
+```
+
+`update-daily-brief-status.ps1` 是 routine run 中状态写入的唯一方式。不要在日常运行流程中自动 fallback 到 PowerShell inline。极端应急方案仅记录在维护文档中，供人工决策时使用。
+
+## 9. 发送门禁
+
+只有同时满足以下条件才允许发送：
+
+- brief_written = true
+- validator_status = PASS
+- gate_status = SENDABLE
+- delivery_allowed = true
+- email_sent != true
+
+发送后更新 status。
+
+## 10. 失败与降级
+
+- Weather 失败：写可用天气来源和安全建议；若完全不可得，明确标注天气不可得。
+- News 不足：写已核验的合格条目，不为凑数使用未经打开的来源。
+- Deep Reading 失败：可跳过，不触发 Recovery。
+- 429 / timeout：停止追加搜索，使用已核验材料生成最小可用日报。
