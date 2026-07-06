@@ -15,8 +15,14 @@
 
 ```powershell
 pwsh -File <skill_root>/scripts/list-weekly-brief-paths.ps1 `
-  -StartDate <week_start> -EndDate <week_end> -OutputRoot <output_root>
+  -StartDate <week_start> -EndDate <week_end> `
+  -OutputRoot <output_root> -ArchiveRoot <archive_root>
 ```
+
+参数说明：
+- `<skill_root>` = `<skill_root>`
+- `<output_root>` = `<data_root>`
+- `<archive_root>` = `<data_root>\archive`
 
 脚本输出 JSON 数组，每项包含 date / path / exists / source。
 Agent 只读取脚本输出，不自行构造路径，不探索目录。

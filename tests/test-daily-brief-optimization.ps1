@@ -950,6 +950,63 @@ try {
     Assert-True ($listWeeklyContent -match 'archive') "list-weekly-brief-paths.ps1 must handle archive fallback."
     Assert-True ($listWeeklyContent -match 'missing') "list-weekly-brief-paths.ps1 must output missing source."
 
+    # ============================================================
+    # M2: list-weekly-brief-paths.ps1 Real Function Tests
+    # ============================================================
+    # Create temporary output root with mixed scenarios
+    $tempOutputRoot = Join-Path $PSScriptRoot ".tmp\weekly-paths-test"
+    $tempCurrentDir = Join-Path $tempOutputRoot "2026-07"
+    $tempArchiveDir = Join-Path $tempOutputRoot "archive\2026-06"
+    New-Item -ItemType Directory -Path $tempCurrentDir -Force | Out-Null
+    New-Item -ItemType Directory -Path $tempArchiveDir -Force | Out-Null
+
+    # Scenario 1: current hit (2026-07-05)
+    $currentFile = Join-Path $tempCurrentDir "2026-07-05-早间简报.md"
+    [System.IO.File]::WriteAllText($currentFile, "# Test", [System.Text.UTF8Encoding]::new($false))
+
+    # Scenario 2: archive hit (2026-06-30)
+    $archiveFile = Join-Path $tempArchiveDir "2026-06-30-早间简报.md"
+    [System.IO.File]::WriteAllText($archiveFile, "# Test", [System.Text.UTF8Encoding]::new($false))
+
+    # Scenario 3: missing (2026-07-04 - no file created)
+
+    try {
+        $pathsOutput = & $listWeeklyScript `
+            -StartDate "2026-06-30" `
+            -EndDate "2026-07-05" `
+            -OutputRoot $tempOutputRoot `
+            -ArchiveRoot (Join-Path $tempOutputRoot "archive") 2>&1
+        
+        $pathsJson = ($pathsOutput -join "`n") | ConvertFrom-Json
+        Assert-True ($pathsJson.Count -eq 6) "list-weekly-brief-paths must return 6 entries for 2026-06-30 to 2026-07-05."
+
+        foreach ($entry in $pathsJson) {
+            Assert-True ($null -ne $entry.date) "Each entry must have date field."
+            Assert-True ($null -ne $entry.path) "Each entry must have path field."
+            Assert-True ($null -ne $entry.exists) "Each entry must have exists field."
+            Assert-True ($null -ne $entry.source) "Each entry must have source field."
+            Assert-True ($entry.source -in @("current", "archive", "missing")) "Source must be current/archive/missing."
+        }
+
+        # Verify specific scenarios
+        $july5 = $pathsJson | Where-Object { $_.date -eq "2026-07-05" } | Select-Object -First 1
+        Assert-True ($july5.source -eq "current") "2026-07-05 must be from current directory."
+        Assert-True ($july5.exists -eq $true) "2026-07-05 must exist."
+
+        $jun30 = $pathsJson | Where-Object { $_.date -eq "2026-06-30" } | Select-Object -First 1
+        Assert-True ($jun30.source -eq "archive") "2026-06-30 must be from archive directory."
+        Assert-True ($jun30.exists -eq $true) "2026-06-30 must exist."
+
+        $jul4 = $pathsJson | Where-Object { $_.date -eq "2026-07-04" } | Select-Object -First 1
+        Assert-True ($jul4.source -eq "missing") "2026-07-04 must be marked as missing."
+        Assert-True ($jul4.exists -eq $false) "2026-07-04 must not exist."
+    }
+    finally {
+        if (Test-Path -LiteralPath $tempOutputRoot) {
+            Remove-Item -LiteralPath $tempOutputRoot -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+
     Write-Output "PASS"
 }
 finally {

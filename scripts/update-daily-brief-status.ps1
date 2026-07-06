@@ -43,9 +43,17 @@ $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding = $Utf8NoBom
 $OutputEncoding = $Utf8NoBom
 
-# Ensure status directory exists
-if (-not (Test-Path -LiteralPath $StatusRoot)) {
-    New-Item -ItemType Directory -Path $StatusRoot -Force | Out-Null
+# Validate Date format (yyyy-MM-dd)
+if ($Date -notmatch '^\d{4}-\d{2}-\d{2}$') {
+    Write-Error "Invalid date format. Expected yyyy-MM-dd, got: $Date"
+    exit 1
+}
+
+# Ensure status directory exists (only in non-dry-run mode)
+if (-not $DryRun) {
+    if (-not (Test-Path -LiteralPath $StatusRoot)) {
+        New-Item -ItemType Directory -Path $StatusRoot -Force | Out-Null
+    }
 }
 
 $statusFile = Join-Path $StatusRoot "$Date.json"
