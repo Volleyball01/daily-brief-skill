@@ -97,7 +97,7 @@ while ($current -le $end) {
     else {
         $results.Add([PSCustomObject]@{
             date   = $dateStr
-            path   = [string]$null
+            path   = $null
             exists = $false
             source = "missing"
         })

@@ -981,10 +981,10 @@ try {
         Assert-True ($pathsJson.Count -eq 6) "list-weekly-brief-paths must return 6 entries for 2026-06-30 to 2026-07-05."
 
         foreach ($entry in $pathsJson) {
-            Assert-True ($null -ne $entry.date) "Each entry must have date field."
-            Assert-True ($null -ne $entry.path) "Each entry must have path field."
-            Assert-True ($null -ne $entry.exists) "Each entry must have exists field."
-            Assert-True ($null -ne $entry.source) "Each entry must have source field."
+            Assert-True ($entry.PSObject.Properties.Name -contains "date") "Each entry must have date field."
+            Assert-True ($entry.PSObject.Properties.Name -contains "path") "Each entry must have path field."
+            Assert-True ($entry.PSObject.Properties.Name -contains "exists") "Each entry must have exists field."
+            Assert-True ($entry.PSObject.Properties.Name -contains "source") "Each entry must have source field."
             Assert-True ($entry.source -in @("current", "archive", "missing")) "Source must be current/archive/missing."
         }
 
