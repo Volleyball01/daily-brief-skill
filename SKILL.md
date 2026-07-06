@@ -197,7 +197,9 @@ In addition to the daily morning brief, this skill supports two periodic review 
 ### Weekly Recap
 
 - **Trigger**: every Sunday 21:00 JST (independent cron job, active)
-- **Instruction file**: `prompt/weekly-recap.md`
+- **Runtime instruction file**: `prompt/weekly-runtime.md`
+- **Maintenance design file**: `prompt/weekly-recap.md`
+- **Path resolver**: `scripts/list-weekly-brief-paths.ps1`
 - **Input**: reads Mon-Sun daily briefs for the current week; cross-month days are located by each day's own YYYY-MM directory; output is saved to the Sunday's month
 - **Output**: `YYYY-Wxx-本周回顾.md`, saved to `<output.root>/YYYY-MM/`
 - **Constraint**: no web search; skip if fewer than 2 daily briefs exist
@@ -237,8 +239,10 @@ In addition to the daily morning brief, this skill supports two periodic review 
 
 ### Cron Job Reference
 
-- Current live jobs (58, 63, 64) are defined in `设计参考/cron-jobs.json`; `nextNum` = 65
-- Proposed weekly/monthly cron specs: `docs/proposed-cron-jobs.md`
+- `设计参考/cron-jobs.json` is a reference snapshot / desired-state example, not the live runtime database.
+- After the runtime split, the intended 08:00 daily runtime entry is `prompt/daily-runtime.md` + `config/daily-runtime.config.json`.
+- The intended weekly runtime entry is `prompt/weekly-runtime.md` + `scripts/list-weekly-brief-paths.ps1`.
+- Proposed weekly/monthly cron specs and runtime sync notes: `docs/proposed-cron-jobs.md`
 
 ## Weather
 

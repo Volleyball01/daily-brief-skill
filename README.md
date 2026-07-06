@@ -22,14 +22,19 @@ The controller may invoke Agent A as primary writer and Agent C as fallback writ
 
 ## Agent Quick Start
 
-If you are an agent working in this repository, read these files first, in this order:
+If you are doing routine 08:00 daily execution, use the runtime entry files:
+
+1. `prompt/daily-runtime.md`
+2. `config/daily-runtime.config.json`
+3. `templates/daily-brief.md`
+
+If you are maintaining or debugging the repository, read the full design files:
 
 1. `SKILL.md`
 2. `config/daily-brief.config.json`
 3. `prompt/prompt.md`
-4. `templates/daily-brief.md`
-5. `scripts/validate-daily-brief.ps1`
-6. `scripts/调用方式.md`
+4. `scripts/validate-daily-brief.ps1`
+5. `scripts/调用方式.md`
 
 ## Repository vs Runtime Boundary
 
@@ -56,9 +61,14 @@ Important boundaries:
 
 - `SKILL.md`: skill contract, delivery gate, review policy, and failure policy.
 - `config/daily-brief.config.json`: timezone, paths, weather/news/deep-reading budgets, validator/email contracts, self-check settings, and compatible reviewer fields.
-- `prompt/prompt.md`: cron prompt used by the main controller.
+- `prompt/daily-runtime.md`: short routine 08:00 daily runtime entry.
+- `config/daily-runtime.config.json`: minimal routine daily runtime config with concrete paths.
+- `prompt/prompt.md`: full maintenance/debug prompt for the main controller.
+- `prompt/weekly-runtime.md`: short weekly recap runtime entry.
 - `templates/daily-brief.md`: Markdown output template.
 - `scripts/validate-daily-brief.ps1`: deterministic validator for saved brief files.
+- `scripts/update-daily-brief-status.ps1`: routine status JSON patch writer.
+- `scripts/list-weekly-brief-paths.ps1`: weekly recap path resolver with current/archive/missing output.
 - `scripts/调用方式.md`: exact validator and email invocation contracts.
 - `tests/test-daily-brief-optimization.ps1`: local contract and validator tests.
 - `设计参考/cron-jobs.json`: reference cron-job configuration for design sync only.
