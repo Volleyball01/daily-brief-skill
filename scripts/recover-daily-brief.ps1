@@ -31,16 +31,116 @@ param(
     [string]$ConfigPath,
 
     [Parameter(Mandatory = $false)]
-    [switch]$DryRun
+    [switch]$DryRun,
+
+    # Defensive compatibility for pwsh -File argument binding edge cases.
+    # In some Hana cron/tool invocations, named args after -File are delivered
+    # as positional tokens, e.g. -Date 2026-07-06 becomes Date='-Date',
+    # ConfigPath='2026-07-06'. Keep accepting the normal PowerShell contract,
+    # then normalize malformed positional tokens before any side effect.
+    [Parameter(ValueFromRemainingArguments = $true)]
+    [object[]]$RemainingArgs
 )
 
 $ErrorActionPreference = "Stop"
+
+function ConvertTo-RecoveryArgs {
+    param(
+        [string]$BoundDate,
+        [string]$BoundConfigPath,
+        [bool]$BoundDryRun,
+        [object[]]$Rest
+    )
+
+    $tokens = New-Object System.Collections.Generic.List[string]
+    if (-not [string]::IsNullOrWhiteSpace($BoundDate)) { $tokens.Add($BoundDate) }
+    if (-not [string]::IsNullOrWhiteSpace($BoundConfigPath)) { $tokens.Add($BoundConfigPath) }
+    if ($null -ne $Rest) {
+        foreach ($item in $Rest) {
+            if ($null -ne $item) { $tokens.Add([string]$item) }
+        }
+    }
+
+    $result = [pscustomobject]@{
+        Date = $BoundDate
+        ConfigPath = $BoundConfigPath
+        DryRun = $BoundDryRun
+    }
+
+    $looksMalformed =
+        ($tokens.Count -gt 0 -and $tokens[0] -match '^-') -or
+        ($tokens -contains '-Date') -or
+        ($tokens -contains '-RunDate') -or
+        ($tokens -contains '-ConfigPath') -or
+        ($tokens -contains '-DryRun')
+
+    if (-not $looksMalformed) {
+        return $result
+    }
+
+    $result.Date = $null
+    $result.ConfigPath = $null
+    $result.DryRun = $BoundDryRun
+
+    for ($i = 0; $i -lt $tokens.Count; $i++) {
+        $token = $tokens[$i]
+
+        if ($token -match '^-Date:(.+)$' -or $token -match '^-RunDate:(.+)$') {
+            $result.Date = $Matches[1]
+            continue
+        }
+        if ($token -match '^-ConfigPath:(.+)$') {
+            $result.ConfigPath = $Matches[1]
+            continue
+        }
+
+        switch -Regex ($token) {
+            '^-Date$|^-RunDate$' {
+                if ($i + 1 -lt $tokens.Count) {
+                    $i++
+                    $result.Date = $tokens[$i]
+                }
+                continue
+            }
+            '^-ConfigPath$' {
+                if ($i + 1 -lt $tokens.Count) {
+                    $i++
+                    $result.ConfigPath = $tokens[$i]
+                }
+                continue
+            }
+            '^-DryRun$' {
+                $result.DryRun = $true
+                continue
+            }
+            default {
+                if ($token -match '^\d{4}-\d{2}-\d{2}$' -and [string]::IsNullOrWhiteSpace($result.Date)) {
+                    $result.Date = $token
+                }
+                elseif (-not ($token -match '^-') -and [string]::IsNullOrWhiteSpace($result.ConfigPath)) {
+                    $result.ConfigPath = $token
+                }
+            }
+        }
+    }
+
+    return $result
+}
+
+$normalizedArgs = ConvertTo-RecoveryArgs -BoundDate $Date -BoundConfigPath $ConfigPath -BoundDryRun $DryRun.IsPresent -Rest $RemainingArgs
+$Date = $normalizedArgs.Date
+$ConfigPath = $normalizedArgs.ConfigPath
+$DryRun = [switch]$normalizedArgs.DryRun
 
 # Resolve config
 if ([string]::IsNullOrWhiteSpace($ConfigPath)) {
     $scriptRoot = Split-Path -Parent $PSCommandPath
     $skillRoot = Split-Path -Parent $scriptRoot
     $ConfigPath = Join-Path $skillRoot "config\daily-brief.config.json"
+}
+
+if (-not (Test-Path -LiteralPath $ConfigPath)) {
+    throw "ConfigPath 文件不存在: '$ConfigPath'。请传入 daily-brief.config.json 的绝对路径，或省略 -ConfigPath 使用默认配置。"
 }
 
 $config = Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
