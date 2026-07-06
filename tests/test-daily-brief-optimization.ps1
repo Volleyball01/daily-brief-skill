@@ -159,9 +159,9 @@ try {
 
     $template = Get-Content -LiteralPath $templatePath -Raw -Encoding UTF8
     $templateNewsItems = [regex]::Matches($template, "(?m)^\d+\.\s+\*\*标题\*\*").Count
-    $templateSourceItems = [regex]::Matches($template, "(?m)^\d+\.\s+来源标题：；正文依据：").Count
+    $templateSourceItems = [regex]::Matches($template, "(?m)^\d+\.\s+来源名｜").Count
     Assert-True ($templateNewsItems -eq 1) "Template must contain exactly one news example."
-    Assert-True ($templateSourceItems -eq 1) "Template must contain exactly one news-source example."
+    Assert-True ($templateSourceItems -ge 5) "Template must contain at least 5 compact source examples (1 weather + 4 news + 1 DR)."
     Assert-True ($template -match "## 📖 今日值得读") "Template must contain the Deep Reading section."
     foreach ($field in @("来源：", "类型：", "推荐理由：", "适合用途：")) {
         Assert-True ($template -match [regex]::Escape($field)) "Template is missing Deep Reading field: $field"
@@ -881,6 +881,140 @@ try {
     Assert-True (-not (Test-Path -LiteralPath $dpStatusFile)) "Delete policy: status JSON must be deleted."
     Assert-True (Test-Path -LiteralPath $dpBriefFile) "Delete policy: brief md must NOT be deleted."
     Assert-True (Test-Path -LiteralPath $dpFaultFile) "Delete policy: fault report md must NOT be deleted."
+
+    # ============================================================
+    # M1/M2: Runtime Optimization Tests
+    # ============================================================
+
+    # daily-runtime.md existence and content
+    $dailyRuntimePath = Join-Path $repoRoot "prompt\daily-runtime.md"
+    Assert-True (Test-Path -LiteralPath $dailyRuntimePath) "daily-runtime.md must exist."
+    $dailyRuntime = Get-Content -LiteralPath $dailyRuntimePath -Raw -Encoding UTF8
+    Assert-True ($dailyRuntime -match 'JST') "daily-runtime must require JST date."
+    Assert-True ($dailyRuntime -match 'daily-runtime\.config\.json') "daily-runtime must reference runtime config."
+    Assert-True ($dailyRuntime -match 'templates/daily-brief\.md') "daily-runtime must reference template."
+    Assert-True ($dailyRuntime -match '不读取完整.*SKILL\.md') "daily-runtime must forbid reading full SKILL.md."
+    Assert-True ($dailyRuntime -match 'Validator.*调用契约') "daily-runtime must define validator contract."
+    Assert-True ($dailyRuntime -match 'update-daily-brief-status\.ps1') "daily-runtime must reference status script."
+    Assert-True ($dailyRuntime -match '发送门禁') "daily-runtime must define send gate."
+    Assert-True ($dailyRuntime -match 'P0/P1') "daily-runtime must require controller P0/P1 self-check after validator PASS."
+    Assert-True ($dailyRuntime -match 'self_check_status=PASS') "daily-runtime must write self_check_status=PASS on approved main delivery."
+    Assert-True ($dailyRuntime -match 'reviewer_status=SKIPPED') "daily-runtime must keep routine reviewer_status=SKIPPED."
+    Assert-True ($dailyRuntime -match 'delivery_reason=validator_pass_controller_self_check_pass') "daily-runtime must write approved delivery_reason for send-if-ready whitelist."
+    Assert-True ($dailyRuntime -match '今日寄语.*中文') "daily-runtime must require Chinese for today's message."
+    Assert-True ($dailyRuntime -match '失败.*降级') "daily-runtime must define failure degradation."
+    Assert-True ($dailyRuntime.Length -lt (Get-Content -LiteralPath $skillPath -Raw -Encoding UTF8).Length) "daily-runtime must be shorter than SKILL.md."
+
+    # daily-runtime.config.json existence and content
+    $runtimeConfigPath = Join-Path $repoRoot "config\daily-runtime.config.json"
+    Assert-True (Test-Path -LiteralPath $runtimeConfigPath) "daily-runtime.config.json must exist."
+    $runtimeConfig = Get-Content -LiteralPath $runtimeConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert-True ($runtimeConfig.timezone -eq "Asia/Tokyo") "Runtime config timezone must be Asia/Tokyo."
+    Assert-True (-not [string]::IsNullOrWhiteSpace($runtimeConfig.output.root)) "Runtime config output.root must be set."
+    Assert-True (-not [string]::IsNullOrWhiteSpace($runtimeConfig.output.archive_root)) "Runtime config output.archive_root must be set."
+    Assert-True (-not [string]::IsNullOrWhiteSpace($runtimeConfig.validator.path)) "Runtime config validator.path must be set."
+    Assert-True (-not [string]::IsNullOrWhiteSpace($runtimeConfig.status.root)) "Runtime config status.root must be set."
+    Assert-True (-not [string]::IsNullOrWhiteSpace($runtimeConfig.status.update_script)) "Runtime config status.update_script must be set."
+    Assert-True ($runtimeConfig.news.count_target -eq 4) "Runtime config news.count_target must be 4."
+    Assert-True ($runtimeConfig.deep_reading.count_target -eq 1) "Runtime config deep_reading.count_target must be 1."
+    Assert-True ($runtimeConfig.deep_reading.failure_is_nonfatal -eq $true) "Runtime config deep_reading.failure_is_nonfatal must be true."
+    Assert-True ($runtimeConfig.self_check.required -eq $true) "Runtime config must require controller self-check."
+    Assert-True ($runtimeConfig.self_check.scope -eq "P0/P1 only") "Runtime config self-check scope must be P0/P1 only."
+    Assert-True ($runtimeConfig.self_check.status_on_pass -eq "PASS") "Runtime config self-check pass status must be PASS."
+    Assert-True ($runtimeConfig.self_check.reviewer_status_on_pass -eq "SKIPPED") "Runtime config routine reviewer status must be SKIPPED."
+    Assert-True ($runtimeConfig.self_check.delivery_reason_on_pass -eq "validator_pass_controller_self_check_pass") "Runtime config must preserve send-if-ready delivery_reason whitelist."
+    Assert-True ($runtimeConfig.output.root -notmatch '<.*>') "Runtime config must not contain placeholders."
+    Assert-True ($runtimeConfig.validator.path -notmatch '<.*>') "Runtime config paths must be real, not placeholders."
+
+    # update-daily-brief-status.ps1 existence and syntax
+    $updateDailyStatusScript = Join-Path (Split-Path -Parent $validatorPath) "update-daily-brief-status.ps1"
+    Assert-True (Test-Path -LiteralPath $updateDailyStatusScript) "update-daily-brief-status.ps1 must exist."
+    $updateDailyStatusContent = Get-Content -LiteralPath $updateDailyStatusScript -Raw -Encoding UTF8
+    Assert-True ($updateDailyStatusContent -match 'PatchJson') "update-daily-brief-status.ps1 must accept PatchJson parameter."
+    Assert-True ($updateDailyStatusContent -match 'DryRun') "update-daily-brief-status.ps1 must support DryRun."
+    # Dry-run test
+    $dryRunOutput = & $updateDailyStatusScript -Date "2026-07-06" -StatusRoot (Join-Path $PSScriptRoot ".tmp\status-test") -PatchJson '{"brief_written":true}' -DryRun 2>&1
+    $dryRunJson = ($dryRunOutput -join "`n") | ConvertFrom-Json
+    Assert-True ($dryRunJson.brief_written -eq $true) "update-daily-brief-status.ps1 dry-run must merge patch correctly."
+    Assert-True ($dryRunJson.date -eq "2026-07-06") "update-daily-brief-status.ps1 dry-run must preserve date."
+
+    # weekly-runtime.md existence and content
+    $weeklyRuntimePath = Join-Path $repoRoot "prompt\weekly-runtime.md"
+    Assert-True (Test-Path -LiteralPath $weeklyRuntimePath) "weekly-runtime.md must exist."
+    $weeklyRuntime = Get-Content -LiteralPath $weeklyRuntimePath -Raw -Encoding UTF8
+    Assert-True ($weeklyRuntime -match 'JST') "weekly-runtime must require JST."
+    Assert-True ($weeklyRuntime -match 'list-weekly-brief-paths\.ps1') "weekly-runtime must reference path listing script."
+    Assert-True ($weeklyRuntime -match 'Markdown-first') "weekly-runtime must define Markdown-first strategy."
+    Assert-True ($weeklyRuntime -match '不重新搜索新闻') "weekly-runtime must forbid re-searching news."
+    Assert-True ($weeklyRuntime -match 'missing.*跳过') "weekly-runtime must handle missing days."
+
+    # list-weekly-brief-paths.ps1 existence and syntax
+    $listWeeklyScript = Join-Path (Split-Path -Parent $validatorPath) "list-weekly-brief-paths.ps1"
+    Assert-True (Test-Path -LiteralPath $listWeeklyScript) "list-weekly-brief-paths.ps1 must exist."
+    $listWeeklyContent = Get-Content -LiteralPath $listWeeklyScript -Raw -Encoding UTF8
+    Assert-True ($listWeeklyContent -match 'StartDate') "list-weekly-brief-paths.ps1 must accept StartDate."
+    Assert-True ($listWeeklyContent -match 'EndDate') "list-weekly-brief-paths.ps1 must accept EndDate."
+    Assert-True ($listWeeklyContent -match 'OutputRoot') "list-weekly-brief-paths.ps1 must accept OutputRoot."
+    Assert-True ($listWeeklyContent -match 'ArchiveRoot') "list-weekly-brief-paths.ps1 must accept ArchiveRoot."
+    Assert-True ($listWeeklyContent -match 'archive') "list-weekly-brief-paths.ps1 must handle archive fallback."
+    Assert-True ($listWeeklyContent -match 'missing') "list-weekly-brief-paths.ps1 must output missing source."
+
+    # ============================================================
+    # M2: list-weekly-brief-paths.ps1 Real Function Tests
+    # ============================================================
+    # Create temporary output root with mixed scenarios
+    $tempOutputRoot = Join-Path $PSScriptRoot ".tmp\weekly-paths-test"
+    $tempCurrentDir = Join-Path $tempOutputRoot "2026-07"
+    $tempArchiveDir = Join-Path $tempOutputRoot "archive\2026-06"
+    New-Item -ItemType Directory -Path $tempCurrentDir -Force | Out-Null
+    New-Item -ItemType Directory -Path $tempArchiveDir -Force | Out-Null
+
+    # Scenario 1: current hit (2026-07-05)
+    $currentFile = Join-Path $tempCurrentDir "2026-07-05-早间简报.md"
+    [System.IO.File]::WriteAllText($currentFile, "# Test", [System.Text.UTF8Encoding]::new($false))
+
+    # Scenario 2: archive hit (2026-06-30)
+    $archiveFile = Join-Path $tempArchiveDir "2026-06-30-早间简报.md"
+    [System.IO.File]::WriteAllText($archiveFile, "# Test", [System.Text.UTF8Encoding]::new($false))
+
+    # Scenario 3: missing (2026-07-04 - no file created)
+
+    try {
+        $pathsOutput = & $listWeeklyScript `
+            -StartDate "2026-06-30" `
+            -EndDate "2026-07-05" `
+            -OutputRoot $tempOutputRoot `
+            -ArchiveRoot (Join-Path $tempOutputRoot "archive") 2>&1
+
+        $pathsJson = ($pathsOutput -join "`n") | ConvertFrom-Json
+        Assert-True ($pathsJson.Count -eq 6) "list-weekly-brief-paths must return 6 entries for 2026-06-30 to 2026-07-05."
+
+        foreach ($entry in $pathsJson) {
+            Assert-True ($entry.PSObject.Properties.Name -contains "date") "Each entry must have date field."
+            Assert-True ($entry.PSObject.Properties.Name -contains "path") "Each entry must have path field."
+            Assert-True ($entry.PSObject.Properties.Name -contains "exists") "Each entry must have exists field."
+            Assert-True ($entry.PSObject.Properties.Name -contains "source") "Each entry must have source field."
+            Assert-True ($entry.source -in @("current", "archive", "missing")) "Source must be current/archive/missing."
+        }
+
+        # Verify specific scenarios
+        $july5 = $pathsJson | Where-Object { $_.date -eq "2026-07-05" } | Select-Object -First 1
+        Assert-True ($july5.source -eq "current") "2026-07-05 must be from current directory."
+        Assert-True ($july5.exists -eq $true) "2026-07-05 must exist."
+
+        $jun30 = $pathsJson | Where-Object { $_.date -eq "2026-06-30" } | Select-Object -First 1
+        Assert-True ($jun30.source -eq "archive") "2026-06-30 must be from archive directory."
+        Assert-True ($jun30.exists -eq $true) "2026-06-30 must exist."
+
+        $jul4 = $pathsJson | Where-Object { $_.date -eq "2026-07-04" } | Select-Object -First 1
+        Assert-True ($jul4.source -eq "missing") "2026-07-04 must be marked as missing."
+        Assert-True ($jul4.exists -eq $false) "2026-07-04 must not exist."
+    }
+    finally {
+        if (Test-Path -LiteralPath $tempOutputRoot) {
+            Remove-Item -LiteralPath $tempOutputRoot -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
 
     Write-Output "PASS"
 }
