@@ -122,6 +122,32 @@ $status6After = Get-Content -LiteralPath $statusFile -Raw -Encoding UTF8 | Conve
 Assert-True ($status6After.collector_status -ne "DONE") "Case 6: DryRun must NOT write to file"
 
 # ================================================================
+# Case 7: PatchJsonFile works through an external pwsh -File process
+# ================================================================
+Write-Output "=== Case 7: external pwsh -File with PatchJsonFile ==="
+$statusRoot7 = Join-Path $tempRoot "status with spaces"
+New-Item -ItemType Directory -Path $statusRoot7 -Force | Out-Null
+$patchDir7 = Join-Path $tempRoot "patch dir with spaces"
+New-Item -ItemType Directory -Path $patchDir7 -Force | Out-Null
+$patchFile7 = Join-Path $patchDir7 "patch 7.json"
+$patchContent7 = @'
+{
+  "brief_path": "<data_root>\\2026-07\\2026-07-07-早间简报.md",
+  "error": "Recovered from degraded session: \"validator PASS\"; path=<agent_root>\\status",
+  "reviewer_detail": "系统内 agent 子进程调用稳定性测试"
+}
+'@
+[System.IO.File]::WriteAllText($patchFile7, $patchContent7, [System.Text.UTF8Encoding]::new($false))
+
+$output7 = & pwsh -NoProfile -File $updateScript -Date "2026-07-08" -StatusRoot $statusRoot7 -PatchJsonFile $patchFile7 2>&1
+Assert-True (($output7 -join "`n") -match '\[OK\]') "Case 7: external pwsh -File invocation must output [OK]"
+$statusFile7 = Join-Path $statusRoot7 "2026-07-08.json"
+Assert-True (Test-Path -LiteralPath $statusFile7) "Case 7: status file must exist"
+$status7 = Get-Content -LiteralPath $statusFile7 -Raw -Encoding UTF8 | ConvertFrom-Json
+Assert-True ($status7.error -eq 'Recovered from degraded session: "validator PASS"; path=<agent_root>\status') "Case 7: external process must preserve quotes and Windows path"
+Assert-True ($status7.reviewer_detail -eq "系统内 agent 子进程调用稳定性测试") "Case 7: external process must preserve Chinese text"
+
+# ================================================================
 # Summary
 # ================================================================
 if ($allPassed) {

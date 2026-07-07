@@ -105,18 +105,21 @@ validator 未 PASS，不得发送。
 调用方式（生产环境必须使用 `-PatchJsonFile`）：
 
 ```powershell
-$patchFile = "<status.root>\.patch-<yyyy-MM-dd>.json"
+$date = "<yyyy-MM-dd>"
+$statusRoot = "<status.root>"
+$patchFile = Join-Path $statusRoot ".patch-$date.json"
 
-@'
+$patchJson = @'
 {
   "brief_written": true,
   "validator_status": "PASS"
 }
-'@ | Set-Content -LiteralPath $patchFile -Encoding UTF8
+'@
+[System.IO.File]::WriteAllText($patchFile, $patchJson, [System.Text.UTF8Encoding]::new($false))
 
 pwsh -File <status_update_script> `
-  -Date <yyyy-MM-dd> `
-  -StatusRoot <status.root> `
+  -Date $date `
+  -StatusRoot $statusRoot `
   -PatchJsonFile $patchFile
 ```
 

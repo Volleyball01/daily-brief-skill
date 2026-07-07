@@ -399,6 +399,12 @@ try {
     Assert-True ($callGuide -match "validator_pass_controller_self_check_pass") "Call guide must document controller self-check delivery reason."
     Assert-True ($callGuide -notmatch "reviewer_unavailable") "Call guide must not keep reviewer-unavailable as routine path."
     Assert-True ($callGuide -match "send-if-ready") "Call guide must mention send-if-ready."
+    Assert-True ($callGuide -match "WriteAllText") "Production PatchJsonFile example must use System.IO.File.WriteAllText."
+    Assert-True ($callGuide -match "UTF8Encoding") "Production PatchJsonFile example must use explicit UTF-8 without BOM encoding."
+
+    $dailyRuntime = Get-Content -LiteralPath (Join-Path $repoRoot "prompt\daily-runtime.md") -Raw -Encoding UTF8
+    Assert-True ($dailyRuntime -match "WriteAllText") "daily-runtime PatchJsonFile example must use System.IO.File.WriteAllText."
+    Assert-True ($dailyRuntime -match "UTF8Encoding") "daily-runtime PatchJsonFile example must use explicit UTF-8 without BOM encoding."
 
     New-Item -ItemType Directory -Path $fixtureRoot -Force | Out-Null
     $fixture = @"
