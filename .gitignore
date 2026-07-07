@@ -21,6 +21,9 @@ report.md
 .agents/
 .codex/
 .workbuddy/
+.obsidian/
+.claude/
+.claudian/
 
 # Planning and Progress
 planning-and-progress/
