@@ -957,6 +957,55 @@ try {
     Assert-True ($updateStatusContent2 -match 'PatchJsonFile') "update-daily-brief-status.ps1 must support -PatchJsonFile."
 
     # ============================================================
+    # New: Runtime Evidence Config Assertions
+    # ============================================================
+    Assert-True ($null -ne $runtimeConfig2.evidence.files) "runtime evidence.files must exist."
+    Assert-True ($runtimeConfig2.evidence.files.weather -eq "weather.json") "runtime evidence weather filename must be configured."
+    Assert-True ($runtimeConfig2.evidence.files.news -eq "news.json") "runtime evidence news filename must be configured."
+    Assert-True ($runtimeConfig2.evidence.files.deep_reading -eq "deep_reading.json") "runtime evidence deep_reading filename must be configured."
+    Assert-True ($runtimeConfig2.evidence.files.sources -eq "sources.json") "runtime evidence sources filename must be configured."
+    Assert-True ($runtimeConfig2.evidence.files.collector_status -eq "collector-status.json") "runtime evidence collector_status filename must be configured."
+
+    # ============================================================
+    # New: Supervisor Config Assertions
+    # ============================================================
+    Assert-True ($config.supervisor.emergency_full_run.enabled -eq $false) "Main config emergency full-run must default to disabled."
+    Assert-True ($config.supervisor.emergency_full_run.max_attempts -eq 1) "Main config emergency full-run max_attempts must be 1."
+    Assert-True ($runtimeConfig2.supervisor.emergency_full_run.enabled -eq $false) "Runtime config emergency full-run must default to disabled."
+    Assert-True ($runtimeConfig2.supervisor.emergency_full_run.max_attempts -eq 1) "Runtime config emergency full-run max_attempts must be 1."
+
+    Assert-True ($supervisorContent -match 'emergency_full_run.*enabled') "GPT Supervisor prompt must reference emergency_full_run config gate."
+    Assert-True ($supervisorContent -match 'enabled=false|缺失|forbidden') "GPT Supervisor prompt must treat disabled emergency full-run as forbidden."
+
+    # ============================================================
+    # New: Cleanup Config Assertions
+    # ============================================================
+    Assert-True ($null -ne $config.cleanup.success_cleanup) "cleanup.success_cleanup config must exist."
+    Assert-True ($config.cleanup.success_cleanup.enabled -eq $false) "Success cleanup must default to disabled (design only)."
+    Assert-True ($config.cleanup.success_cleanup.delete_status_last -eq $true) "Success cleanup must delete status last."
+    Assert-True ($config.cleanup.success_cleanup.require_email_sent -eq $true) "Success cleanup must require email_sent=true."
+    Assert-True ($config.cleanup.success_cleanup.require_validator_pass -eq $true) "Success cleanup must require validator PASS."
+    Assert-True ($config.cleanup.success_cleanup.preserve_failure_artifacts -eq $true) "Success cleanup must preserve failure artifacts."
+    Assert-True ($config.cleanup.success_cleanup.preserve_logs -eq $true) "Success cleanup must preserve logs."
+    Assert-True ($config.cleanup.success_cleanup.preserve_knowledge_indexes -eq $true) "Success cleanup must preserve knowledge indexes."
+
+    Assert-True ($null -ne $runtimeConfig2.cleanup.success_cleanup) "Runtime config cleanup.success_cleanup must exist."
+    Assert-True ($runtimeConfig2.cleanup.success_cleanup.enabled -eq $false) "Runtime config success cleanup must default to disabled (design only)."
+
+    # ============================================================
+    # New: Recovery Policy Success Cleanup Assertions
+    # ============================================================
+    $recoveryPolicyPath = Join-Path $repoRoot "prompt\recovery-policy.md"
+    Assert-True (Test-Path -LiteralPath $recoveryPolicyPath) "recovery-policy.md must exist."
+    $recoveryPolicy = Get-Content -LiteralPath $recoveryPolicyPath -Raw -Encoding UTF8
+    Assert-True ($recoveryPolicy -match "Success Cleanup|成功收尾清理") "Recovery policy must document success cleanup."
+    Assert-True ($recoveryPolicy -match "email_sent") "Recovery success cleanup must require email_sent."
+    Assert-True ($recoveryPolicy -match "validator") "Recovery success cleanup must require validator re-check."
+    Assert-True ($recoveryPolicy -match "最后删除 status|delete status.*last|status.*最后删除") "Recovery must delete status last."
+    Assert-True ($recoveryPolicy -match "不.*清理.*失败|Never cleanup on failed|失败时必须保留现场") "Recovery must not cleanup failed runs."
+    Assert-True ($recoveryPolicy -match "knowledge|knowledge/.*\.jsonl") "Recovery must preserve knowledge indexes."
+
+    # ============================================================
     # M1/M2: Runtime Optimization Tests
     # ============================================================
 

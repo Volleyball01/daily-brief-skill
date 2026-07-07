@@ -138,8 +138,11 @@ no output.
    if unsafe, mark manual review required.
 
 5. If no evidence exists and previous jobs clearly failed or stalled:
-   one emergency full-run is allowed only if configured.
-   still must pass validator and self-check before sending.
+   one emergency full-run is allowed only when
+   `config.supervisor.emergency_full_run.enabled=true`.
+   If the config field is missing or `enabled=false`, emergency full-run
+   is forbidden.
+   Still must pass validator and self-check before sending.
 
 6. If email was already sent:
    exit safely.
@@ -162,12 +165,13 @@ no output.
 
 ---
 
-## Stage 4: 08:30 Mechanical Recovery
+## Stage 4: 08:30 Mechanical Recovery + Success Cleanup
 
 ### Purpose
-Existing mechanical recovery behavior. Checks status, re-validates existing
+Mechanical recovery + success cleanup. Checks status, re-validates existing
 brief files, calls `send-if-ready.ps1` only when status is already SENDABLE,
-notifies on failure.
+notifies on failure. On successful delivery, cleans up same-day intermediate
+artifacts.
 
 ### Inputs
 - Status JSON
@@ -175,6 +179,7 @@ notifies on failure.
 
 ### Outputs
 - Status cleanup (delete on success)
+- Same-day intermediate artifact cleanup (evidence, patch files, temp files)
 - Desktop notification (on failure)
 - `send-if-ready` call (only when prior content approval exists)
 
@@ -185,6 +190,27 @@ notifies on failure.
   delivery_allowed=true
 - Delete status on successful send
 - Keep status + notify on failure
+- On successful delivery: clean same-day evidence, patch files, and
+  temporary drafts (delete status last)
+
+### Success cleanup conditions
+Success cleanup is allowed only when all conditions are true:
+- `brief_written=true`
+- `validator_status=PASS`
+- `self_check_status=PASS`
+- `gate_status=SENDABLE`
+- `delivery_allowed=true`
+- `email_sent=true`
+- Final brief file exists
+- Final brief re-validates as PASS
+- No manual review flag is present
+
+### Success cleanup order
+1. Re-validate final brief
+2. Remove same-day evidence directory
+3. Remove same-day patch files and temporary drafts
+4. Remove same-day recovered candidates only if no manual review is required
+5. Delete status file last
 
 ### Forbidden actions
 - Regenerate content
@@ -193,6 +219,9 @@ notifies on failure.
 - Infer approval from validator alone
 - Rewrite the brief
 - Auto-send without prior content approval
+- Clean evidence on failed or ambiguous runs
+- Delete final briefs, fault reports, logs, reconstruction reports,
+  knowledge indexes, weekly/monthly outputs, or files from other dates
 
 ---
 

@@ -102,11 +102,25 @@ validator 未 PASS，不得发送。
 - 状态初始化和更新必须使用 `update-daily-brief-status.ps1` 脚本。
 - `write` 工具只允许写字符串内容。
 
-调用方式：
+调用方式（生产环境必须使用 `-PatchJsonFile`）：
 
 ```powershell
-pwsh -File <status_update_script> -Date <yyyy-MM-dd> -StatusRoot <status.root> -PatchJson '<json string>'
+$patchFile = "<status.root>\.patch-<yyyy-MM-dd>.json"
+
+@'
+{
+  "brief_written": true,
+  "validator_status": "PASS"
+}
+'@ | Set-Content -LiteralPath $patchFile -Encoding UTF8
+
+pwsh -File <status_update_script> `
+  -Date <yyyy-MM-dd> `
+  -StatusRoot <status.root> `
+  -PatchJsonFile $patchFile
 ```
+
+`-PatchJson`（命令行 JSON 字符串）仅在简单手动兼容场景使用。生产环境统一使用 `-PatchJsonFile`。
 
 `update-daily-brief-status.ps1` 是 routine run 中状态写入的唯一方式。不要在日常运行流程中自动 fallback 到 PowerShell inline。极端应急方案仅记录在维护文档中，供人工决策时使用。
 

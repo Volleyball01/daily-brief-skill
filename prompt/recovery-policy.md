@@ -48,6 +48,69 @@ Recovery 不负责：
 - 删除正式简报或故障报告。
 - 清理失败状态。
 
+## Success Cleanup（成功收尾清理）
+
+### 清理触发条件
+
+Recovery 在确认当日成功发送后，负责清理当日中间产物。清理只在以下全部条件满足时执行：
+
+- `brief_written=true`
+- `validator_status=PASS`
+- `self_check_status=PASS`
+- `gate_status=SENDABLE`
+- `delivery_allowed=true`
+- `email_sent=true`
+- 正式简报文件存在
+- 正式简报重新 validator 仍 PASS
+- 无 manual_review_required 标记
+
+如果 config 中 `cleanup.success_cleanup.enabled=false`（当前默认值），则不执行清理。
+
+### 清理顺序
+
+1. 重新确认正式简报存在
+2. 重新运行 validator，确认正式简报仍 PASS
+3. 确认 email_sent=true
+4. 清理当天 evidence 目录
+5. 清理当天 patch 文件和临时草稿
+6. 清理当天 recovered candidate（如无需人工确认）
+7. 最后删除 status/YYYY-MM-DD.json
+
+status 文件必须最后删除。
+
+### 成功后可以删除的文件
+
+- `evidence/YYYY-MM-DD/*.json`
+- `status/.patch-YYYY-MM-DD*.json`
+- `.tmp-YYYY-MM-DD*`（临时草稿）
+- 当天 recovered-candidates（如无 manual_review_required）
+
+### 永不删除的文件
+
+- 正式简报 `YYYY-MM-DD-早间简报.md`
+- 故障报告 `YYYY-MM-DD-早间简报-故障报告.md`
+- session logs
+- cron-runs logs
+- run-reports / reconstruction-report
+- `knowledge/*.jsonl`
+- 周报/月报文件
+- 其他日期的任何文件
+
+### 失败时必须保留现场
+
+以下情况不得清理 evidence，不得删除 status：
+
+- brief 不存在
+- validator FAIL
+- self_check_status 不是 PASS
+- email_sent 不是 true
+- gate_status 不是 SENDABLE
+- delivery_allowed 不是 true
+- manual_review_required = true
+- send-if-ready 失败
+- Recovery 无法确认邮件是否成功发送
+- 正式简报重新 validator 不通过
+
 ## 08:00 主任务 vs 08:30 Recovery
 
 | 方面            | 08:00 主任务              | 08:30 Recovery                   |

@@ -2,7 +2,14 @@
 
 HanaAgent daily morning brief skill. This repository defines the prompt, config, template, validator, tests, and reference cron-job design for generating a Chinese morning brief.
 
-The current workflow uses Agent A as the permanent 08:00 main controller. Agent A and Agent C serve as writer subagents. Routine daily delivery no longer starts a blocking reviewer subagent.
+The current production workflow uses a four-stage runtime pipeline:
+
+1. 08:00 Collector
+2. 08:10 Writer/Sender
+3. 08:20 GPT Supervisor
+4. 08:30 Mechanical Recovery
+
+Routine daily delivery does not start blocking reviewer subagents. Writer subagents are not used in the four-stage production path unless a future explicit pipeline mode enables them.
 
 ## What This Does
 
@@ -18,15 +25,34 @@ Formal delivery requires:
 - validator `PASS` (hard gate)
 - self-check `PASS` for P0/P1 blockers
 
-The controller may invoke Agent A as primary writer and Agent C as fallback writer (each at most once, zero retry). If both external writers fail, the controller enters self-writing mode.
+Writer subagent invocation (Agent A primary, Agent C fallback) is available only in the optional legacy pipeline mode. The four-stage production path does not use writer subagents; the Writer/Sender stage reads evidence and writes inline.
 
 ## Agent Quick Start
 
-If you are doing routine 08:00 daily execution, use the runtime entry files:
+### Production four-stage runtime
 
-1. `prompt/daily-runtime.md`
-2. `config/daily-runtime.config.json`
-3. `templates/daily-brief.md`
+For production daily execution, use the stage-specific runtime files:
+
+1. `prompt/collector-runtime.md` — 08:00 Collector
+2. `prompt/writer-sender-runtime.md` — 08:10 Writer/Sender
+3. `prompt/gpt-supervisor-runtime.md` — 08:20 GPT Supervisor (conditional rescue)
+4. `prompt/recovery-policy.md` — 08:30 Mechanical Recovery
+
+Shared runtime config:
+
+- `config/daily-runtime.config.json`
+
+Output template:
+
+- `templates/daily-brief.md`
+
+Status updates must use `-PatchJsonFile`. See `scripts/调用方式.md` for invocation contracts.
+
+### Legacy combined runtime
+
+`prompt/daily-runtime.md` is retained only as a legacy combined entry. Do not use it as the production four-stage entrypoint.
+
+### Repository maintenance
 
 If you are maintaining or debugging the repository, read the full design files:
 

@@ -21,7 +21,8 @@
 - 不安全 → 标记 `manual_review_required`，`delivery_allowed=false`。
 
 ### 5. 如果证据不存在且前两个 stage 明确失败
-仅在配置允许时执行一次紧急全量运行。
+仅在 `config.supervisor.emergency_full_run.enabled=true` 时允许执行一次紧急全量运行。
+- 如果 config 中该字段缺失或 `enabled=false`，禁止 emergency full-run。
 - 仍必须通过 validator 和 P0/P1 自检才能发送。
 
 ### 6. 如果邮件已发送
