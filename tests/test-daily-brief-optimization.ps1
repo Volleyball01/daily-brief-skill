@@ -110,25 +110,43 @@ try {
     Assert-True ($config.recovery.notify_on_failure -eq $true) "Recovery must notify on failure."
     Assert-True (Test-Path -LiteralPath $cronReferencePath) "cron-jobs.json reference must exist."
     $cronReference = Get-Content -LiteralPath $cronReferencePath -Raw -Encoding UTF8 | ConvertFrom-Json
-    $mainJob = $cronReference.jobs | Where-Object { $_.id -eq "studio_job_63" } | Select-Object -First 1
-    Assert-True ($null -ne $mainJob) "cron reference must include studio_job_63 main daily-brief job."
-    Assert-True ($mainJob.enabled -eq $true) "Main daily-brief cron reference must remain enabled."
-    Assert-True ($mainJob.prompt -match "prompt\\prompt\.md") "Main cron prompt must reference prompt.md instead of embedding full rules."
-    Assert-True ($mainJob.prompt -match "docs\\agent-invocation-contract\.md") "Main cron prompt must reference agent invocation contract."
-    Assert-True ($mainJob.prompt -match "agent-a|Agent A") "Main cron prompt must reference agent-a as controller."
-    Assert-True ($mainJob.prompt -match "不启动 reviewer 子代理") "Main cron prompt must forbid routine reviewer subagents."
-    Assert-True ($mainJob.prompt -match "writer") "Main cron prompt must reference writer subagent pipeline."
-    Assert-True ($mainJob.prompt.Length -lt 2000) "Main cron prompt must stay compact to avoid duplicating the full prompt."
-    Assert-True ($mainJob.executor.prompt -eq $mainJob.prompt) "Main cron executor prompt must match the compact top-level prompt."
-    Assert-True ($mainJob.executor.agentId -eq "agent-a") "Main cron executor must be agent-a."
-    $recoveryJob = $cronReference.jobs | Where-Object { $_.id -eq "studio_job_64" } | Select-Object -First 1
-    Assert-True ($null -ne $recoveryJob) "cron reference must include studio_job_64 recovery job."
-    Assert-True ($recoveryJob.schedule -eq "30 8 * * *") "Recovery cron schedule must be 08:30 JST."
-    Assert-True ($recoveryJob.enabled -eq $true) "Recovery cron reference must be enabled."
-    Assert-True ($recoveryJob.executor.agentId -eq "minimax") "Recovery cron executor must be minimax."
-    Assert-True ($recoveryJob.prompt -match "不重新生成简报") "Recovery cron prompt must forbid regenerating the brief."
-    Assert-True ($recoveryJob.prompt -match "不生成|不重新|不调用") "Recovery cron prompt must forbid regenerating or calling reviewer."
-    Assert-True ($cronReference.nextNum -eq 65) "cron reference nextNum must reserve the next job id after studio_job_64."
+    # Old studio_job_63 is now DEPRECATED (disabled), replaced by four-stage pipeline
+    $deprecatedOldMain = $cronReference.jobs | Where-Object { $_.id -eq "studio_job_63" } | Select-Object -First 1
+    Assert-True ($null -ne $deprecatedOldMain) "cron reference must include studio_job_63 (now deprecated)."
+    Assert-True ($deprecatedOldMain.enabled -eq $false) "Old studio_job_63 must be disabled (replaced by four-stage)."
+    Assert-True ($deprecatedOldMain.label -match "DEPRECATED") "Old studio_job_63 label must warn against re-enabling."
+    # Old studio_job_64 is now DEPRECATED (disabled), replaced by four-stage recovery
+    $deprecatedOldRecovery = $cronReference.jobs | Where-Object { $_.id -eq "studio_job_64" } | Select-Object -First 1
+    Assert-True ($null -ne $deprecatedOldRecovery) "cron reference must include studio_job_64 (now deprecated)."
+    Assert-True ($deprecatedOldRecovery.enabled -eq $false) "Old studio_job_64 must be disabled (replaced by four-stage)."
+    # New four-stage pipeline jobs
+    $collectorJob = $cronReference.jobs | Where-Object { $_.id -eq "studio_job_65" } | Select-Object -First 1
+    Assert-True ($null -ne $collectorJob) "cron reference must include studio_job_65 (Collector)."
+    Assert-True ($collectorJob.enabled -eq $true) "Collector job must be enabled."
+    Assert-True ($collectorJob.schedule -eq "0 8 * * *") "Collector schedule must be 08:00 JST."
+    Assert-True ($collectorJob.label -match "Collector") "Collector label must identify Stage 1."
+    Assert-True ($collectorJob.executor.agentId -eq "agent-a") "Collector executor must be agent-a."
+    Assert-True ($collectorJob.prompt -match "collector-runtime") "Collector prompt must reference collector-runtime.md."
+    $writerJob = $cronReference.jobs | Where-Object { $_.id -eq "studio_job_66" } | Select-Object -First 1
+    Assert-True ($null -ne $writerJob) "cron reference must include studio_job_66 (Writer/Sender)."
+    Assert-True ($writerJob.enabled -eq $true) "Writer/Sender job must be enabled."
+    Assert-True ($writerJob.schedule -eq "10 8 * * *") "Writer/Sender schedule must be 08:10 JST."
+    Assert-True ($writerJob.executor.agentId -eq "agent-a") "Writer/Sender executor must be agent-a."
+    Assert-True ($writerJob.prompt -match "writer-sender-runtime") "Writer/Sender prompt must reference writer-sender-runtime.md."
+    $supervisorJob = $cronReference.jobs | Where-Object { $_.id -eq "studio_job_67" } | Select-Object -First 1
+    Assert-True ($null -ne $supervisorJob) "cron reference must include studio_job_67 (GPT Supervisor)."
+    Assert-True ($supervisorJob.enabled -eq $true) "Supervisor job must be enabled."
+    Assert-True ($supervisorJob.schedule -eq "20 8 * * *") "Supervisor schedule must be 08:20 JST."
+    Assert-True ($supervisorJob.executor.agentId -eq "agent-a") "Supervisor executor must be agent-a."
+    Assert-True ($supervisorJob.prompt -match "gpt-supervisor-runtime") "Supervisor prompt must reference gpt-supervisor-runtime.md."
+    Assert-True ($supervisorJob.prompt -match "不是默认主任务|not a default") "Supervisor prompt must state it is not default main task."
+    $recoveryJob = $cronReference.jobs | Where-Object { $_.id -eq "studio_job_68" } | Select-Object -First 1
+    Assert-True ($null -ne $recoveryJob) "cron reference must include studio_job_68 (Recovery)."
+    Assert-True ($recoveryJob.enabled -eq $true) "Recovery job must be enabled."
+    Assert-True ($recoveryJob.schedule -eq "30 8 * * *") "Recovery schedule must be 08:30 JST."
+    Assert-True ($recoveryJob.executor.agentId -eq "minimax") "Recovery executor must be minimax."
+    Assert-True ($recoveryJob.prompt -match "不生成简报|不重新采集") "Recovery prompt must forbid regenerating the brief."
+    Assert-True ($cronReference.nextNum -eq 69) "cron reference nextNum must be 69 (after studio_job_68)."
     $deprecatedJob = $cronReference.jobs | Where-Object { $_.id -eq "studio_job_62" } | Select-Object -First 1
     Assert-True ($deprecatedJob.enabled -eq $false) "Deprecated studio_job_62 must remain disabled."
     Assert-True ($deprecatedJob.label -match "DEPRECATED") "Deprecated studio_job_62 label must warn against re-enabling."
@@ -381,6 +399,12 @@ try {
     Assert-True ($callGuide -match "validator_pass_controller_self_check_pass") "Call guide must document controller self-check delivery reason."
     Assert-True ($callGuide -notmatch "reviewer_unavailable") "Call guide must not keep reviewer-unavailable as routine path."
     Assert-True ($callGuide -match "send-if-ready") "Call guide must mention send-if-ready."
+    Assert-True ($callGuide -match "WriteAllText") "Production PatchJsonFile example must use System.IO.File.WriteAllText."
+    Assert-True ($callGuide -match "UTF8Encoding") "Production PatchJsonFile example must use explicit UTF-8 without BOM encoding."
+
+    $dailyRuntime = Get-Content -LiteralPath (Join-Path $repoRoot "prompt\daily-runtime.md") -Raw -Encoding UTF8
+    Assert-True ($dailyRuntime -match "WriteAllText") "daily-runtime PatchJsonFile example must use System.IO.File.WriteAllText."
+    Assert-True ($dailyRuntime -match "UTF8Encoding") "daily-runtime PatchJsonFile example must use explicit UTF-8 without BOM encoding."
 
     New-Item -ItemType Directory -Path $fixtureRoot -Force | Out-Null
     $fixture = @"
@@ -828,6 +852,7 @@ try {
     $tempConfig = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
     $tempConfig.output.root = $recoveryIntegrationOutput
     $tempConfig.status.root = $recoveryIntegrationStatus
+    $tempConfig.validator.path = $validatorPath
     [System.IO.File]::WriteAllText($recoveryIntegrationConfig, ($tempConfig | ConvertTo-Json -Depth 20), [System.Text.UTF8Encoding]::new($false))
 
     $recoveryFixDate = "2026-06-05"
@@ -883,6 +908,116 @@ try {
     Assert-True (Test-Path -LiteralPath $dpFaultFile) "Delete policy: fault report md must NOT be deleted."
 
     # ============================================================
+    # New: Evidence Config, Four-Stage Prompts, and Scripts
+    # ============================================================
+    Assert-True ($config.evidence.enabled -eq $true) "evidence.enabled must be true."
+    Assert-True (-not [string]::IsNullOrWhiteSpace($config.evidence.root)) "evidence.root must be non-empty."
+    Assert-True (-not [string]::IsNullOrWhiteSpace($config.evidence.files.weather)) "evidence.files.weather must exist."
+    Assert-True (-not [string]::IsNullOrWhiteSpace($config.evidence.files.news)) "evidence.files.news must exist."
+    Assert-True (-not [string]::IsNullOrWhiteSpace($config.evidence.files.deep_reading)) "evidence.files.deep_reading must exist."
+    Assert-True (-not [string]::IsNullOrWhiteSpace($config.evidence.files.sources)) "evidence.files.sources must exist."
+    Assert-True (-not [string]::IsNullOrWhiteSpace($config.evidence.files.collector_status)) "evidence.files.collector_status must exist."
+
+    Assert-True ($config.status.fields -contains "collector_status") "Status fields must include collector_status."
+    Assert-True ($config.status.fields -contains "evidence_written") "Status fields must include evidence_written."
+    Assert-True ($config.status.fields -contains "writer_status") "Status fields must include writer_status."
+    Assert-True ($config.status.fields -contains "supervisor_status") "Status fields must include supervisor_status."
+    Assert-True ($config.status.fields -contains "supervisor_action") "Status fields must include supervisor_action."
+
+    $runtimeConfigPath2 = Join-Path $repoRoot "config\daily-runtime.config.json"
+    $runtimeConfig2 = Get-Content -LiteralPath $runtimeConfigPath2 -Raw -Encoding UTF8 | ConvertFrom-Json
+    $runtimeEvidenceEnabled = ($runtimeConfig2.PSObject.Properties.Name -contains "evidence") -and $runtimeConfig2.evidence.enabled -eq $true
+    Assert-True $runtimeEvidenceEnabled "Runtime config must have evidence.enabled = true."
+
+    $hasPostWriteCheck = ($runtimeConfig2.PSObject.Properties.Name -contains "post_write_check")
+    Assert-True $hasPostWriteCheck "Runtime config must have post_write_check section."
+
+    $collectorPrompt = Join-Path $repoRoot "prompt\collector-runtime.md"
+    $writerSenderPrompt = Join-Path $repoRoot "prompt\writer-sender-runtime.md"
+    $gptSupervisorPrompt = Join-Path $repoRoot "prompt\gpt-supervisor-runtime.md"
+    Assert-True (Test-Path -LiteralPath $collectorPrompt) "collector-runtime.md must exist."
+    Assert-True (Test-Path -LiteralPath $writerSenderPrompt) "writer-sender-runtime.md must exist."
+    Assert-True (Test-Path -LiteralPath $gptSupervisorPrompt) "gpt-supervisor-runtime.md must exist."
+
+    $fourStageDoc = Join-Path $repoRoot "docs\four-stage-runtime-design.md"
+    Assert-True (Test-Path -LiteralPath $fourStageDoc) "four-stage-runtime-design.md must exist."
+
+    $postWriteScript = Join-Path $repoRoot "scripts\test-brief-written.ps1"
+    Assert-True (Test-Path -LiteralPath $postWriteScript) "test-brief-written.ps1 must exist."
+
+    $collectorContent = Get-Content -LiteralPath $collectorPrompt -Raw -Encoding UTF8
+    Assert-True ($collectorContent -match '不写入最终 Markdown 简报|不写入最终简报') "collector-runtime must forbid writing final brief."
+    Assert-True ($collectorContent -match '不运行正式 validator|不运行 validator') "collector-runtime must forbid running validator."
+    Assert-True ($collectorContent -match '不发送邮件') "collector-runtime must forbid sending email."
+
+    $writerSenderContent = Get-Content -LiteralPath $writerSenderPrompt -Raw -Encoding UTF8
+    Assert-True ($writerSenderContent -match '证据文件不存在|证据缺失|evidence') "writer-sender-runtime must handle missing evidence."
+    Assert-True ($writerSenderContent -match '不进行网络搜索') "writer-sender-runtime must forbid web search."
+
+    $supervisorContent = Get-Content -LiteralPath $gptSupervisorPrompt -Raw -Encoding UTF8
+    Assert-True ($supervisorContent -match '不是默认主任务') "gpt-supervisor-runtime must state it is not a default main task."
+    Assert-True ($supervisorContent -match '不重复发送') "gpt-supervisor-runtime must forbid duplicate send."
+    Assert-True ($supervisorContent -match '不绕过 validator') "gpt-supervisor-runtime must forbid bypassing validator."
+
+    $updateDailyBriefStatusScript = Join-Path $repoRoot "scripts\update-daily-brief-status.ps1"
+    $updateStatusContent2 = Get-Content -LiteralPath $updateDailyBriefStatusScript -Raw -Encoding UTF8
+    Assert-True ($updateStatusContent2 -match 'PatchJsonFile') "update-daily-brief-status.ps1 must support -PatchJsonFile."
+
+    # ============================================================
+    # New: Runtime Evidence Config Assertions
+    # ============================================================
+    Assert-True ($null -ne $runtimeConfig2.evidence.files) "runtime evidence.files must exist."
+    Assert-True ($runtimeConfig2.evidence.files.weather -eq "weather.json") "runtime evidence weather filename must be configured."
+    Assert-True ($runtimeConfig2.evidence.files.news -eq "news.json") "runtime evidence news filename must be configured."
+    Assert-True ($runtimeConfig2.evidence.files.deep_reading -eq "deep_reading.json") "runtime evidence deep_reading filename must be configured."
+    Assert-True ($runtimeConfig2.evidence.files.sources -eq "sources.json") "runtime evidence sources filename must be configured."
+    Assert-True ($runtimeConfig2.evidence.files.collector_status -eq "collector-status.json") "runtime evidence collector_status filename must be configured."
+
+    # ============================================================
+    # New: Supervisor Config Assertions
+    # ============================================================
+    Assert-True ($config.supervisor.emergency_full_run.enabled -eq $true) "Emergency full-run should be enabled for GPT Supervisor strong fallback."
+    Assert-True ($config.supervisor.emergency_full_run.max_attempts -eq 1) "Emergency full-run max_attempts must remain 1."
+    Assert-True ($config.supervisor.emergency_full_run.model_runtime_note -match "GPT-class") "Supervisor model runtime note must mention GPT-class runtime routing."
+    Assert-True ($runtimeConfig2.supervisor.emergency_full_run.enabled -eq $true) "Runtime config emergency full-run must be enabled."
+    Assert-True ($runtimeConfig2.supervisor.emergency_full_run.max_attempts -eq 1) "Runtime config emergency full-run max_attempts must be 1."
+    Assert-True ($runtimeConfig2.supervisor.emergency_full_run.model_runtime_note -match "GPT-class") "Runtime config supervisor model note must mention GPT-class."
+
+    Assert-True ($supervisorContent -match 'emergency_full_run.*enabled') "GPT Supervisor prompt must reference emergency_full_run config gate."
+    Assert-True ($supervisorContent -match 'enabled=false|缺失|forbidden|禁止') "GPT Supervisor prompt must define behavior when config disallows emergency full-run."
+    Assert-True ($supervisorContent -match "email_sent") "GPT Supervisor emergency full-run must guard against duplicate sends."
+    Assert-True ($supervisorContent -match "max_attempts") "GPT Supervisor prompt must mention max_attempts."
+    Assert-True ($supervisorContent -match "不是.*默认.*主任务|不是默认主任务|not.*default.*main") "GPT Supervisor must remain conditional rescue, not a daily second main task."
+
+    # ============================================================
+    # New: Cleanup Config Assertions
+    # ============================================================
+    Assert-True ($null -ne $config.cleanup.success_cleanup) "cleanup.success_cleanup config must exist."
+    Assert-True ($config.cleanup.success_cleanup.enabled -eq $false) "Success cleanup must default to disabled (design only)."
+    Assert-True ($config.cleanup.success_cleanup.delete_status_last -eq $true) "Success cleanup must delete status last."
+    Assert-True ($config.cleanup.success_cleanup.require_email_sent -eq $true) "Success cleanup must require email_sent=true."
+    Assert-True ($config.cleanup.success_cleanup.require_validator_pass -eq $true) "Success cleanup must require validator PASS."
+    Assert-True ($config.cleanup.success_cleanup.preserve_failure_artifacts -eq $true) "Success cleanup must preserve failure artifacts."
+    Assert-True ($config.cleanup.success_cleanup.preserve_logs -eq $true) "Success cleanup must preserve logs."
+    Assert-True ($config.cleanup.success_cleanup.preserve_knowledge_indexes -eq $true) "Success cleanup must preserve knowledge indexes."
+
+    Assert-True ($null -ne $runtimeConfig2.cleanup.success_cleanup) "Runtime config cleanup.success_cleanup must exist."
+    Assert-True ($runtimeConfig2.cleanup.success_cleanup.enabled -eq $false) "Runtime config success cleanup must default to disabled (design only)."
+
+    # ============================================================
+    # New: Recovery Policy Success Cleanup Assertions
+    # ============================================================
+    $recoveryPolicyPath = Join-Path $repoRoot "prompt\recovery-policy.md"
+    Assert-True (Test-Path -LiteralPath $recoveryPolicyPath) "recovery-policy.md must exist."
+    $recoveryPolicy = Get-Content -LiteralPath $recoveryPolicyPath -Raw -Encoding UTF8
+    Assert-True ($recoveryPolicy -match "Success Cleanup|成功收尾清理") "Recovery policy must document success cleanup."
+    Assert-True ($recoveryPolicy -match "email_sent") "Recovery success cleanup must require email_sent."
+    Assert-True ($recoveryPolicy -match "validator") "Recovery success cleanup must require validator re-check."
+    Assert-True ($recoveryPolicy -match "最后删除 status|delete status.*last|status.*最后删除") "Recovery must delete status last."
+    Assert-True ($recoveryPolicy -match "不.*清理.*失败|Never cleanup on failed|失败时必须保留现场") "Recovery must not cleanup failed runs."
+    Assert-True ($recoveryPolicy -match "knowledge|knowledge/.*\.jsonl") "Recovery must preserve knowledge indexes."
+
+    # ============================================================
     # M1/M2: Runtime Optimization Tests
     # ============================================================
 
@@ -904,6 +1039,7 @@ try {
     Assert-True ($dailyRuntime -match '今日寄语.*中文') "daily-runtime must require Chinese for today's message."
     Assert-True ($dailyRuntime -match '失败.*降级') "daily-runtime must define failure degradation."
     Assert-True ($dailyRuntime.Length -lt (Get-Content -LiteralPath $skillPath -Raw -Encoding UTF8).Length) "daily-runtime must be shorter than SKILL.md."
+    Assert-True ($dailyRuntime -match '四阶段') "daily-runtime.md must mention four-stage design."
 
     # daily-runtime.config.json existence and content
     $runtimeConfigPath = Join-Path $repoRoot "config\daily-runtime.config.json"

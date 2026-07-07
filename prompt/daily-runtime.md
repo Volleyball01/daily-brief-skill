@@ -1,7 +1,16 @@
 # daily-runtime.md
 
-> 用途：08:00 JST 每日早间简报主任务运行时短指令。
+> 用途：08:00 JST 每日早间简报主任务运行时短指令（legacy 合并式入口）。
 > 本文件只保留 routine run 必需规则。维护说明、架构说明、历史背景请看 SKILL.md 和 docs，不在 routine run 中读取。
+>
+> **注：新四阶段生产设计已部署。**
+> 新生产运行时请使用：
+> - `prompt/collector-runtime.md`    — 08:00 数据采集
+> - `prompt/writer-sender-runtime.md` — 08:10 写作与发送
+> - `prompt/gpt-supervisor-runtime.md` — 08:20 条件救援
+> - `prompt/recovery-policy.md`      — 08:30 机械故障恢复
+>
+> 当前文件保留为 legacy 兼容入口，未完成四阶段切换前仍可用。
 
 ## 1. 时间与日期
 
@@ -93,11 +102,28 @@ validator 未 PASS，不得发送。
 - 状态初始化和更新必须使用 `update-daily-brief-status.ps1` 脚本。
 - `write` 工具只允许写字符串内容。
 
-调用方式：
+调用方式（生产环境必须使用 `-PatchJsonFile`）：
 
 ```powershell
-pwsh -File <status_update_script> -Date <yyyy-MM-dd> -StatusRoot <status.root> -PatchJson '<json string>'
+$date = "<yyyy-MM-dd>"
+$statusRoot = "<status.root>"
+$patchFile = Join-Path $statusRoot ".patch-$date.json"
+
+$patchJson = @'
+{
+  "brief_written": true,
+  "validator_status": "PASS"
+}
+'@
+[System.IO.File]::WriteAllText($patchFile, $patchJson, [System.Text.UTF8Encoding]::new($false))
+
+pwsh -File <status_update_script> `
+  -Date $date `
+  -StatusRoot $statusRoot `
+  -PatchJsonFile $patchFile
 ```
+
+`-PatchJson`（命令行 JSON 字符串）仅在简单手动兼容场景使用。生产环境统一使用 `-PatchJsonFile`。
 
 `update-daily-brief-status.ps1` 是 routine run 中状态写入的唯一方式。不要在日常运行流程中自动 fallback 到 PowerShell inline。极端应急方案仅记录在维护文档中，供人工决策时使用。
 

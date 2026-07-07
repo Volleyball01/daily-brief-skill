@@ -2,7 +2,14 @@
 
 HanaAgent daily morning brief skill. This repository defines the prompt, config, template, validator, tests, and reference cron-job design for generating a Chinese morning brief.
 
-The current workflow uses Agent A as the permanent 08:00 main controller. Agent A and Agent C serve as writer subagents. Routine daily delivery no longer starts a blocking reviewer subagent.
+The current production workflow uses a four-stage runtime pipeline:
+
+1. 08:00 Collector
+2. 08:10 Writer/Sender
+3. 08:20 GPT Supervisor
+4. 08:30 Mechanical Recovery
+
+Routine daily delivery does not start blocking reviewer subagents. Writer subagents are not used in the four-stage production path unless a future explicit pipeline mode enables them.
 
 ## What This Does
 
@@ -18,15 +25,34 @@ Formal delivery requires:
 - validator `PASS` (hard gate)
 - self-check `PASS` for P0/P1 blockers
 
-The controller may invoke Agent A as primary writer and Agent C as fallback writer (each at most once, zero retry). If both external writers fail, the controller enters self-writing mode.
+Writer subagent invocation (Agent A primary, Agent C fallback) is available only in the optional legacy pipeline mode. The four-stage production path does not use writer subagents; the Writer/Sender stage reads evidence and writes inline.
 
 ## Agent Quick Start
 
-If you are doing routine 08:00 daily execution, use the runtime entry files:
+### Production four-stage runtime
 
-1. `prompt/daily-runtime.md`
-2. `config/daily-runtime.config.json`
-3. `templates/daily-brief.md`
+For production daily execution, use the stage-specific runtime files:
+
+1. `prompt/collector-runtime.md` — 08:00 Collector
+2. `prompt/writer-sender-runtime.md` — 08:10 Writer/Sender
+3. `prompt/gpt-supervisor-runtime.md` — 08:20 GPT Supervisor (conditional rescue)
+4. `prompt/recovery-policy.md` — 08:30 Mechanical Recovery
+
+Shared runtime config:
+
+- `config/daily-runtime.config.json`
+
+Output template:
+
+- `templates/daily-brief.md`
+
+Status updates must use `-PatchJsonFile`. See `scripts/调用方式.md` for invocation contracts.
+
+### Legacy combined runtime
+
+`prompt/daily-runtime.md` is retained only as a legacy combined entry. Do not use it as the production four-stage entrypoint.
+
+### Repository maintenance
 
 If you are maintaining or debugging the repository, read the full design files:
 
@@ -57,34 +83,72 @@ Important boundaries:
 - Do not send email during tests unless the user explicitly asks for a live send.
 - Do not commit generated local artifacts such as `diff.diff` or `report.md`.
 
+## Four-Stage Runtime Design
+
+The production runtime is split into four independent stages to prevent
+long-context final-write failures and preserve verified evidence:
+
+| Time | Stage | Agent | Prompt File |
+|------|-------|-------|-------------|
+| 08:00 | Collector | Agent A | `prompt/collector-runtime.md` |
+| 08:10 | Writer/Sender | Agent A | `prompt/writer-sender-runtime.md` |
+| 08:20 | GPT Supervisor (conditional rescue) | Agent A | `prompt/gpt-supervisor-runtime.md` |
+| 08:30 | Mechanical Recovery | Agent B | `prompt/recovery-policy.md` |
+
+The 08:20 GPT Supervisor is intended to be backed by a stronger GPT-class model in live runtime. In this repository, model routing is intentionally not hardcoded; the runtime agent configuration decides whether it uses a full or mini model.
+
+Structured evidence files (`evidence/YYYY-MM-DD/*.json`) are the boundary
+between collection and writing. The validator remains the hard gate. The
+P0/P1 self-check remains required before delivery.
+
+See `docs/four-stage-runtime-design.md` for full design details.
+
+`prompt/daily-runtime.md` is retained as a legacy combined entry.
+
 ## Key Files
 
 - `SKILL.md`: skill contract, delivery gate, review policy, and failure policy.
-- `config/daily-brief.config.json`: timezone, paths, weather/news/deep-reading budgets, validator/email contracts, self-check settings, and compatible reviewer fields.
-- `prompt/daily-runtime.md`: short routine 08:00 daily runtime entry.
+- `config/daily-brief.config.json`: timezone, paths, evidence, weather/news/deep-reading budgets, validator/email contracts, self-check settings, and compatible reviewer fields.
+- `prompt/daily-runtime.md`: legacy 08:00 combined runtime entry (pointing to new four-stage prompts).
+- `prompt/collector-runtime.md`: 08:00 Collector stage prompt.
+- `prompt/writer-sender-runtime.md`: 08:10 Writer/Sender stage prompt.
+- `prompt/gpt-supervisor-runtime.md`: 08:20 conditional GPT Supervisor rescue prompt.
 - `config/daily-runtime.config.json`: minimal routine daily runtime config with concrete paths.
 - `prompt/prompt.md`: full maintenance/debug prompt for the main controller.
 - `prompt/weekly-runtime.md`: short weekly recap runtime entry.
 - `templates/daily-brief.md`: Markdown output template.
 - `scripts/validate-daily-brief.ps1`: deterministic validator for saved brief files.
-- `scripts/update-daily-brief-status.ps1`: routine status JSON patch writer.
+- `scripts/update-daily-brief-status.ps1`: routine status JSON patch writer (supports `-PatchJsonFile`).
+- `scripts/test-brief-written.ps1`: fast post-write verification guard.
 - `scripts/list-weekly-brief-paths.ps1`: weekly recap path resolver with current/archive/missing output.
-- `scripts/调用方式.md`: exact validator and email invocation contracts.
+- `scripts/调用方式.md`: exact validator, email, and status update invocation contracts.
+- `docs/four-stage-runtime-design.md`: four-stage pipeline design and evidence schemas.
 - `tests/test-daily-brief-optimization.ps1`: local contract and validator tests.
-- `设计参考/cron-jobs.json`: reference cron-job configuration for design sync only.
+- `tests/test-status-update-contract.ps1`: status update contract tests (PatchJson/PatchJsonFile).
+- `tests/test-brief-written.ps1`: post-write verification tests.
+- `设计参考/cron-jobs.json`: reference cron-job configuration for design sync only (four-stage reference).
 
 ## Self-Check Design
 
-The 08:00 main controller is:
+The four-stage pipeline uses Agent A as the 08:00 Collector (Stage 1) and
+08:10 Writer/Sender (Stage 2) controller. The 08:20 GPT Supervisor
+(Stage 3, conditional rescue) uses Agent A. The 08:30 Mechanical Recovery
+(Stage 4) uses Agent B.
 
-- agent: `agent-a`
-- role: permanent controller
+- Collector: source collection, page verification, evidence JSON output.
+- Writer/Sender: read evidence, write brief, run post-write check,
+  validator, P0/P1 self-check, and email delivery. No web search.
+- GPT Supervisor: conditional rescue. Only acts when earlier stages
+  failed or produced no output. Same gate rules.
+- Mechanical Recovery: checks status, re-validates, calls
+  send-if-ready.ps1 only when prior content approval exists. No
+  generation, no search, no content review.
 
-The controller manages the full pipeline: source collection, verified source bundle preparation, writer subagent invocation (Agent A primary, Agent C fallback), writer output sanity check, validator, P0/P1 self-check, and email delivery. External writer subagents are invoked at most once each with zero retry.
-
-The routine sending path does not start a reviewer subagent. The `reviewer_status` field remains for compatibility and should be written as `SKIPPED` during routine runs. Content self-check result belongs to `self_check_status`.
-
-The self-check covers only P0/P1 issues: date, location, empty fields/placeholders/failure text, AI process or debug text, obvious major unsourced judgments, duplicate paragraphs, and severe structural breakage. It must not run new searches, start subagents, or rewrite the full brief.
+The self-check covers only P0/P1 issues: date, location, empty
+fields/placeholders/failure text, AI process or debug text, obvious
+major unsourced judgments, duplicate paragraphs, and severe structural
+breakage. It must not run new searches, start subagents, or rewrite
+the full brief.
 
 The validator remains the **hard gate**: validator failure always blocks delivery. A failure report is generated when validator fails after the allowed repair attempt or when controller self-check finds P0/P1 issues.
 
@@ -93,16 +157,20 @@ The validator remains the **hard gate**: validator failure always blocks deliver
 Run from this repository root:
 
 ```powershell
+pwsh -File .\tests\test-status-update-contract.ps1
+pwsh -File .\tests\test-brief-written.ps1
 pwsh -File .\tests\test-daily-brief-optimization.ps1
 git diff --check
 ```
 
 Expected result:
 
-- test script prints `PASS`
+- each test script prints `PASS`
 - `git diff --check` exits successfully
 
 Git may print Windows line-ending warnings; those are not validation failures.
+
+GitHub Actions runs the same PowerShell test suite on pull requests.
 
 ## Privacy Note
 
