@@ -4,8 +4,11 @@
 
 .DESCRIPTION
   Creates or updates the status JSON for a given date. Accepts a JSON string
-  patch and merges it into the existing (or newly created) status object.
-  This is the only approved method for status writes during routine runs.
+  patch or a JSON file path and merges it into the existing (or newly created)
+  status object.
+
+  Production contract: use -PatchJsonFile to pass JSON via file, avoiding
+  fragile command-line quoting in nested shell contexts.
 
 .PARAMETER Date
   Date in yyyy-MM-dd format.
@@ -15,23 +18,34 @@
 
 .PARAMETER PatchJson
   JSON string containing fields to merge into the status object.
+  Legacy compatible path; prefer -PatchJsonFile in production.
+
+.PARAMETER PatchJsonFile
+  Path to a UTF-8 JSON file containing fields to merge into the status object.
+  Production contract: always use this instead of -PatchJson for complex JSON.
 
 .PARAMETER DryRun
   If set, output the resulting JSON to stdout without writing to disk.
 
 .EXAMPLE
   .\update-daily-brief-status.ps1 -Date "2026-07-06" -StatusRoot "D:\...\status" -PatchJson '{"brief_written":true,"validator_status":"PASS"}'
+
+.EXAMPLE
+  .\update-daily-brief-status.ps1 -Date "2026-07-06" -StatusRoot "D:\...\status" -PatchJsonFile "D:\...\status\.patch-2026-07-06.json"
 #>
 
 param(
-    [Parameter(Mandatory = $true)]
+    [Parameter(Mandatory = $false)]
     [string]$Date,
 
-    [Parameter(Mandatory = $true)]
+    [Parameter(Mandatory = $false)]
     [string]$StatusRoot,
 
-    [Parameter(Mandatory = $true)]
+    [Parameter(Mandatory = $false)]
     [string]$PatchJson,
+
+    [Parameter(Mandatory = $false)]
+    [string]$PatchJsonFile,
 
     [switch]$DryRun
 )
@@ -42,6 +56,19 @@ $ErrorActionPreference = "Stop"
 $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding = $Utf8NoBom
 $OutputEncoding = $Utf8NoBom
+
+# --- Parameter contract: exactly one of -PatchJson or -PatchJsonFile ---
+$hasPatchJson = -not [string]::IsNullOrWhiteSpace($PatchJson)
+$hasPatchJsonFile = -not [string]::IsNullOrWhiteSpace($PatchJsonFile)
+
+if ($hasPatchJson -and $hasPatchJsonFile) {
+    Write-Error "Both -PatchJson and -PatchJsonFile provided. Specify exactly one."
+    exit 1
+}
+if (-not $hasPatchJson -and -not $hasPatchJsonFile) {
+    Write-Error "Neither -PatchJson nor -PatchJsonFile provided. Specify exactly one."
+    exit 1
+}
 
 # Validate Date format (yyyy-MM-dd)
 if ($Date -notmatch '^\d{4}-\d{2}-\d{2}$') {
@@ -94,12 +121,30 @@ else {
     }
 }
 
+# Read patch JSON from file or string
+if ($hasPatchJsonFile) {
+    if (-not (Test-Path -LiteralPath $PatchJsonFile)) {
+        Write-Error "PatchJsonFile not found: $PatchJsonFile"
+        exit 1
+    }
+    try {
+        $patchText = Get-Content -LiteralPath $PatchJsonFile -Raw -Encoding UTF8
+    }
+    catch {
+        Write-Error "Failed to read PatchJsonFile: $($_.Exception.Message)"
+        exit 1
+    }
+}
+else {
+    $patchText = $PatchJson
+}
+
 # Parse patch JSON
 try {
-    $patch = $PatchJson | ConvertFrom-Json
+    $patch = $patchText | ConvertFrom-Json
 }
 catch {
-    Write-Error "Failed to parse PatchJson: $($_.Exception.Message)"
+    Write-Error "Failed to parse patch JSON: $($_.Exception.Message)"
     exit 1
 }
 
