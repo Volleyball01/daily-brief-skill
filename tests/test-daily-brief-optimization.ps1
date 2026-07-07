@@ -852,6 +852,7 @@ try {
     $tempConfig = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
     $tempConfig.output.root = $recoveryIntegrationOutput
     $tempConfig.status.root = $recoveryIntegrationStatus
+    $tempConfig.validator.path = $validatorPath
     [System.IO.File]::WriteAllText($recoveryIntegrationConfig, ($tempConfig | ConvertTo-Json -Depth 20), [System.Text.UTF8Encoding]::new($false))
 
     $recoveryFixDate = "2026-06-05"
