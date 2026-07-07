@@ -33,7 +33,7 @@ The production runtime uses a four-stage pipeline:
 | 08:20 GPT Supervisor (conditional rescue) | Agent A | `prompt/gpt-supervisor-runtime.md` |
 | 08:30 Mechanical Recovery | Agent B | `prompt/recovery-policy.md` |
 
-- Main controller (Collector + Writer/Sender): Agent A（agent-a）. Do not change the controller without explicit config/profile update, tests, and runtime sync.
+- Main controller (Collector + Writer/Sender): Agent A（agent-a）— current production controller. Do not change the controller without explicit config/profile update, tests, and runtime sync.
 - Routine daily reviewer: none. Do not invoke a blocking daily reviewer subagent.
 - Controller performs one P0/P1 self-check after validator `PASS`. This applies to Writer/Sender and GPT Supervisor.
 - Formal delivery gate: validator `PASS` is the **hard gate** (required). Controller self-check is limited to P0/P1 blockers and must not start subagents.

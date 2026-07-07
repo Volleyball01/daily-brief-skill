@@ -110,25 +110,43 @@ try {
     Assert-True ($config.recovery.notify_on_failure -eq $true) "Recovery must notify on failure."
     Assert-True (Test-Path -LiteralPath $cronReferencePath) "cron-jobs.json reference must exist."
     $cronReference = Get-Content -LiteralPath $cronReferencePath -Raw -Encoding UTF8 | ConvertFrom-Json
-    $mainJob = $cronReference.jobs | Where-Object { $_.id -eq "studio_job_63" } | Select-Object -First 1
-    Assert-True ($null -ne $mainJob) "cron reference must include studio_job_63 main daily-brief job."
-    Assert-True ($mainJob.enabled -eq $true) "Main daily-brief cron reference must remain enabled."
-    Assert-True ($mainJob.prompt -match "prompt\\prompt\.md") "Main cron prompt must reference prompt.md instead of embedding full rules."
-    Assert-True ($mainJob.prompt -match "docs\\agent-invocation-contract\.md") "Main cron prompt must reference agent invocation contract."
-    Assert-True ($mainJob.prompt -match "agent-a|Agent A") "Main cron prompt must reference agent-a as controller."
-    Assert-True ($mainJob.prompt -match "不启动 reviewer 子代理") "Main cron prompt must forbid routine reviewer subagents."
-    Assert-True ($mainJob.prompt -match "writer") "Main cron prompt must reference writer subagent pipeline."
-    Assert-True ($mainJob.prompt.Length -lt 2000) "Main cron prompt must stay compact to avoid duplicating the full prompt."
-    Assert-True ($mainJob.executor.prompt -eq $mainJob.prompt) "Main cron executor prompt must match the compact top-level prompt."
-    Assert-True ($mainJob.executor.agentId -eq "agent-a") "Main cron executor must be agent-a."
-    $recoveryJob = $cronReference.jobs | Where-Object { $_.id -eq "studio_job_64" } | Select-Object -First 1
-    Assert-True ($null -ne $recoveryJob) "cron reference must include studio_job_64 recovery job."
-    Assert-True ($recoveryJob.schedule -eq "30 8 * * *") "Recovery cron schedule must be 08:30 JST."
-    Assert-True ($recoveryJob.enabled -eq $true) "Recovery cron reference must be enabled."
-    Assert-True ($recoveryJob.executor.agentId -eq "minimax") "Recovery cron executor must be minimax."
-    Assert-True ($recoveryJob.prompt -match "不重新生成简报") "Recovery cron prompt must forbid regenerating the brief."
-    Assert-True ($recoveryJob.prompt -match "不生成|不重新|不调用") "Recovery cron prompt must forbid regenerating or calling reviewer."
-    Assert-True ($cronReference.nextNum -eq 65) "cron reference nextNum must reserve the next job id after studio_job_64."
+    # Old studio_job_63 is now DEPRECATED (disabled), replaced by four-stage pipeline
+    $deprecatedOldMain = $cronReference.jobs | Where-Object { $_.id -eq "studio_job_63" } | Select-Object -First 1
+    Assert-True ($null -ne $deprecatedOldMain) "cron reference must include studio_job_63 (now deprecated)."
+    Assert-True ($deprecatedOldMain.enabled -eq $false) "Old studio_job_63 must be disabled (replaced by four-stage)."
+    Assert-True ($deprecatedOldMain.label -match "DEPRECATED") "Old studio_job_63 label must warn against re-enabling."
+    # Old studio_job_64 is now DEPRECATED (disabled), replaced by four-stage recovery
+    $deprecatedOldRecovery = $cronReference.jobs | Where-Object { $_.id -eq "studio_job_64" } | Select-Object -First 1
+    Assert-True ($null -ne $deprecatedOldRecovery) "cron reference must include studio_job_64 (now deprecated)."
+    Assert-True ($deprecatedOldRecovery.enabled -eq $false) "Old studio_job_64 must be disabled (replaced by four-stage)."
+    # New four-stage pipeline jobs
+    $collectorJob = $cronReference.jobs | Where-Object { $_.id -eq "studio_job_65" } | Select-Object -First 1
+    Assert-True ($null -ne $collectorJob) "cron reference must include studio_job_65 (Collector)."
+    Assert-True ($collectorJob.enabled -eq $true) "Collector job must be enabled."
+    Assert-True ($collectorJob.schedule -eq "0 8 * * *") "Collector schedule must be 08:00 JST."
+    Assert-True ($collectorJob.label -match "Collector") "Collector label must identify Stage 1."
+    Assert-True ($collectorJob.executor.agentId -eq "agent-a") "Collector executor must be agent-a."
+    Assert-True ($collectorJob.prompt -match "collector-runtime") "Collector prompt must reference collector-runtime.md."
+    $writerJob = $cronReference.jobs | Where-Object { $_.id -eq "studio_job_66" } | Select-Object -First 1
+    Assert-True ($null -ne $writerJob) "cron reference must include studio_job_66 (Writer/Sender)."
+    Assert-True ($writerJob.enabled -eq $true) "Writer/Sender job must be enabled."
+    Assert-True ($writerJob.schedule -eq "10 8 * * *") "Writer/Sender schedule must be 08:10 JST."
+    Assert-True ($writerJob.executor.agentId -eq "agent-a") "Writer/Sender executor must be agent-a."
+    Assert-True ($writerJob.prompt -match "writer-sender-runtime") "Writer/Sender prompt must reference writer-sender-runtime.md."
+    $supervisorJob = $cronReference.jobs | Where-Object { $_.id -eq "studio_job_67" } | Select-Object -First 1
+    Assert-True ($null -ne $supervisorJob) "cron reference must include studio_job_67 (GPT Supervisor)."
+    Assert-True ($supervisorJob.enabled -eq $true) "Supervisor job must be enabled."
+    Assert-True ($supervisorJob.schedule -eq "20 8 * * *") "Supervisor schedule must be 08:20 JST."
+    Assert-True ($supervisorJob.executor.agentId -eq "agent-a") "Supervisor executor must be agent-a."
+    Assert-True ($supervisorJob.prompt -match "gpt-supervisor-runtime") "Supervisor prompt must reference gpt-supervisor-runtime.md."
+    Assert-True ($supervisorJob.prompt -match "不是默认主任务|not a default") "Supervisor prompt must state it is not default main task."
+    $recoveryJob = $cronReference.jobs | Where-Object { $_.id -eq "studio_job_68" } | Select-Object -First 1
+    Assert-True ($null -ne $recoveryJob) "cron reference must include studio_job_68 (Recovery)."
+    Assert-True ($recoveryJob.enabled -eq $true) "Recovery job must be enabled."
+    Assert-True ($recoveryJob.schedule -eq "30 8 * * *") "Recovery schedule must be 08:30 JST."
+    Assert-True ($recoveryJob.executor.agentId -eq "minimax") "Recovery executor must be minimax."
+    Assert-True ($recoveryJob.prompt -match "不生成简报|不重新采集") "Recovery prompt must forbid regenerating the brief."
+    Assert-True ($cronReference.nextNum -eq 69) "cron reference nextNum must be 69 (after studio_job_68)."
     $deprecatedJob = $cronReference.jobs | Where-Object { $_.id -eq "studio_job_62" } | Select-Object -First 1
     Assert-True ($deprecatedJob.enabled -eq $false) "Deprecated studio_job_62 must remain disabled."
     Assert-True ($deprecatedJob.label -match "DEPRECATED") "Deprecated studio_job_62 label must warn against re-enabling."
@@ -934,7 +952,8 @@ try {
     Assert-True ($supervisorContent -match '不重复发送') "gpt-supervisor-runtime must forbid duplicate send."
     Assert-True ($supervisorContent -match '不绕过 validator') "gpt-supervisor-runtime must forbid bypassing validator."
 
-    $updateStatusContent2 = Get-Content -LiteralPath $updateDailyStatusScript -Raw -Encoding UTF8
+    $updateDailyBriefStatusScript = Join-Path $repoRoot "scripts\update-daily-brief-status.ps1"
+    $updateStatusContent2 = Get-Content -LiteralPath $updateDailyBriefStatusScript -Raw -Encoding UTF8
     Assert-True ($updateStatusContent2 -match 'PatchJsonFile') "update-daily-brief-status.ps1 must support -PatchJsonFile."
 
     # ============================================================
