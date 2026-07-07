@@ -25,5 +25,5 @@ report.md
 .claude/
 .claudian/
 
-# Planning and Progress
-planning-and-progress/
+# 忽略 issues 目录下的 planning-and-progress 文件夹
+issues/planning-and-progress/
