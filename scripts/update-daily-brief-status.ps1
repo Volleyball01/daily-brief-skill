@@ -118,6 +118,11 @@ else {
         sources_attempted   = 0
         sources_verified    = 0
         run_type            = "main"
+        collector_status    = "PENDING"
+        evidence_written    = $false
+        writer_status       = "PENDING"
+        supervisor_status   = "PENDING"
+        supervisor_action   = ""
     }
 }
 

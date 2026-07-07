@@ -1,0 +1,322 @@
+# Four-Stage Runtime Design
+
+## Overview
+
+The daily-brief runtime is split into four independent stages to reduce the
+risk of long-context final-write failures and to preserve verified evidence
+before writing.
+
+```text
+08:00 Collector
+  → 08:10 Writer/Sender
+  → 08:20 GPT Supervisor (conditional rescue)
+  → 08:30 Mechanical Recovery
+```
+
+Each stage is an independent cron job. Stages pass structured intermediate
+artifacts (evidence JSON files) rather than accumulating context in a single
+long session.
+
+---
+
+## Stage 1: 08:00 Collector
+
+### Purpose
+Collect weather, news, and Deep Reading from the web. Open final source
+pages. Produce structured evidence JSON files for downstream stages.
+
+### Inputs
+- `config/daily-runtime.config.json`
+
+### Outputs
+- `evidence/YYYY-MM-DD/weather.json`
+- `evidence/YYYY-MM-DD/news.json`
+- `evidence/YYYY-MM-DD/deep_reading.json`
+- `evidence/YYYY-MM-DD/sources.json`
+- `evidence/YYYY-MM-DD/collector-status.json`
+- Status update: sets `collector_status=DONE`, `evidence_written=true`
+
+### Allowed actions
+- Web search (bounded by configured budgets)
+- Web fetch (open and verify final source pages)
+- Write evidence JSON files
+- Call `update-daily-brief-status.ps1` with `-PatchJsonFile`
+
+### Forbidden actions
+- Write the final Markdown brief
+- Run the full validator on a non-existent brief
+- Send email
+- Decide `delivery_allowed`
+- Start reviewer subagent
+
+### Failure behavior
+- If weather fails: record partial evidence, continue with news and DR
+- If news collection fails completely: record empty items, do not fabricate
+- If Deep Reading fails: omit DR section (non-fatal)
+- On 429 rate limit: follow existing throttle/degrade policy
+- On collector failure: set `collector_status=FAIL`, leave `evidence_written=false`
+
+---
+
+## Stage 2: 08:10 Writer/Sender
+
+### Purpose
+Read structured evidence from Stage 1. Generate the final Markdown daily
+brief. Run post-write check, validator, and P0/P1 self-check. Send only
+when all gates pass.
+
+### Inputs
+- `config/daily-runtime.config.json`
+- `templates/daily-brief.md`
+- `evidence/YYYY-MM-DD/*.json` (from Collector)
+
+### Outputs
+- `YYYY-MM/YYYY-MM-DD-早间简报.md` (final brief)
+- Status update: sets `brief_written`, `validator_status`, `self_check_status`,
+  `gate_status`, `delivery_allowed`, `email_sent`
+
+### Allowed actions
+- Read evidence JSON files
+- Generate Markdown brief from evidence only
+- Run `scripts/test-brief-written.ps1` (post-write check)
+- Run `scripts/validate-daily-brief.ps1`
+- Perform one P0/P1 controller self-check (no new search, no subagents)
+- Send email when all gates pass
+- Call `update-daily-brief-status.ps1` with `-PatchJsonFile`
+
+### Forbidden actions
+- Perform broad web search
+- Re-fetch all sources (unless evidence is invalid)
+- Start reviewer subagent
+- Send when validator or self-check fails
+- Create extra reports on success
+
+### Failure behavior
+- If evidence is missing: set `writer_status=BLOCKED`, leave
+  `delivery_allowed=false`, let GPT Supervisor decide
+- If validator fails after one repair attempt: block delivery, write
+  `YYYY-MM-DD-早间简报-故障报告.md`
+- If self-check finds P0/P1 issue: block delivery, write fault report
+- If email send fails: keep file, do not retry in this stage
+
+---
+
+## Stage 3: 08:20 GPT Supervisor
+
+### Purpose
+Conditional strong-model rescue supervisor. This is NOT a second default
+main task. It only acts when earlier stages clearly failed or produced
+no output.
+
+### Inputs
+- Status JSON (from status root)
+- Evidence JSON files (if Collector succeeded)
+- `config/daily-runtime.config.json`
+
+### Outputs
+- Same as Writer/Sender (if emergency generation is triggered)
+- Status update: sets `supervisor_status`, `supervisor_action`
+
+### Decision tree
+
+```text
+1. If email_sent=true:
+   exit. Do not rewrite. Do not resend.
+
+2. If brief exists, validator_status=PASS, gate_status=SENDABLE,
+   delivery_allowed=true:
+   do not rewrite. Leave for recovery / send-if-ready.
+
+3. If evidence exists and brief is missing:
+   generate brief from evidence only.
+   run post-write check, validator, P0/P1 self-check.
+   send only if gates pass.
+
+4. If evidence exists but is partial:
+   decide whether a shorter verified brief is safe.
+   if safe, write shorter brief and run gates.
+   if unsafe, mark manual review required.
+
+5. If no evidence exists and previous jobs clearly failed or stalled:
+   one emergency full-run is allowed only if configured.
+   still must pass validator and self-check before sending.
+
+6. If email was already sent:
+   exit safely.
+```
+
+### Allowed actions
+- Read status and evidence files
+- Generate brief from evidence in a short-context run
+- Run full validator and P0/P1 self-check
+- Send email only when all gates pass
+- Perform one emergency full-run (only when configured, and both prior
+  stages clearly failed)
+
+### Forbidden actions
+- Blindly repeat the full workflow every day
+- Send if `email_sent=true`
+- Bypass validator or self-check
+- Overwrite an already-valid sent brief
+- Convert itself into the primary daily workflow
+
+---
+
+## Stage 4: 08:30 Mechanical Recovery
+
+### Purpose
+Existing mechanical recovery behavior. Checks status, re-validates existing
+brief files, calls `send-if-ready.ps1` only when status is already SENDABLE,
+notifies on failure.
+
+### Inputs
+- Status JSON
+- Brief file (if it exists)
+
+### Outputs
+- Status cleanup (delete on success)
+- Desktop notification (on failure)
+- `send-if-ready` call (only when prior content approval exists)
+
+### Allowed actions
+- Check status files
+- Re-validate existing brief files
+- Call `send-if-ready.ps1` only when gate_status=SENDABLE and
+  delivery_allowed=true
+- Delete status on successful send
+- Keep status + notify on failure
+
+### Forbidden actions
+- Regenerate content
+- Re-search sources
+- Perform content P0/P1 review
+- Infer approval from validator alone
+- Rewrite the brief
+- Auto-send without prior content approval
+
+---
+
+## Evidence File Schemas
+
+### weather.json
+
+```json
+{
+  "date": "2026-07-07",
+  "location": "大阪府八尾市",
+  "weather": "阴转晴",
+  "high_temp": 31.1,
+  "low_temp": 21.5,
+  "precipitation": "午前 30% → 午后 20%",
+  "warning": "大阪府八尾市当前无发布中的警报或注意报",
+  "umbrella_advice": "无需带伞",
+  "sources": [
+    {
+      "name": "tenki.jp",
+      "url": "https://tenki.jp/...",
+      "supporting_fact": "07日07:00発表 最高31.1℃/最低21.5℃"
+    }
+  ]
+}
+```
+
+### news.json
+
+```json
+{
+  "date": "2026-07-07",
+  "items": [
+    {
+      "title": "新闻标题",
+      "summary": "一句话摘要",
+      "source_name": "Reuters",
+      "url": "https://reuters.com/...",
+      "published_at": "2026-07-07T03:00:00Z",
+      "supporting_fact": "正文关键事实",
+      "verified": "YES"
+    }
+  ]
+}
+```
+
+### deep_reading.json
+
+```json
+{
+  "date": "2026-07-07",
+  "item": {
+    "title": "推荐标题",
+    "source_name": "The Conversation",
+    "url": "https://theconversation.com/...",
+    "published_at": "2026-07-05",
+    "article_type": "政策分析",
+    "reason": "用可靠调查数据解释一项长期社会变化",
+    "use_case": "公共政策与科技社会影响学习",
+    "verified": "YES"
+  }
+}
+```
+
+Or null when no Deep Reading is available:
+
+```json
+{
+  "date": "2026-07-07",
+  "item": null
+}
+```
+
+### sources.json
+
+```json
+{
+  "weather_sources": [...],
+  "news_sources": [...],
+  "deep_reading_sources": [...]
+}
+```
+
+### collector-status.json
+
+```json
+{
+  "collector_status": "DONE",
+  "weather_collected": true,
+  "news_collected": true,
+  "deep_reading_collected": true,
+  "sources_verified": 6,
+  "sources_attempted": 8,
+  "rate_limit_events": 0,
+  "degraded_mode": false,
+  "completed_at": "2026-07-07T08:01:52+09:00"
+}
+```
+
+---
+
+## Status Fields
+
+New status fields for the four-stage design:
+
+| Field | Values | Description |
+|-------|--------|-------------|
+| `collector_status` | `PENDING` / `DONE` / `FAIL` | Collector stage result |
+| `evidence_written` | `true` / `false` | Whether evidence files were written |
+| `writer_status` | `PENDING` / `PASS` / `FAIL` / `BLOCKED` | Writer/Sender stage result |
+| `supervisor_status` | `PENDING` / `PASS` / `FAIL` / `SKIPPED` | GPT Supervisor result |
+| `supervisor_action` | string | Description of supervisor action taken |
+
+## Gate Flow
+
+```text
+Collector → evidence written
+    ↓
+Writer/Sender → post-write check → validator PASS → P0/P1 self-check PASS → send
+    ↓ (if Writer fails or brief missing)
+Supervisor → checks evidence → conditional generation → same gates → send
+    ↓ (if all stages fail to produce sendable brief)
+Recovery → mechanical checks → notify or send-if-ready
+```
+
+The validator remains the **hard gate**. No email is sent without
+validator PASS.

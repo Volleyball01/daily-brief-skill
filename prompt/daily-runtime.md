@@ -1,7 +1,16 @@
 # daily-runtime.md
 
-> 用途：08:00 JST 每日早间简报主任务运行时短指令。
+> 用途：08:00 JST 每日早间简报主任务运行时短指令（legacy 合并式入口）。
 > 本文件只保留 routine run 必需规则。维护说明、架构说明、历史背景请看 SKILL.md 和 docs，不在 routine run 中读取。
+>
+> **注：新四阶段生产设计已部署。**
+> 新生产运行时请使用：
+> - `prompt/collector-runtime.md`    — 08:00 数据采集
+> - `prompt/writer-sender-runtime.md` — 08:10 写作与发送
+> - `prompt/gpt-supervisor-runtime.md` — 08:20 条件救援
+> - `prompt/recovery-policy.md`      — 08:30 机械故障恢复
+>
+> 当前文件保留为 legacy 兼容入口，未完成四阶段切换前仍可用。
 
 ## 1. 时间与日期
 
