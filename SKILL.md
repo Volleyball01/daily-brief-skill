@@ -24,12 +24,22 @@ Runtime note: this repository is not the live HanaAgent runtime database. Treat 
 
 ### Agents
 
-- Main controller: Agent A（agent-a）— current production controller. Do not change the controller without explicit config/profile update, tests, and runtime sync.
+The production runtime uses a four-stage pipeline:
+
+| Stage | Agent | Prompt |
+|-------|-------|--------|
+| 08:00 Collector | Agent A | `prompt/collector-runtime.md` |
+| 08:10 Writer/Sender | Agent A | `prompt/writer-sender-runtime.md` |
+| 08:20 GPT Supervisor (conditional rescue) | Agent A | `prompt/gpt-supervisor-runtime.md` |
+| 08:30 Mechanical Recovery | Agent B | `prompt/recovery-policy.md` |
+
+- Main controller (Collector + Writer/Sender): Agent A（agent-a）. Do not change the controller without explicit config/profile update, tests, and runtime sync.
 - Routine daily reviewer: none. Do not invoke a blocking daily reviewer subagent.
-- Controller performs one P0/P1 self-check after validator `PASS`.
+- Controller performs one P0/P1 self-check after validator `PASS`. This applies to Writer/Sender and GPT Supervisor.
 - Formal delivery gate: validator `PASS` is the **hard gate** (required). Controller self-check is limited to P0/P1 blockers and must not start subagents.
 - Writing mode follows `writer_pipeline.mode` in config. In `inline` mode, the controller writes the brief directly and must not invoke writer subagents. In `pipeline` mode, use primary writer → fallback writer → controller self-writing; each external writer is invoked at most once with zero retry.
 - Writer subagent invocation applies only in `pipeline` mode: pass only `agent` (agent-a primary writer / agent-c fallback writer). Do NOT pass `model`. Each target agent uses its own default model. The writer config's `model` field is intentionally null; do not attempt to read or assemble it from provider/id fragments.
+- GPT Supervisor is **not** a second default main task. It is a conditional rescue supervisor that checks status and evidence before acting. It does not bypass validator or self-check.
 
 ### Gate Rules
 
@@ -139,6 +149,24 @@ Routine 08:00 delivery must not start reviewer subagents. If a future workflow e
 - After each run, write a status file to `status.root/YYYY-MM-DD.json` with the full status schema (see below).
 - Recovery (08:30) and recovery sub-actions are documented in `prompt/recovery-policy.md`.
 
+### Evidence
+
+Evidence JSON files are the structured intermediate artifact between
+collection (Stage 1) and writing (Stage 2). They live in:
+
+```text
+evidence/YYYY-MM-DD/
+  weather.json
+  news.json
+  deep_reading.json
+  sources.json
+  collector-status.json
+```
+
+Evidence is written by Collector, read by Writer/Sender and GPT Supervisor.
+It is not embedded in the status JSON. See `docs/four-stage-runtime-design.md`
+for complete schemas.
+
 ### Status Schema
 
 ```json
@@ -163,7 +191,12 @@ Routine 08:00 delivery must not start reviewer subagents. If a future workflow e
   "rate_limit_events": 0,
   "sources_attempted": 0,
   "sources_verified": 0,
-  "run_type": "main"
+  "run_type": "main",
+  "collector_status": "PENDING",
+  "evidence_written": false,
+  "writer_status": "PENDING",
+  "supervisor_status": "PENDING",
+  "supervisor_action": ""
 }
 ```
 
@@ -183,6 +216,11 @@ Field semantics:
 - `sources_attempted`: count of candidate source pages the agent attempted to open.
 - `sources_verified`: count of candidate source pages that were successfully opened and used for verification.
 - `run_type`: `"main"` for the 08:00 daily cron; `"recovery"` for the 08:30 recovery cron.
+- `collector_status`: `DONE` / `FAIL` / `PENDING`. Stage 1 collector status.
+- `evidence_written`: `true` / `false`. Whether evidence files exist for this date.
+- `writer_status`: `PASS` / `FAIL` / `BLOCKED` / `PENDING`. Stage 2 writer/sender status.
+- `supervisor_status`: `PASS` / `FAIL` / `SKIPPED` / `PENDING`. Stage 3 supervisor status.
+- `supervisor_action`: string describing the supervisor decision taken.
 
 ### Recovery (08:30 cron job)
 

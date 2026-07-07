@@ -883,6 +883,61 @@ try {
     Assert-True (Test-Path -LiteralPath $dpFaultFile) "Delete policy: fault report md must NOT be deleted."
 
     # ============================================================
+    # New: Evidence Config, Four-Stage Prompts, and Scripts
+    # ============================================================
+    Assert-True ($config.evidence.enabled -eq $true) "evidence.enabled must be true."
+    Assert-True (-not [string]::IsNullOrWhiteSpace($config.evidence.root)) "evidence.root must be non-empty."
+    Assert-True (-not [string]::IsNullOrWhiteSpace($config.evidence.files.weather)) "evidence.files.weather must exist."
+    Assert-True (-not [string]::IsNullOrWhiteSpace($config.evidence.files.news)) "evidence.files.news must exist."
+    Assert-True (-not [string]::IsNullOrWhiteSpace($config.evidence.files.deep_reading)) "evidence.files.deep_reading must exist."
+    Assert-True (-not [string]::IsNullOrWhiteSpace($config.evidence.files.sources)) "evidence.files.sources must exist."
+    Assert-True (-not [string]::IsNullOrWhiteSpace($config.evidence.files.collector_status)) "evidence.files.collector_status must exist."
+
+    Assert-True ($config.status.fields -contains "collector_status") "Status fields must include collector_status."
+    Assert-True ($config.status.fields -contains "evidence_written") "Status fields must include evidence_written."
+    Assert-True ($config.status.fields -contains "writer_status") "Status fields must include writer_status."
+    Assert-True ($config.status.fields -contains "supervisor_status") "Status fields must include supervisor_status."
+    Assert-True ($config.status.fields -contains "supervisor_action") "Status fields must include supervisor_action."
+
+    $runtimeConfigPath2 = Join-Path $repoRoot "config\daily-runtime.config.json"
+    $runtimeConfig2 = Get-Content -LiteralPath $runtimeConfigPath2 -Raw -Encoding UTF8 | ConvertFrom-Json
+    $runtimeEvidenceEnabled = ($runtimeConfig2.PSObject.Properties.Name -contains "evidence") -and $runtimeConfig2.evidence.enabled -eq $true
+    Assert-True $runtimeEvidenceEnabled "Runtime config must have evidence.enabled = true."
+
+    $hasPostWriteCheck = ($runtimeConfig2.PSObject.Properties.Name -contains "post_write_check")
+    Assert-True $hasPostWriteCheck "Runtime config must have post_write_check section."
+
+    $collectorPrompt = Join-Path $repoRoot "prompt\collector-runtime.md"
+    $writerSenderPrompt = Join-Path $repoRoot "prompt\writer-sender-runtime.md"
+    $gptSupervisorPrompt = Join-Path $repoRoot "prompt\gpt-supervisor-runtime.md"
+    Assert-True (Test-Path -LiteralPath $collectorPrompt) "collector-runtime.md must exist."
+    Assert-True (Test-Path -LiteralPath $writerSenderPrompt) "writer-sender-runtime.md must exist."
+    Assert-True (Test-Path -LiteralPath $gptSupervisorPrompt) "gpt-supervisor-runtime.md must exist."
+
+    $fourStageDoc = Join-Path $repoRoot "docs\four-stage-runtime-design.md"
+    Assert-True (Test-Path -LiteralPath $fourStageDoc) "four-stage-runtime-design.md must exist."
+
+    $postWriteScript = Join-Path $repoRoot "scripts\test-brief-written.ps1"
+    Assert-True (Test-Path -LiteralPath $postWriteScript) "test-brief-written.ps1 must exist."
+
+    $collectorContent = Get-Content -LiteralPath $collectorPrompt -Raw -Encoding UTF8
+    Assert-True ($collectorContent -match '不写入最终 Markdown 简报|不写入最终简报') "collector-runtime must forbid writing final brief."
+    Assert-True ($collectorContent -match '不运行正式 validator|不运行 validator') "collector-runtime must forbid running validator."
+    Assert-True ($collectorContent -match '不发送邮件') "collector-runtime must forbid sending email."
+
+    $writerSenderContent = Get-Content -LiteralPath $writerSenderPrompt -Raw -Encoding UTF8
+    Assert-True ($writerSenderContent -match '证据文件不存在|证据缺失|evidence') "writer-sender-runtime must handle missing evidence."
+    Assert-True ($writerSenderContent -match '不进行网络搜索') "writer-sender-runtime must forbid web search."
+
+    $supervisorContent = Get-Content -LiteralPath $gptSupervisorPrompt -Raw -Encoding UTF8
+    Assert-True ($supervisorContent -match '不是默认主任务') "gpt-supervisor-runtime must state it is not a default main task."
+    Assert-True ($supervisorContent -match '不重复发送') "gpt-supervisor-runtime must forbid duplicate send."
+    Assert-True ($supervisorContent -match '不绕过 validator') "gpt-supervisor-runtime must forbid bypassing validator."
+
+    $updateStatusContent2 = Get-Content -LiteralPath $updateDailyStatusScript -Raw -Encoding UTF8
+    Assert-True ($updateStatusContent2 -match 'PatchJsonFile') "update-daily-brief-status.ps1 must support -PatchJsonFile."
+
+    # ============================================================
     # M1/M2: Runtime Optimization Tests
     # ============================================================
 
@@ -904,6 +959,7 @@ try {
     Assert-True ($dailyRuntime -match '今日寄语.*中文') "daily-runtime must require Chinese for today's message."
     Assert-True ($dailyRuntime -match '失败.*降级') "daily-runtime must define failure degradation."
     Assert-True ($dailyRuntime.Length -lt (Get-Content -LiteralPath $skillPath -Raw -Encoding UTF8).Length) "daily-runtime must be shorter than SKILL.md."
+    Assert-True ($dailyRuntime -match '四阶段') "daily-runtime.md must mention four-stage design."
 
     # daily-runtime.config.json existence and content
     $runtimeConfigPath = Join-Path $repoRoot "config\daily-runtime.config.json"
