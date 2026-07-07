@@ -156,6 +156,25 @@ no output.
 - Perform one emergency full-run (only when configured, and both prior
   stages clearly failed)
 
+### Emergency full-run mode
+
+In this deployment, `config.supervisor.emergency_full_run.enabled=true`.
+
+This means the 08:20 GPT Supervisor may perform one emergency full-run only when Collector and Writer/Sender both failed or produced no usable evidence, and no email has been sent.
+
+This is a strong fallback path, not a daily second main task.
+
+The live runtime is expected to route this stage to a GPT-class model. The repository does not hardcode the exact model name; model selection is controlled by HanaAgent runtime / agent default configuration.
+
+Even in emergency full-run mode, the Supervisor must pass the same gates as Writer/Sender:
+
+- post-write check
+- validator PASS
+- P0/P1 self-check PASS
+- `gate_status=SENDABLE`
+- `delivery_allowed=true`
+- `email_sent != true`
+
 ### Forbidden actions
 - Blindly repeat the full workflow every day
 - Send if `email_sent=true`

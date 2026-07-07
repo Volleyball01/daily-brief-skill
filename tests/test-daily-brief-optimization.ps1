@@ -976,13 +976,18 @@ try {
     # ============================================================
     # New: Supervisor Config Assertions
     # ============================================================
-    Assert-True ($config.supervisor.emergency_full_run.enabled -eq $false) "Main config emergency full-run must default to disabled."
-    Assert-True ($config.supervisor.emergency_full_run.max_attempts -eq 1) "Main config emergency full-run max_attempts must be 1."
-    Assert-True ($runtimeConfig2.supervisor.emergency_full_run.enabled -eq $false) "Runtime config emergency full-run must default to disabled."
+    Assert-True ($config.supervisor.emergency_full_run.enabled -eq $true) "Emergency full-run should be enabled for GPT Supervisor strong fallback."
+    Assert-True ($config.supervisor.emergency_full_run.max_attempts -eq 1) "Emergency full-run max_attempts must remain 1."
+    Assert-True ($config.supervisor.emergency_full_run.model_runtime_note -match "GPT-class") "Supervisor model runtime note must mention GPT-class runtime routing."
+    Assert-True ($runtimeConfig2.supervisor.emergency_full_run.enabled -eq $true) "Runtime config emergency full-run must be enabled."
     Assert-True ($runtimeConfig2.supervisor.emergency_full_run.max_attempts -eq 1) "Runtime config emergency full-run max_attempts must be 1."
+    Assert-True ($runtimeConfig2.supervisor.emergency_full_run.model_runtime_note -match "GPT-class") "Runtime config supervisor model note must mention GPT-class."
 
     Assert-True ($supervisorContent -match 'emergency_full_run.*enabled') "GPT Supervisor prompt must reference emergency_full_run config gate."
-    Assert-True ($supervisorContent -match 'enabled=false|缺失|forbidden') "GPT Supervisor prompt must treat disabled emergency full-run as forbidden."
+    Assert-True ($supervisorContent -match 'enabled=false|缺失|forbidden|禁止') "GPT Supervisor prompt must define behavior when config disallows emergency full-run."
+    Assert-True ($supervisorContent -match "email_sent") "GPT Supervisor emergency full-run must guard against duplicate sends."
+    Assert-True ($supervisorContent -match "max_attempts") "GPT Supervisor prompt must mention max_attempts."
+    Assert-True ($supervisorContent -match "不是.*默认.*主任务|不是默认主任务|not.*default.*main") "GPT Supervisor must remain conditional rescue, not a daily second main task."
 
     # ============================================================
     # New: Cleanup Config Assertions

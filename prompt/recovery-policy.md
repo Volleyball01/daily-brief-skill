@@ -7,7 +7,7 @@
 
 Recovery 负责：
 - 检查今日状态文件，判断是否需要补发。
-- 成功发送后删除状态文件（只删 `status.json`，不删正式简报 `.md`，不删故障报告 `.md`）。
+- 成功发送后按 Success Cleanup policy 清理当日中间产物，并最后删除状态文件；永不删除正式简报或故障报告。
 - 可发送但未发送时调用 `send-if-ready.ps1` 补发。
 - 小故障（标题日期、占位符、缺失栏目）尝试一次机械修复。
 - reviewer 或 gate 仍为 pending 时，只能做机械复检；validator 通过不等于内容无 P0/P1，不能自动补发。

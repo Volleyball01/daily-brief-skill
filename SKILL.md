@@ -144,7 +144,9 @@ Routine 08:00 delivery must not start reviewer subagents. If a future workflow e
 - For the current run/date, create exactly one final artifact:
   - success: `YYYY-MM-DD-早间简报.md`
   - failure: `YYYY-MM-DD-早间简报-故障报告.md`
-- The **status JSON file** under `status.root` is the sole metadata artifact. Do not create other metadata files.
+- The **status JSON file** under `status.root` is the sole run-state metadata artifact.
+- Evidence JSON files under `evidence/YYYY-MM-DD/` are the approved same-day intermediate artifacts between Collector, Writer/Sender, and GPT Supervisor.
+- Do not create any other metadata files.
 - Do not delete, archive, rename, or modify briefs or reports from other dates.
 - After each run, write a status file to `status.root/YYYY-MM-DD.json` with the full status schema (see below).
 - Recovery (08:30) and recovery sub-actions are documented in `prompt/recovery-policy.md`.

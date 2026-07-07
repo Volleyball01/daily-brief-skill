@@ -95,6 +95,8 @@ long-context final-write failures and preserve verified evidence:
 | 08:20 | GPT Supervisor (conditional rescue) | Agent A | `prompt/gpt-supervisor-runtime.md` |
 | 08:30 | Mechanical Recovery | Agent B | `prompt/recovery-policy.md` |
 
+The 08:20 GPT Supervisor is intended to be backed by a stronger GPT-class model in live runtime. In this repository, model routing is intentionally not hardcoded; the runtime agent configuration decides whether it uses a full or mini model.
+
 Structured evidence files (`evidence/YYYY-MM-DD/*.json`) are the boundary
 between collection and writing. The validator remains the hard gate. The
 P0/P1 self-check remains required before delivery.
@@ -155,16 +157,20 @@ The validator remains the **hard gate**: validator failure always blocks deliver
 Run from this repository root:
 
 ```powershell
+pwsh -File .\tests\test-status-update-contract.ps1
+pwsh -File .\tests\test-brief-written.ps1
 pwsh -File .\tests\test-daily-brief-optimization.ps1
 git diff --check
 ```
 
 Expected result:
 
-- test script prints `PASS`
+- each test script prints `PASS`
 - `git diff --check` exits successfully
 
 Git may print Windows line-ending warnings; those are not validation failures.
+
+GitHub Actions runs the same PowerShell test suite on pull requests.
 
 ## Privacy Note
 
