@@ -25,8 +25,14 @@ sources.json      → 来源汇总
 1. 验证证据文件存在、内容完整。
 2. 从证据生成最终 Markdown 简报。
 3. 写入 `YYYY-MM/YYYY-MM-DD-早间简报.md`。
-4. 运行 `scripts/test-brief-written.ps1`（快速写入后验证）。
-5. 运行 `scripts/validate-daily-brief.ps1`（完整 validator）。
+4. 运行 post-write check：
+   ```powershell
+   pwsh -File <config.post_write_check.script> -FilePath <output_file> -ExpectedDate <YYYY-MM-DD>
+   ```
+5. 运行 validator：
+   ```powershell
+   pwsh -File <config.validator.path> -FilePath <output_file> -ExpectedDate <YYYY-MM-DD> -TimeZone <config.validator_timezone_id>
+   ```
 6. validator PASS 后，执行一次 P0/P1 自检（不搜索、不启动子代理、不重写全文）。
 7. 自检通过后发邮件；不通过则生成故障报告。
 
