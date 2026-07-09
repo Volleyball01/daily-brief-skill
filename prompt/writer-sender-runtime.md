@@ -8,6 +8,7 @@
 - 使用 JST 日期，所有日期字段统一。
 - 读取 `config/daily-runtime.config.json`。
 - 读取 `templates/daily-brief.md` 作为输出格式模板。
+- `docs/brief-style-policy.md` 是 Mandatory Chinese Polish Pass 的权威规则参考，本文件的规则与其保持一致。
 
 ## 输入
 
@@ -33,8 +34,17 @@ sources.json      → 来源汇总
    ```powershell
    pwsh -File <config.validator.path> -FilePath <output_file> -ExpectedDate <YYYY-MM-DD> -TimeZone <config.validator_timezone_id>
    ```
-6. validator PASS 后，执行一次 P0/P1 自检（不搜索、不启动子代理、不重写全文）。
-7. 自检通过后发邮件；不通过则生成故障报告。
+6. 如果 validator FAIL：
+   - 只修复同一个文件；
+   - 最多修复一次；
+   - 重跑 validator；
+   - 仍 FAIL 则生成故障报告，不发送。
+7. 如果 validator PASS：
+   - 执行 Mandatory Chinese Polish Pass（规则见 `docs/brief-style-policy.md` §4）。
+8. Mandatory Chinese Polish Pass 执行后：
+   - 如果没有发现问题：不修改文件，继续进入 P0/P1 自检。
+   - 如果进行了修改：必须重跑 validator；validator PASS 则继续 P0/P1 自检；validator FAIL 则进入修复/故障流程。
+9. P0/P1 自检通过后发邮件；不通过则生成故障报告。
 
 ## 禁止操作
 
@@ -43,6 +53,7 @@ sources.json      → 来源汇总
 - 不启动 reviewer subagent。
 - 不绕过 validator 或自检发送。
 - 不在成功路径上创建额外报告。
+- 不跳过 Mandatory Chinese Polish Pass。
 
 ## 证据缺失处理
 
