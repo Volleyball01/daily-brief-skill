@@ -13,7 +13,7 @@
 
 ### 3. 如果证据存在但简报缺失
 从证据文件生成简报，执行完整门禁流程：
-- post-write check → validator → P0/P1 自检 → 仅全通过时发送。
+- post-write check → validator → Mandatory Chinese Polish Pass（规则见 `docs/brief-style-policy.md` §4）→ P0/P1 自检 → 仅全通过时发送。
 
 ### 4. 如果证据存在但不完整
 判断是否能安全生成简短版简报：
@@ -40,8 +40,9 @@ Emergency full-run 执行后仍必须经过：
 
 1. post-write check
 2. validator
-3. P0/P1 self-check
-4. delivery gate
+3. Mandatory Chinese Polish Pass（规则见 `docs/brief-style-policy.md` §4）
+4. P0/P1 self-check
+5. delivery gate
 
 禁止：
 
@@ -63,3 +64,4 @@ Emergency full-run 执行后仍必须经过：
 - 不绕过 P0/P1 自检。
 - 不使用未核验的内容。
 - 不启动 reviewer subagent。
+- 不跳过 Mandatory Chinese Polish Pass。

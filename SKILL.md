@@ -13,8 +13,8 @@ Produce a concise Chinese Markdown brief using the configured local date, locati
 
 1. **Initialize**: read config and template; get system time; convert it to the configured timezone; derive every date-bearing value from that one local date.
 2. **Research and write**: collect weather, news, and Deep Reading with progressive search and compact verification records; save one output file.
-3. **Validate and self-check**: run the deterministic validator (hard gate), then perform the controller P0/P1 self-check; write status file.
-4. **Deliver**: send only the existing, non-empty file that passed the validator hard gate and has no P0/P1 self-check findings.
+3. **Validate, polish, and self-check**: run the deterministic validator hard gate, execute Mandatory Chinese Polish Pass, then perform the controller P0/P1 self-check; write status file.
+4. **Deliver**: send only the existing, non-empty file that passed the validator hard gate, completed Mandatory Chinese Polish Pass, and has no P0/P1 self-check findings.
 
 Do not repeat successful research. Stop each research module as soon as its target is met with adequate quality.
 
@@ -35,7 +35,7 @@ The production runtime uses a four-stage pipeline:
 
 - Main controller (Collector + Writer/Sender): Agent A（agent-a）— current production controller. Do not change the controller without explicit config/profile update, tests, and runtime sync.
 - Routine daily reviewer: none. Do not invoke a blocking daily reviewer subagent.
-- Controller performs one P0/P1 self-check after validator `PASS`. This applies to Writer/Sender and GPT Supervisor.
+- After validator `PASS`, the controller runs Mandatory Chinese Polish Pass, then performs one P0/P1 self-check. This applies to Writer/Sender and GPT Supervisor.
 - Formal delivery gate: validator `PASS` is the **hard gate** (required). Controller self-check is limited to P0/P1 blockers and must not start subagents.
 - Writing mode follows `writer_pipeline.mode` in config. In `inline` mode, the controller writes the brief directly and must not invoke writer subagents. In `pipeline` mode, use primary writer → fallback writer → controller self-writing; each external writer is invoked at most once with zero retry.
 - Writer subagent invocation applies only in `pipeline` mode: pass only `agent` (agent-a primary writer / agent-c fallback writer). Do NOT pass `model`. Each target agent uses its own default model. The writer config's `model` field is intentionally null; do not attempt to read or assemble it from provider/id fragments.
@@ -43,14 +43,15 @@ The production runtime uses a four-stage pipeline:
 
 ### Gate Rules
 
-- **Validator FAIL**: do not send. Generate fault report.
-- **Validator PASS + self-check PASS**: send.
-- **Validator PASS + self-check FAIL with any P0/P1**: do not send. Generate fault report.
+- **Validator FAIL**: 不发送，生成故障报告。
+- **Validator PASS → Mandatory Chinese Polish Pass**: 规则见 `docs/brief-style-policy.md` §4；如果修改了文件，必须重跑 validator。
+- **Polish complete + self-check PASS**: 发送。
+- **Polish complete + self-check FAIL with any P0/P1**: 不发送，生成故障报告。
 - Routine `reviewer_status` should be `SKIPPED` for compatibility; do not leave it `PENDING` after self-check completes.
 
 ### Controller P0/P1 Self-Check
 
-After validator `PASS`, the controller performs exactly one self-check before sending. The self-check must cover only P0/P1 issues:
+After validator `PASS` and Mandatory Chinese Polish Pass completes, the controller performs exactly one self-check before sending. The self-check must cover only P0/P1 issues:
 
 - correct date;
 - correct location;
@@ -376,15 +377,16 @@ Only P0/P1 issues block delivery. P2/P3 issues alone do not block and must not t
 
 1. Run validator first.
 2. Validator FAIL → fault report, no send.
-3. Validator PASS → controller performs one P0/P1 self-check without new search, subagents, or full rewrite.
-4. Self-check PASS → send.
-5. Self-check FAIL with P0/P1 → fault report, no send.
+3. Validator PASS → run Mandatory Chinese Polish Pass（规则见 `docs/brief-style-policy.md` §4）. If modifications were made, rerun validator; if validator FAIL, enter repair/fault flow.
+4. Validator PASS (or no modification needed) → controller performs one P0/P1 self-check without new search, subagents, or full rewrite.
+5. Self-check PASS → send.
+6. Self-check FAIL with P0/P1 → fault report, no send.
 
 ## Failure Policy
 
 - Insufficient verified content: publish fewer items, including zero.
 - Validator is the **hard gate**. Validator failure: repair and rerun once; if unresolved, do not deliver.
-- Controller P0/P1 self-check is required after validator `PASS`. If no P0/P1 is found, send; if any P0/P1 is found, do not send.
+- Controller P0/P1 self-check is required after validator `PASS` and Mandatory Chinese Polish Pass completes. If no P0/P1 is found, send; if any P0/P1 is found, do not send.
 - Save failure: do not deliver.
 - When the hard gate blocks formal delivery (unresolved validator failure or self-check P0/P1 failure), create `YYYY-MM-DD-早间简报-故障报告.md` containing date, weather collection status, news collection status, validator status, self-check status, compatible reviewer status, and the reason formal delivery was skipped.
 - If saving the failure report itself fails, do not attempt formal delivery; report through the calling task/system log only.

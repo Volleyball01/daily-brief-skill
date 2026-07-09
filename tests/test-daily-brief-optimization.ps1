@@ -295,7 +295,7 @@ try {
     Assert-True ($skill -match 'hard gate') "Skill must define validator as hard gate."
     Assert-True ($skill -match 'P0/P1 self-check') "Skill must define P0/P1 self-check."
     Assert-True ($skill -notmatch 'Formal delivery requires both validator `PASS` and MiniMax reviewer `PASS`') "Skill must not require both gates."
-    Assert-True ($skill -match 'Validator PASS \+ self-check PASS') "Skill must allow send after validator and self-check pass."
+    Assert-True ($skill -match 'Polish complete \+ self-check PASS') "Skill must allow send after polish and self-check pass."
 
     # Waiting strategy
     Assert-True ($skill -match '<hana-background-result>') "Skill must specify passive fallback waiting."
