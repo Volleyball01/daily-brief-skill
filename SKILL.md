@@ -14,7 +14,7 @@ Produce a concise Chinese Markdown brief using the configured local date, locati
 1. **Initialize**: read config and template; get system time; convert it to the configured timezone; derive every date-bearing value from that one local date.
 2. **Research and write**: collect weather, news, and Deep Reading with progressive search and compact verification records; save one output file.
 3. **Validate, polish, and self-check**: run the deterministic validator hard gate, execute Mandatory Chinese Polish Pass, then perform the controller P0/P1 self-check; write status file.
-4. **Deliver**: send only the existing, non-empty file that passed the validator hard gate and has no P0/P1 self-check findings.
+4. **Deliver**: send only the existing, non-empty file that passed the validator hard gate, completed Mandatory Chinese Polish Pass, and has no P0/P1 self-check findings.
 
 Do not repeat successful research. Stop each research module as soon as its target is met with adequate quality.
 
