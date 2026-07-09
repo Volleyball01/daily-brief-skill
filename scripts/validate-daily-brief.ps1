@@ -376,7 +376,8 @@ $placeholderPatterns = @(
     "为什么值得读",
     "可用于哪个方向",
     "https://example.com/article",
-    "来源：[来源名称](链接)"
+    "来源：[来源名称](链接)",
+    "一句中文的、温暖、具体、实用的话"
 )
 
 foreach ($pattern in $placeholderPatterns) {
@@ -389,7 +390,82 @@ if ($contentNormalized -match "\{\{deep_reading_[^}]+\}\}") {
     Add-Error "检测到未替换的 deep_reading 模板占位符。"
 }
 
-# 17. Self-check empty content checks
+# 17. Public body: no internal collection / process noise (HARD FAIL)
+#    Scan all content before "## 🔍 自检" for internal process words.
+$publicBodyNoiseKeywords = @(
+    'JS渲染',
+    'JS 渲染',
+    '交叉核验',
+    '采集过程',
+    '采集受限',
+    '页面受限',
+    '页面加载受限',
+    '抓取失败',
+    'fetch失败',
+    '无法访问',
+    '访问受限',
+    '工具调用',
+    '调试',
+    'debug'
+)
+
+$publicBody = ($contentNormalized -split "(?m)^## 🔍 自检", 2)[0]
+
+foreach ($keyword in $publicBodyNoiseKeywords) {
+    if ($publicBody -match [regex]::Escape($keyword)) {
+        Add-Error "公开正文包含内部采集/调试信息：$keyword。请移除过程说明，只保留用户可用结论。"
+        break
+    }
+}
+
+# 18. Motto: no Japanese kana characters
+#    The motto (## 💬 今日寄语) must be pure Chinese; kana detected = hard FAIL.
+$mottoSectionMatch = [regex]::Match(
+    $contentNormalized,
+    "(?ms)^## 💬 今日寄语\s*\n(?<body>.*?)(?=^##\s|\z)"
+)
+if ($mottoSectionMatch.Success) {
+    $mottoText = $mottoSectionMatch.Groups["body"].Value
+    $kanaMatches = [regex]::Matches($mottoText, '[\u3040-\u309F\u30A0-\u30FF]')
+    if ($kanaMatches.Count -gt 0) {
+        $kanaList = ($kanaMatches | ForEach-Object {
+            $char = $_.Value
+            $cp = [int][char]$char
+            $type = if ($cp -ge 0x3040 -and $cp -le 0x309F) { '平假名' } else { '片假名' }
+            "「$char」(U+$($cp.ToString('X4'))，$type)"
+        }) -join '、'
+        Add-Error "寄语中包含日语假名：$kanaList。请改为自然中文表达，例如将梅雨明け改为出梅/梅雨季结束，将热中症改为中暑。"
+    }
+}
+
+# 19. Motto: no long English fragments (HARD FAIL)
+#    The motto must use natural Chinese. Long English fragments are rejected.
+if ($mottoSectionMatch.Success) {
+    $mottoText = $mottoSectionMatch.Groups["body"].Value
+    # Conservative rule: continuous English fragment > ~30 chars
+    if ($mottoText -match '[A-Za-z][A-Za-z\s,.;:!?''''"()-]{30,}') {
+        Add-Error "今日寄语中包含较长英文片段。寄语应使用自然中文表达。"
+    }
+}
+
+# 20. Template rule leak in public body (HARD FAIL)
+#    Public body must not contain template rule explanations.
+$templateRuleLeaks = @(
+    '规则：',
+    '不解释数据来源',
+    '不解释采集过程',
+    'JS渲染等技术细节',
+    '只写预警内容'
+)
+
+foreach ($keyword in $templateRuleLeaks) {
+    if ($publicBody -match [regex]::Escape($keyword)) {
+        Add-Error "公开正文包含模板规则说明：$keyword。模板规则说明不是用户可见内容，请移除。"
+        break
+    }
+}
+
+# 21. Self-check empty content checks
 if ($contentNormalized -match "来源标题：\s*；") {
     Add-Warning "自检部分存在空的来源标题。"
 }
@@ -402,7 +478,7 @@ if ($contentNormalized -match "(?m)关键句或正文依据：\s*$") {
     Add-Warning "自检部分存在空的关键句或正文依据。"
 }
 
-# 18. Write status file if StatusRoot provided
+# 22. Write status file if StatusRoot provided
 if (-not [string]::IsNullOrWhiteSpace($StatusRoot)) {
     $dateForStatus = $ExpectedDate
     if ([string]::IsNullOrWhiteSpace($dateForStatus)) {
@@ -460,7 +536,7 @@ if (-not [string]::IsNullOrWhiteSpace($StatusRoot)) {
     [System.IO.File]::WriteAllText($statusFile, $json, [System.Text.UTF8Encoding]::new($false))
 }
 
-# 19. Output result
+# 23. Output result
 if ($errors.Count -eq 0) {
     Write-Output "PASS"
 

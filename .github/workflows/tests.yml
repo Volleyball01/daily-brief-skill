@@ -34,6 +34,9 @@ jobs:
       - name: Run daily brief contract tests
         run: pwsh -File .\tests\test-daily-brief-optimization.ps1
 
+      - name: Run validator expression guard tests
+        run: pwsh -File .\tests\test-validator-expression-guard.ps1
+
       - name: Check pull request whitespace
         if: github.event_name == 'pull_request'
         run: |
