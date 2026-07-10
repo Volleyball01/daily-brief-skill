@@ -177,9 +177,10 @@ try {
 
     $template = Get-Content -LiteralPath $templatePath -Raw -Encoding UTF8
     $templateNewsItems = [regex]::Matches($template, "(?m)^\d+\.\s+\*\*标题\*\*").Count
-    $templateSourceItems = [regex]::Matches($template, "(?m)^\d+\.\s+来源名｜").Count
     Assert-True ($templateNewsItems -eq 1) "Template must contain exactly one news example."
-    Assert-True ($templateSourceItems -ge 5) "Template must contain at least 5 compact source examples (1 weather + 4 news + 1 DR)."
+    Assert-True ($template -notmatch "## 🔍 自检") "Template must not expose a public self-check appendix."
+    Assert-True ($template -match "- 来源：\[来源名\]\(链接\)") "Template must place a named Markdown source link in the weather section."
+    Assert-True ($template -match "发生了什么.*为什么值得.*关注") "Template must guide news items to cover the event and its relevance."
     Assert-True ($template -match "## 📖 今日值得读") "Template must contain the Deep Reading section."
     foreach ($field in @("来源：", "类型：", "推荐理由：", "适合用途：")) {
         Assert-True ($template -match [regex]::Escape($field)) "Template is missing Deep Reading field: $field"
@@ -188,6 +189,23 @@ try {
     Assert-True ($template -notmatch "链接：") "Template must not use the old Deep Reading link field."
     Assert-True ($template -match "\{\{weather_icon\}\}") "Template must use the adaptive weather icon placeholder."
     Assert-True ($template -notmatch "<!--|-->") "Template must not contain HTML comments."
+
+    $writerRuntimePath = Join-Path $repoRoot "prompt\writer-sender-runtime.md"
+    $writerRuntime = Get-Content -LiteralPath $writerRuntimePath -Raw -Encoding UTF8
+    Assert-True ($writerRuntime -match "不写.*自检|不得.*自检") "Writer runtime must forbid the public self-check appendix."
+    Assert-True ($writerRuntime -match "发生了什么.*为什么值得.*关注") "Writer runtime must require event-then-relevance news writing."
+
+    $supervisorRuntimePath = Join-Path $repoRoot "prompt\gpt-supervisor-runtime.md"
+    $supervisorRuntime = Get-Content -LiteralPath $supervisorRuntimePath -Raw -Encoding UTF8
+    Assert-True ($supervisorRuntime -match "不写.*自检|不得.*自检") "Supervisor runtime must forbid the public self-check appendix."
+
+    $stylePolicyPath = Join-Path $repoRoot "docs\brief-style-policy.md"
+    $stylePolicy = Get-Content -LiteralPath $stylePolicyPath -Raw -Encoding UTF8
+    Assert-True ($stylePolicy -match "发生了什么.*为什么值得.*关注") "Style policy must define event-then-relevance news writing."
+    Assert-True ($stylePolicy -match "重排.*句序") "Style policy must permit clause reordering without changing facts."
+    Assert-True ($stylePolicy -match "## 5\. 中文表达清洗 Pass") "Style policy must number the Polish Pass as section 5."
+    Assert-True ($writerRuntime -match 'brief-style-policy\.md` §5') "Writer runtime must point to the Polish Pass section."
+    Assert-True ($supervisorRuntime -match 'brief-style-policy\.md` §5') "Supervisor runtime must point to the Polish Pass section."
 
     $prompt = Get-Content -LiteralPath $promptPath -Raw -Encoding UTF8
     foreach ($phase in @("A. 初始化", "B. 采集与写作", "B+. 写作模式", "C. 校验与 Controller P0/P1 自检", "D. 故障报告流程", "E. 发送", "F. 运行摘要")) {
@@ -417,6 +435,7 @@ try {
 - 降水概率：上午 10%，下午 20%
 - 带伞建议：无需带伞
 - 预警/注意报：无
+- 来源：[测试天气来源](https://example.com/weather)
 
 ## 📰 今日要闻
 
@@ -433,22 +452,6 @@ try {
 ## 💬 今日寄语
 
 把注意力留给今天真正重要的一件事。
-
-## 🔍 自检
-
-**时间检查：**
-- 当前 JST 日期：2026-06-05
-- 标题日期：2026-06-05
-- 文件名日期：2026-06-05
-
-**天气来源：**
-- 来源标题或页面关键信息：测试天气来源。
-
-**新闻来源：**
-1. 来源标题：测试新闻；正文依据：来源正文支持摘要。
-
-**深度阅读来源：**
-1. 来源标题：一篇值得阅读的政策分析；推荐依据：正文数据支持推荐理由。
 "@
     [System.IO.File]::WriteAllText($fixturePath, $fixture, [System.Text.UTF8Encoding]::new($false))
 
@@ -456,6 +459,23 @@ try {
     Assert-True ($LASTEXITCODE -eq 0) "Validator must accept one verified news item and one Deep Reading recommendation."
     Assert-True (($validatorOutput -join "`n") -notmatch "新闻条目少于 3 条") "Validator must not warn about an allowed low news count."
     Assert-True (($validatorOutput -join "`n") -match "^PASS") "Valid Deep Reading fixture must pass."
+
+    # Legacy delivered briefs used the old public self-check appendix for weather provenance.
+    # They remain readable and re-validatable, although new briefs must use a weather Markdown link.
+    $legacyFixture = $fixture -replace "(?m)^- 来源：\[测试天气来源\]\(https://example\.com/weather\)\s*$", ""
+    $legacyFixture += @"
+
+## 🔍 自检
+
+**天气来源：**
+1. [测试天气来源](https://example.com/weather)｜支持事实：天气/气温/降水/警报｜YES
+"@
+    [System.IO.File]::WriteAllText($fixturePath, $legacyFixture, [System.Text.UTF8Encoding]::new($false))
+    $legacyValidatorOutput = & $validatorPath -FilePath $fixturePath -ExpectedDate "2026-06-05" 2>&1
+    Assert-True ($LASTEXITCODE -eq 0) "Validator must continue to accept legacy briefs with a public self-check weather source."
+    Assert-True (($legacyValidatorOutput -join "`n") -match "^PASS") "Legacy brief must pass validator."
+
+    [System.IO.File]::WriteAllText($fixturePath, $fixture, [System.Text.UTF8Encoding]::new($false))
 
     foreach ($weatherHeading in @("## ☀️ 今日天气 — 大阪·八尾", "## ☔ 今日天气 — 大阪·八尾", "## 🌧 今日天气 — 大阪·八尾", "## 🌤 今日天气 — 大阪·八尾")) {
         $weatherHeadingFixture = $fixture -replace "(?m)^##\s+.*今日天气.*$", $weatherHeading
@@ -498,6 +518,7 @@ try {
 - 降水概率：数据暂无法获取
 - 带伞建议：请出门前再次确认
 - 预警/注意报：数据暂无法获取
+- 来源：[天气来源](https://example.com/weather)
 
 ## 📰 今日要闻
 
@@ -510,22 +531,6 @@ try {
 ## 💬 今日寄语
 
 先把今天能确认的事情做好。
-
-## 🔍 自检
-
-**时间检查：**
-- 当前 JST 日期：2026-06-06
-- 标题日期：2026-06-06
-- 文件名日期：2026-06-06
-
-**天气来源：**
-- 来源标题或页面关键信息：天气来源暂不可用。
-
-**新闻来源：**
-- 本次没有保留新闻条目。
-
-**深度阅读来源：**
-- 本次没有保留深度阅读条目。
 "@
     [System.IO.File]::WriteAllText($noNewsFixturePath, $noNewsFixture, [System.Text.UTF8Encoding]::new($false))
 

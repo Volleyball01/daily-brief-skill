@@ -115,8 +115,7 @@ $requiredSections = @(
     "## .*今日天气",
     "## 📰 今日要闻",
     "## 📖 今日值得读",
-    "## 💬 今日寄语",
-    "## 🔍 自检"
+    "## 💬 今日寄语"
 )
 
 foreach ($pattern in $requiredSections) {
@@ -125,7 +124,18 @@ foreach ($pattern in $requiredSections) {
     }
 }
 
-# 7. Template placeholders must not remain
+# 7. Weather source must be visible as a named Markdown link.
+$weatherSectionMatch = [regex]::Match(
+    $contentNormalized,
+    "(?ms)^##\s+.*今日天气[^\n]*\n(?<body>.*?)(?=^##\s|\z)"
+)
+$weatherContent = if ($weatherSectionMatch.Success) { $weatherSectionMatch.Groups["body"].Value } else { "" }
+$weatherSourcePattern = "(?m)^-\s+来源：\s*\[[^\]]+\]\(https?://[^)]+\)(?:\s*·\s*\[[^\]]+\]\(https?://[^)]+\))*\s*$"
+if ($weatherContent -notmatch $weatherSourcePattern) {
+    Add-Error "Weather section must include a named Markdown source link: - 来源：[来源名](URL)"
+}
+
+# 8. Template placeholders must not remain
 $placeholderPatterns = @(
     "YYYY年MM月DD日",
     "星期X",

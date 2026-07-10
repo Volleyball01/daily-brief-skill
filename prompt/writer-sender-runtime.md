@@ -25,6 +25,9 @@ sources.json      → 来源汇总
 
 1. 验证证据文件存在、内容完整。
 2. 从证据生成最终 Markdown 简报。
+   - 天气栏目保留一行命名 Markdown 来源链接；新闻和 Deep Reading 的来源链接嵌入各自正文条目。
+   - 新闻先说明发生了什么，再用一句自然中文点出为什么值得今天关注；不堆砌证据中所有数字或重复标题。
+   - 最终文件不得写入 `## 🔍 自检`、逐条核验表、裸 URL、`YES` 标记或其他内部证据记录；完整证据保留在 evidence JSON。
 3. 写入 `YYYY-MM/YYYY-MM-DD-早间简报.md`。
 4. 运行 post-write check：
    ```powershell
@@ -40,11 +43,13 @@ sources.json      → 来源汇总
    - 重跑 validator；
    - 仍 FAIL 则生成故障报告，不发送。
 7. 如果 validator PASS：
-   - 执行 Mandatory Chinese Polish Pass（规则见 `docs/brief-style-policy.md` §4）。
+   - 执行 Mandatory Chinese Polish Pass（规则见 `docs/brief-style-policy.md` §5）。
 8. Mandatory Chinese Polish Pass 执行后：
    - 如果没有发现问题：不修改文件，继续进入 P0/P1 自检。
    - 如果进行了修改：必须重跑 validator；validator PASS 则继续 P0/P1 自检；validator FAIL 则进入修复/故障流程。
 9. P0/P1 自检通过后发邮件；不通过则生成故障报告。
+
+`## 🔍 自检` 曾是旧模板中的公开来源附录；它与发送前的 P0/P1 自检不同。P0/P1 自检仍是必须执行的内部发送门禁，但不写入最终正文。
 
 ## 禁止操作
 

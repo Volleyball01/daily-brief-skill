@@ -13,7 +13,7 @@
 
 ### 3. 如果证据存在但简报缺失
 从证据文件生成简报，执行完整门禁流程：
-- post-write check → validator → Mandatory Chinese Polish Pass（规则见 `docs/brief-style-policy.md` §4）→ P0/P1 自检 → 仅全通过时发送。
+- post-write check → validator → Mandatory Chinese Polish Pass（规则见 `docs/brief-style-policy.md` §5）→ P0/P1 自检 → 仅全通过时发送。
 
 ### 4. 如果证据存在但不完整
 判断是否能安全生成简短版简报：
@@ -40,9 +40,11 @@ Emergency full-run 执行后仍必须经过：
 
 1. post-write check
 2. validator
-3. Mandatory Chinese Polish Pass（规则见 `docs/brief-style-policy.md` §4）
+3. Mandatory Chinese Polish Pass（规则见 `docs/brief-style-policy.md` §5）
 4. P0/P1 self-check
 5. delivery gate
+
+生成正式简报时，天气来源写在天气栏目中，新闻和 Deep Reading 来源嵌入正文。不得写入 `## 🔍 自检`、逐条核验表、裸 URL 或 `YES` 标记；这些内部证据已保留在 evidence JSON。P0/P1 self-check 仍必须执行，但不展示给读者。
 
 禁止：
 

@@ -44,7 +44,7 @@ The production runtime uses a four-stage pipeline:
 ### Gate Rules
 
 - **Validator FAIL**: 不发送，生成故障报告。
-- **Validator PASS → Mandatory Chinese Polish Pass**: 规则见 `docs/brief-style-policy.md` §4；如果修改了文件，必须重跑 validator。
+- **Validator PASS → Mandatory Chinese Polish Pass**: 规则见 `docs/brief-style-policy.md` §5；如果修改了文件，必须重跑 validator。
 - **Polish complete + self-check PASS**: 发送。
 - **Polish complete + self-check FAIL with any P0/P1**: 不发送，生成故障报告。
 - Routine `reviewer_status` should be `SKIPPED` for compatibility; do not leave it `PENDING` after self-check completes.
@@ -377,7 +377,7 @@ Only P0/P1 issues block delivery. P2/P3 issues alone do not block and must not t
 
 1. Run validator first.
 2. Validator FAIL → fault report, no send.
-3. Validator PASS → run Mandatory Chinese Polish Pass（规则见 `docs/brief-style-policy.md` §4）. If modifications were made, rerun validator; if validator FAIL, enter repair/fault flow.
+3. Validator PASS → run Mandatory Chinese Polish Pass（规则见 `docs/brief-style-policy.md` §5）. If modifications were made, rerun validator; if validator FAIL, enter repair/fault flow.
 4. Validator PASS (or no modification needed) → controller performs one P0/P1 self-check without new search, subagents, or full rewrite.
 5. Self-check PASS → send.
 6. Self-check FAIL with P0/P1 → fault report, no send.

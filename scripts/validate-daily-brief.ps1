@@ -207,8 +207,7 @@ if ($ExpectedDate -match "^(\d{4}-\d{2})-\d{2}$") {
 $requiredSections = @(
     "## 📰 今日要闻",
     "## 📖 今日值得读",
-    "## 💬 今日寄语",
-    "## 🔍 自检"
+    "## 💬 今日寄语"
 )
 
 foreach ($section in $requiredSections) {
@@ -234,6 +233,21 @@ foreach ($field in $weatherFields) {
     if ($contentNormalized -notmatch [regex]::Escape($field)) {
         Add-Warning "天气栏目可能缺少字段：$field"
     }
+}
+
+$weatherSectionMatch = [regex]::Match(
+    $contentNormalized,
+    "(?ms)^##\s+.*今日天气[^\n]*\n(?<body>.*?)(?=^##\s|\z)"
+)
+$weatherContent = if ($weatherSectionMatch.Success) { $weatherSectionMatch.Groups["body"].Value } else { "" }
+$weatherSourcePattern = "(?m)^-\s+来源：\s*\[[^\]]+\]\(https?://[^)]+\)(?:\s*·\s*\[[^\]]+\]\(https?://[^)]+\))*\s*$"
+$legacyWeatherSourcePattern = "(?ms)^## 🔍 自检.*?天气来源.*?\[[^\]]+\]\(https?://[^)]+\)"
+$hasLegacyWeatherSource = $contentNormalized -match $legacyWeatherSourcePattern
+if ($weatherContent -notmatch $weatherSourcePattern -and -not $hasLegacyWeatherSource) {
+    Add-Error "天气栏目必须包含命名 Markdown 来源链接：- 来源：[来源名](URL)。"
+}
+elseif ($weatherContent -notmatch $weatherSourcePattern) {
+    Add-Warning "旧版简报使用自检栏目中的天气来源；新简报应将来源移入天气栏目。"
 }
 
 # 11. News Markdown links

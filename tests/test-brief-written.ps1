@@ -42,6 +42,7 @@ $validFixture = @"
 - 降水概率：上午 10%，下午 20%
 - 带伞建议：无需带伞
 - 预警/注意报：无
+- 来源：[tenki.jp](https://example.com/weather)
 
 ## 📰 今日要闻
 
@@ -58,14 +59,6 @@ $validFixture = @"
 ## 💬 今日寄语
 
 把注意力留给今天真正重要的一件事。
-
-## 🔍 自检
-
-**天气来源：**
-1. 来源名｜URL｜支持事实：天气/气温/降水/警报｜YES
-
-**新闻来源：**
-1. 来源名｜URL｜支持事实：一句话｜YES
 "@
 
 $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
@@ -109,26 +102,37 @@ Assert-ExitCode $output4 1
 Assert-True (($output4 -join "`n") -match "最高 X℃") "Case 4: must detect placeholder: 最高 X℃"
 
 # ================================================================
-# Case 5: Missing required section fails
+# Case 5: Missing weather source fails
 # ================================================================
-Write-Output "=== Case 5: Missing self-check section fails ==="
-$noSelfCheck = $validFixture -replace "(?ms)^## 🔍 自检\s*\n.*$", ""
-$noSelfCheckFile = Join-Path $tempRoot "no-selfcheck.md"
-[System.IO.File]::WriteAllText($noSelfCheckFile, $noSelfCheck, $Utf8NoBom)
-$output5 = & $postWriteScript -FilePath $noSelfCheckFile -ExpectedDate "2026-07-07" 2>&1
+Write-Output "=== Case 5: Missing weather source fails ==="
+$noWeatherSource = $validFixture -replace "(?m)^- 来源：\[tenki\.jp\]\(https://example\.com/weather\)\s*$", ""
+$noWeatherSourceFile = Join-Path $tempRoot "no-weather-source.md"
+[System.IO.File]::WriteAllText($noWeatherSourceFile, $noWeatherSource, $Utf8NoBom)
+$output5 = & $postWriteScript -FilePath $noWeatherSourceFile -ExpectedDate "2026-07-07" 2>&1
 Assert-ExitCode $output5 1
-Assert-True (($output5 -join "`n") -match "自检") "Case 5: must mention missing self-check section"
+Assert-True (($output5 -join "`n") -match "天气来源|来源") "Case 5: must mention missing weather source"
 
 # ================================================================
-# Case 6: Wrong date fails
+# Case 6: Missing daily note fails
 # ================================================================
-Write-Output "=== Case 6: Wrong date fails ==="
+Write-Output "=== Case 6: Missing daily note fails ==="
+$noDailyNote = $validFixture -replace "(?ms)^## 💬 今日寄语\s*\n.*$", ""
+$noDailyNoteFile = Join-Path $tempRoot "no-daily-note.md"
+[System.IO.File]::WriteAllText($noDailyNoteFile, $noDailyNote, $Utf8NoBom)
+$output6 = & $postWriteScript -FilePath $noDailyNoteFile -ExpectedDate "2026-07-07" 2>&1
+Assert-ExitCode $output6 1
+Assert-True (($output6 -join "`n") -match "今日寄语") "Case 6: must mention missing daily note section"
+
+# ================================================================
+# Case 7: Wrong date fails
+# ================================================================
+Write-Output "=== Case 7: Wrong date fails ==="
 $wrongDateFile = Join-Path $tempRoot "wrong-date.md"
 $wrongDateFixture = $validFixture -replace "2026年07月07日", "2026年07月08日"
 [System.IO.File]::WriteAllText($wrongDateFile, $wrongDateFixture, $Utf8NoBom)
-$output6 = & $postWriteScript -FilePath $wrongDateFile -ExpectedDate "2026-07-07" 2>&1
-Assert-ExitCode $output6 1
-Assert-True (($output6 -join "`n") -match "日期|date") "Case 6: must mention date mismatch"
+$output7 = & $postWriteScript -FilePath $wrongDateFile -ExpectedDate "2026-07-07" 2>&1
+Assert-ExitCode $output7 1
+Assert-True (($output7 -join "`n") -match "日期|date") "Case 7: must mention date mismatch"
 
 # ================================================================
 # Summary

@@ -122,7 +122,7 @@
 1. 不启动 primary writer subagent。
 2. 不启动 fallback writer subagent。
 3. controller 基于 verified source bundle 直接生成完整候选正文。
-4. controller 自行写入完整的 `## 🔍 自检` 栏目。
+4. 天气来源写在天气栏目中；新闻和 Deep Reading 来源嵌入各自条目。
 5. 这不是降级兜底，而是当前配置指定的正式写作路径。
 
 ### `pipeline` 模式
@@ -166,28 +166,11 @@ Writer subagent 契约详见 `docs/writer-worker-contract.md`。pipeline 模式�
 
 违规则丢弃输出，进入下一 fallback。
 
-### B++. Controller 追加自检栏目
+### B++. 面向读者的来源展示
 
-`## 🔍 自检` 栏目始终由 controller 负责，必须在 validator 运行之前进入最终文件。
+正式简报只展示读者需要的命名 Markdown 链接：天气来源放在天气栏目，新闻和 Deep Reading 来源嵌入各自条目。不得追加 `## 🔍 自检`、逐条核验表、裸 URL 或 `YES/NO` 标记。
 
-**追加时机**：
-- `inline` 模式：controller 自行在正文中写入完整的 `## 🔍 自检`，不启动 writer，不额外追加重复栏目。
-- `pipeline` 模式的外部 writer 路线：外部 writer（Agent A / Agent C）产出的正文主体通过 sanity check 并写入文件后，controller 立即追加 `## 🔍 自检`。必须在 validator 运行之前完成。
-- `pipeline` 模式的主控自写路线：controller 自行在正文中写入完整的 `## 🔍 自检`，不额外追加。
-
-**追加内容**：基于 controller 采集阶段已验证的来源记录生成，包括：
-- **天气来源**：实际查询的天气页面与核验数据
-- **新闻来源**：每条新闻的标题、实际来源、核验结果（YES/NO）
-- **深度阅读来源**：推荐条目的来源与推荐依据
-
-**约束**：
-- `pipeline` 外部 writer 路线：使用 `edit` 工具在 `## 💬 今日寄语` 之后追加
-- `inline` 或 `pipeline` 主控自写路线：直接在正文中生成完整 `## 🔍 自检`，不得重复追加
-- 只使用采集阶段已打开/核验的来源，不补搜、不凭记忆编造
-- 最终文件中 `## 🔍 自检` 必须恰好出现一次
-- 如果 writer 输出意外包含 `## 🔍 自检`，视为 writer sanity check FAIL，进入下一 fallback
-
-**与 C 阶段 P0/P1 自检的区别**：B++ 是补全栏目——controller 把采集阶段的来源核验记录写成模板规定的 `## 🔍 自检` 栏目。C 阶段的 P0/P1 自检是发送门禁——检查最终文件有无空字段、占位符、日期错误、AI 过程文字等问题。两者不同，不混淆。
+采集阶段的来源页面、URL、支持事实和核验结果保留在 evidence JSON；它们是内部审计记录，不复制到读者收到的简报。C 阶段的 P0/P1 自检仍是必须执行的发送门禁，但不写入最终文件。
 
 ## C. 校验与 Controller P0/P1 自检
 
