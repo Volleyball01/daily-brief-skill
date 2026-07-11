@@ -5,7 +5,7 @@ param(
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $updateScript = Join-Path $repoRoot "scripts\update-daily-brief-status.ps1"
 
-$tempRoot = Join-Path $PSScriptRoot ".tmp"
+$tempRoot = Join-Path $PSScriptRoot ".tmp-status-contract"
 if (Test-Path -LiteralPath $tempRoot) {
     Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
@@ -23,6 +23,8 @@ function Assert-True {
         $script:allPassed = $false
     }
 }
+
+try {
 
 # ================================================================
 # Case 1: PatchJson still works (backward compatibility)
@@ -152,9 +154,16 @@ Assert-True ($status7.reviewer_detail -eq "系统内 agent 子进程调用稳定
 # ================================================================
 if ($allPassed) {
     Write-Output "PASS"
-    exit 0
 }
 else {
     Write-Output "FAIL"
-    exit 1
 }
+
+}
+finally {
+    if (-not $KeepTemp -and (Test-Path -LiteralPath $tempRoot)) {
+        Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+if ($allPassed) { exit 0 } else { exit 1 }

@@ -998,7 +998,7 @@ try {
     # New: Cleanup Config Assertions
     # ============================================================
     Assert-True ($null -ne $config.cleanup.success_cleanup) "cleanup.success_cleanup config must exist."
-    Assert-True ($config.cleanup.success_cleanup.enabled -eq $false) "Success cleanup must default to disabled (design only)."
+    Assert-True ($config.cleanup.success_cleanup.enabled -eq $true) "Success cleanup must be enabled."
     Assert-True ($config.cleanup.success_cleanup.delete_status_last -eq $true) "Success cleanup must delete status last."
     Assert-True ($config.cleanup.success_cleanup.require_email_sent -eq $true) "Success cleanup must require email_sent=true."
     Assert-True ($config.cleanup.success_cleanup.require_validator_pass -eq $true) "Success cleanup must require validator PASS."
@@ -1007,7 +1007,7 @@ try {
     Assert-True ($config.cleanup.success_cleanup.preserve_knowledge_indexes -eq $true) "Success cleanup must preserve knowledge indexes."
 
     Assert-True ($null -ne $runtimeConfig2.cleanup.success_cleanup) "Runtime config cleanup.success_cleanup must exist."
-    Assert-True ($runtimeConfig2.cleanup.success_cleanup.enabled -eq $false) "Runtime config success cleanup must default to disabled (design only)."
+    Assert-True ($runtimeConfig2.cleanup.success_cleanup.enabled -eq $true) "Runtime config success cleanup must be enabled."
 
     # ============================================================
     # New: Recovery Policy Success Cleanup Assertions
