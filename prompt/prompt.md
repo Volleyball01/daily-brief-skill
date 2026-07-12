@@ -64,12 +64,16 @@
 
 ### 新闻
 
-按渐进式预算搜索：
+按三语渐进式预算搜索（`news.query_limit`、`news.candidate_limit`）：
 
-1. 先从 `news.discovery_queries` 选择 `news.initial_query_limit` 条，优先覆盖日本、中国和综合国际新闻。
-2. 从结果中筛选候选并打开最终来源页面。只在首批不足时继续查询，最多执行 `news.query_limit` 条查询、打开 `news.candidate_limit` 个候选。
-3. 达到 `news.count_target` 且地区与主题分布合理后立即停止。`verification_queries` 只用于补找可靠原始来源，不默认全部执行。
-4. 每个候选只记录：简报标题、来源页面标题、URL、时间、一个简短支持事实、`YES / NO`。仅保留 `YES`，最多 `news.count_max` 条；允许少于目标或为零。
+1. 首轮从 `news.discovery_queries` 的 ja、zh、en 三个分桶各取第 1 条查询，共 3 条。三种语言都必须实际执行，不能只选其中两种。结果合并后按事件去重。
+2. 核验前粗排：只使用来源可靠性、标题新近程度、地区覆盖、事件级去重和潜在影响信号等低置信度信息决定打开顺序。禁止把搜索摘要当真、根据未打开页面排精确优先级。
+3. 首轮不足时检查补充触发条件（`candidate_pool_insufficient`、`priority_region_gap`、`high_impact_gap`），满足时最多执行 `supplement_queries.max_queries` 条补充查询。预算安全：`initial_query_limit + max_queries <= query_limit - 2`。
+4. 按粗排顺序逐个打开最终页面核验。核验后按实质性时效、已验证影响规模、历史性、系统性影响、来源支撑、地区与主题平衡（仅破平局）正式排序。
+5. 达到 `news.count_target` 后执行有限前瞻：最多再核验 `post_target_lookahead_limit` 个候选，更优候选替换最低排名项，不默认追加。
+6. 仅当已选 4 条均达标且新增候选为独立异常重大事件时，才可例外扩容到 5-6 条。地区缺口不能单独触发扩容。
+7. 时效性依据 `latest_substantive_update_at`：24 小时内 = current，24-72 小时 = recent（同等重要性下低于当日），超 72 小时无新进展 = stale 不入选，超 `hard_expiry_days` 天 = hard_expired（除非有新的重大实质性进展）。页面今天发布但只回顾旧事件不自动归为 current。
+8. 每个候选只记录：简报标题、来源页面标题、URL、时间、一个简短支持事实、`YES / NO`。仅保留 `YES`，最多 `news.count_max` 条；允许少于目标或为零。
 
 ### 阶段时间预算
 

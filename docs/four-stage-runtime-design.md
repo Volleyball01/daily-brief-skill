@@ -58,8 +58,45 @@ pages. Produce structured evidence JSON files for downstream stages.
 
 Writer/Sender can read the complete 4-file evidence set even if Deep Reading has not yet completed. Deep Reading is an optional enhancement, not a prerequisite for evidence handoff.
 
+### News search and selection flow
+
+Stage 1 Collector runs the following internal selection flow (does not change evidence file schemas):
+
+```text
+multilingual discovery (ja/zh/en, 1 query each)
+→ candidate clustering (event-level dedup)
+→ pre-verification rough sort (low-confidence signals only)
+→ conditional supplement queries (up to 2, only when triggered)
+→ sequential verification (open final pages one by one)
+→ post-verification formal ranking (verified facts only)
+→ limited lookahead after count_target (up to 2 more candidates)
+→ replacement of lowest-ranked selection (default)
+→ exceptional expansion to 5-6 (only for independent exceptional events)
+```
+
+### Search budgets
+- `initial_query_limit=3` (one per language)
+- `query_limit=8` (total, including supplements)
+- `candidate_limit=12`
+- Budget safety: `initial_query_limit + supplement_queries.max_queries(2) = 5 <= query_limit - 2` (at least 2 queries reserved for source replacement or verification recovery)
+
+### Selection policy
+- `preverify_sort=true`: rough sort before opening pages, using only low-confidence signals
+- `postverify_rerank=true`: formal ranking after page verification
+- `post_target_lookahead_limit=2`: verify up to 2 more candidates after reaching 4
+- `better_candidate_action=replace_lowest_ranked`: replace, not append
+- Expansion requires verified exceptional independent event; `region_gap` alone is insufficient
+
+### Timeliness
+- Use `latest_substantive_update_at` rather than publication date
+- `current`: substantive update within 24h
+- `recent`: substantive update within 24-72h (lower priority than current)
+- `stale`: no substantive update in 72h+ (not selected)
+- `hard_expired`: no substantive update in `hard_expiry_days` (7 days) without new major progress (excluded)
+- A page published today that only recaps old events is not automatically `current`
+
 ### Soft stop
-Once approximately `count_target` (≈4) verified news items satisfy all quality conditions, stop searching. Search budgets are ceilings, not quotas. Do not exhaust the budget looking for marginally better candidates. Fewer verified items are acceptable.
+Once approximately `count_target` (≈4) verified news items satisfy all quality conditions (after lookahead and replacement), stop searching. Search budgets are ceilings, not quotas. Do not exhaust the budget looking for marginally better candidates. Fewer verified items are acceptable.
 
 ### Allowed actions
 - Web search (bounded by configured budgets)

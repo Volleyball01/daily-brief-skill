@@ -320,17 +320,32 @@ For each candidate record:
 
 Only `YES` items enter the brief. Avoid aggregators, content farms, unclear reposts, unsupported social posts, duplicate stories, routine items framed as major news, and excessive topic or country concentration.
 
-### Soft Stop
+### Tri-Lingual First Round
 
-Search budgets are ceilings, not quotas. Stop searching once approximately `count_target` items meet all quality conditions:
+`discovery_queries` is organized by language buckets: ja, zh, en. The first round executes exactly one query per language (3 queries total). All three languages must execute. Results are merged and deduplicated by event (multiple sources for the same event are clustered), not by URL.
 
-- final page opened and directly supports the core fact
-- publication time available and within the expected window
-- source is a reliable primary outlet
-- no severe regional or topic overlap
-- sufficient for Writer/Sender to generate a credible brief
+### Pre-Verification Rough Sort
 
-Do not continue searching to exhaust the budget. Do not add marginal or stale items to fill a quota. Fewer verified items are better than quota filling.
+Before opening any final page, sort candidates using only low-confidence observable signals: source reliability, headline freshness, region coverage, event-level dedup, potential impact signals, and multi-source overlap. Prohibited: treating search snippets as confirmed facts, making precise importance rankings from unopened pages, and unbounded media-coverage searches. Rough sort decides opening order only, not final selection.
+
+### Conditional Supplement Queries
+
+After the first round, supplement queries are triggered only when at least one condition is met: `candidate_pool_insufficient`, `priority_region_gap`, or `high_impact_gap`. At most `max_queries` (2) supplement queries execute, with budget safety (`initial_query_limit + max_queries <= query_limit - 2`). Each supplement query is evaluated before deciding whether a second is needed.
+
+### Post-Verification Formal Ranking
+
+Only after final-page verification, rank candidates by: substantive timeliness, verified impact scale, historical significance, systemic influence, source support with independent corroboration, and region/topic balance (tiebreaker only). No fixed topic priority.
+
+### Soft Stop, Replacement, and Expansion
+
+Search budgets are ceilings, not quotas. After reaching `count_target` (4) verified items:
+
+1. **Limited lookahead**: Check if remaining rough-sorted candidates show signs of being clearly better than the current lowest-ranked selection. If so, verify up to `post_target_lookahead_limit` (2) more candidates.
+2. **Replace by default**: If a better candidate is found, replace the lowest-ranked selection. Do not add by default.
+3. **Exceptional expansion to 5-6**: Only allowed when all 4 selected items pass normal quality, the new item is an independent exceptional event meeting multiple high-importance anchors, and `region_gap` alone is insufficient. Maximum final count is `count_max`.
+4. **Timeliness** uses `latest_substantive_update_at`, not publication date. A page published today that only recaps old events is not automatically `current`. Events within 24h = `current`, 24-72h = `recent` (lower priority), over 72h without new development = `stale` (not selected). Beyond `hard_expiry_days` (7 days) without new major substantive progress = `hard_expired` (excluded; only re-enters if new major substantive progress emerges).
+
+Do not add marginal or stale items to fill a quota. Fewer verified items are better than quota filling.
 
 ### Evidence Quality Rules
 
