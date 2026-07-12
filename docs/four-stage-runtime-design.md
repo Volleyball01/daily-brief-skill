@@ -36,6 +36,31 @@ pages. Produce structured evidence JSON files for downstream stages.
 - `evidence/YYYY-MM-DD/collector-status.json`
 - Status update: sets `collector_status=DONE`, `evidence_written=true`
 
+### Execution priority
+1. Initialize and determine a single JST date.
+2. Weather collection — open final source pages, record evidence.
+3. News discovery and verification — search, open, verify candidates.
+4. Atomically write the complete consumable evidence set (all 4 files):
+   - `weather.json`
+   - `news.json`
+   - `deep_reading.json` (initial `item=null`)
+   - `sources.json` (initial `deep_reading_sources=[]`)
+5. Set `evidence_written=true` only after all 4 files are successfully written.
+6. Deep Reading — optional, bounded search.
+7. If a qualified Deep Reading item is found:
+   - Safely overwrite `deep_reading.json` (per atomic write contract);
+   - Safely overwrite `sources.json` with populated `deep_reading_sources`.
+8. If Deep Reading fails, finds nothing, or times out:
+   - Keep `item=null`;
+   - Keep `deep_reading_sources=[]`;
+   - Do not modify already-written files.
+9. Write `collector-status.json`, set `collector_status=DONE`.
+
+Writer/Sender can read the complete 4-file evidence set even if Deep Reading has not yet completed. Deep Reading is an optional enhancement, not a prerequisite for evidence handoff.
+
+### Soft stop
+Once approximately `count_target` (≈4) verified news items satisfy all quality conditions, stop searching. Search budgets are ceilings, not quotas. Do not exhaust the budget looking for marginally better candidates. Fewer verified items are acceptable.
+
 ### Allowed actions
 - Web search (bounded by configured budgets)
 - Web fetch (open and verify final source pages)
@@ -48,13 +73,43 @@ pages. Produce structured evidence JSON files for downstream stages.
 - Send email
 - Decide `delivery_allowed`
 - Start reviewer subagent
+- Fabricate evidence when collection fails
 
 ### Failure behavior
+
+Three distinct failure cases must be distinguished:
+
+#### Case A: Core 4-file evidence set write fails
+
+e.g. weather/news evidence cannot be generated, any single core JSON write fails, JSON validation fails, or the 4-file set is incomplete.
+
+- `evidence_written=false`
+- `collector_status=FAIL`
+- Writer/Sender must NOT be told evidence is usable.
+
+#### Case B: Core evidence set succeeds, Deep Reading fails or finds nothing
+
+Deep Reading failure is non-fatal and does not trigger overall Collector failure.
+
+- `evidence_written=true`
+- `deep_reading.json.item=null`
+- `sources.json.deep_reading_sources=[]`
+- `collector_status=DONE`
+
+#### Case C: Process interrupted after core set write, before status update
+
+e.g. process crash or timeout after step 5 but before step 9.
+
+- Core evidence files already exist and pass JSON validation — they must NOT be described as unwritten.
+- Status file may be incomplete or missing.
+- Writer/Supervisor may decide whether to proceed based on existing valid evidence.
+- Do not delete or corrupt the already-written 4-file set.
+
+#### Other failure scenarios
+
 - If weather fails: record partial evidence, continue with news and DR
 - If news collection fails completely: record empty items, do not fabricate
-- If Deep Reading fails: omit DR section (non-fatal)
 - On 429 rate limit: follow existing throttle/degrade policy
-- On collector failure: set `collector_status=FAIL`, leave `evidence_written=false`
 
 ---
 
@@ -280,6 +335,7 @@ Success cleanup is allowed only when all conditions are true:
       "source_name": "Reuters",
       "url": "https://reuters.com/...",
       "published_at": "2026-07-07T03:00:00Z",
+      "region": "日本",
       "supporting_fact": "正文关键事实",
       "verified": "YES"
     }
@@ -305,7 +361,7 @@ Success cleanup is allowed only when all conditions are true:
 }
 ```
 
-Or null when no Deep Reading is available:
+When weather and news are completed before Deep Reading, the initial evidence set is written with:
 
 ```json
 {
@@ -314,15 +370,21 @@ Or null when no Deep Reading is available:
 }
 ```
 
+As a placeholder. If Deep Reading succeeds later, this file is atomically replaced with a populated version. If it fails or times out, `item: null` remains — this is a valid outcome and does not block Writer/Sender.
+
 ### sources.json
+
+Early evidence set writing (`deep_reading_sources: []`):
 
 ```json
 {
   "weather_sources": [...],
   "news_sources": [...],
-  "deep_reading_sources": [...]
+  "deep_reading_sources": []
 }
 ```
+
+When Deep Reading completes later, `sources.json` is atomically updated with populated `deep_reading_sources`.
 
 ### collector-status.json
 

@@ -160,6 +160,7 @@ Run from this repository root:
 pwsh -File .\tests\test-status-update-contract.ps1
 pwsh -File .\tests\test-brief-written.ps1
 pwsh -File .\tests\test-daily-brief-optimization.ps1
+pwsh -File .\tests\test-validator-expression-guard.ps1
 git diff --check
 ```
 

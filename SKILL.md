@@ -89,6 +89,17 @@ The purpose of these rules is to prevent short-window request bursts that trigge
 
 Throttle parameters should not be set to `0` as an implicit off-switch. Use `enabled: false` in the throttle config for prompt-level rollback — the agent skips active throttling steps but all other rules remain in force.
 
+### Four Distinct Mechanisms
+
+Do not conflate `time_budget`, `search budget`, `throttle`, and `soft stop`:
+
+- **time_budget**: controls whether phase-level time cutoffs exist (e.g. skip Deep Reading after N seconds).
+- **search budget**: controls the maximum number of queries and candidates (e.g. `query_limit`, `candidate_limit`).
+- **throttle**: protects external search services and source websites from excessive request rates (429 handling, batch pacing).
+- **soft stop**: actively stops searching when sufficient quality is reached, without exhausting the budget.
+
+These mechanisms serve different purposes and operate independently.
+
 ### Phase Guardrails (Time Budget)
 
 Time budget is controlled by `time_budget.active_profile` in config. Writer subagent invocation, when pipeline mode is active, is never constrained by time budget.
@@ -295,17 +306,49 @@ Choose the weather heading icon from the configured `weather.icon_map` (default 
 
 ## News
 
-News answers “what happened today”. Select recent, important, directly supported items according to configured regional order and budgets.
+News answers "what happened today". Select recent, important, directly supported items according to configured regional order and budgets.
 
 For each candidate record:
 
 - brief title;
-- source-page title and URL;
-- publication/update time when available;
-- one short supporting fact;
-- direct support: `YES` or `NO`.
+- brief factual summary;
+- source name and URL (must point to the final verified page);
+- publication or update time;
+- one short supporting fact extracted from the opened page;
+- region;
+- verified: `YES` or `NO`.
 
 Only `YES` items enter the brief. Avoid aggregators, content farms, unclear reposts, unsupported social posts, duplicate stories, routine items framed as major news, and excessive topic or country concentration.
+
+### Soft Stop
+
+Search budgets are ceilings, not quotas. Stop searching once approximately `count_target` items meet all quality conditions:
+
+- final page opened and directly supports the core fact
+- publication time available and within the expected window
+- source is a reliable primary outlet
+- no severe regional or topic overlap
+- sufficient for Writer/Sender to generate a credible brief
+
+Do not continue searching to exhaust the budget. Do not add marginal or stale items to fill a quota. Fewer verified items are better than quota filling.
+
+### Evidence Quality Rules
+
+1. No publication or update time → not accepted in principle into the formal list.
+2. Search result snippets cannot serve as `supporting_fact`.
+3. `source_name` must match the final page's actual source.
+4. `url` must point to the final page that was opened and verified.
+5. `verified=YES` means the final page was opened and directly supports the core fact.
+6. Repost/aggregator text does not automatically equal the original source.
+7. Prefer Reuters, AP, BBC, NHK, Kyodo, Nikkei, Xinhua and other reliable primary sources.
+8. Do not use SEO farms, aggregators, content farms, or unidentified reposts.
+9. Separate speculation, opinion, and impact analysis from factual reporting.
+10. Do not write an international organization's recommendation as a government decision.
+11. Do not write an expert opinion as formal policy.
+12. Do not write a politician's statement as enacted legislation.
+13. Verify numbers for units, magnitude, statistical timepoints, and predicted vs actual values.
+14. If reliable sources are insufficient, reduce the number of items rather than lowering verification standards.
+15. If a page cannot be accessed or does not directly support the fact, replace or remove the candidate.
 
 ## Deep Reading
 

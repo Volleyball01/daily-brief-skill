@@ -29,9 +29,9 @@ try {
     $config = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
     Assert-True ($config.news.count_min -eq 0) "news.count_min must be 0 so verified scarcity is not contradictory."
     Assert-True ($config.news.count_target -eq 4) "news.count_target must remain 4."
-    Assert-True ($config.news.initial_query_limit -eq 2) "news.initial_query_limit must start with two queries."
-    Assert-True ($config.news.query_limit -eq 4) "news.query_limit must cap discovery at four queries."
-    Assert-True ($config.news.candidate_limit -eq 8) "news.candidate_limit must cap verification effort at 8."
+    Assert-True ($config.news.initial_query_limit -eq 4) "news.initial_query_limit must start with four queries (expanded Stage 1 discovery budget)."
+    Assert-True ($config.news.query_limit -eq 8) "news.query_limit must cap discovery at eight queries (expanded)."
+    Assert-True ($config.news.candidate_limit -eq 12) "news.candidate_limit must cap verification effort at 12 (expanded)."
     Assert-True ($config.deep_reading.enabled -eq $true) "deep_reading must be enabled."
     Assert-True ($config.deep_reading.count_min -eq 0) "deep_reading.count_min must be 0 so zero recommendations is valid."
     Assert-True ($config.deep_reading.count_target -eq 1) "deep_reading.count_target must be 1."
@@ -946,6 +946,8 @@ try {
 
     $fourStageDoc = Join-Path $repoRoot "docs\four-stage-runtime-design.md"
     Assert-True (Test-Path -LiteralPath $fourStageDoc) "four-stage-runtime-design.md must exist."
+    $fourStageContent = Get-Content -LiteralPath $fourStageDoc -Raw -Encoding UTF8
+    Assert-True ($fourStageContent -match '"region"') "four-stage-runtime-design.md news.json schema must include region field."
 
     $postWriteScript = Join-Path $repoRoot "scripts\test-brief-written.ps1"
     Assert-True (Test-Path -LiteralPath $postWriteScript) "test-brief-written.ps1 must exist."
@@ -954,6 +956,55 @@ try {
     Assert-True ($collectorContent -match '不写入最终 Markdown 简报|不写入最终简报') "collector-runtime must forbid writing final brief."
     Assert-True ($collectorContent -match '不运行正式 validator|不运行 validator') "collector-runtime must forbid running validator."
     Assert-True ($collectorContent -match '不发送邮件') "collector-runtime must forbid sending email."
+    # Collector prompt must include: soft stop
+    Assert-True ($collectorContent -match '软停止|Soft Stop|soft.stop') "collector-runtime must define soft stop."
+    # Collector prompt must include: complete evidence set
+    Assert-True ($collectorContent -match '完整可消费证据集|deep_reading.*item.*null') "collector-runtime must define complete evidence set with initial deep_reading null."
+    # Collector prompt must include: atomic write
+    Assert-True ($collectorContent -match '原子写入|\.tmp-') "collector-runtime must define atomic write pattern."
+    # Collector prompt must include: throttle/429 rules
+    Assert-True ($collectorContent -match 'Throttle|throttle|429|rate.limit') "collector-runtime must define throttle/429 rules."
+    # Collector prompt must include: region field
+    Assert-True ($collectorContent -match 'region|地区') "collector-runtime must require region field."
+
+    # ============================================================
+    # New: Safe Replacement Contract Tests
+    # ============================================================
+    # collector-runtime.md must NOT use Rename-Item -Force as overwrite
+    # Rename-Item -Force is only acceptable in prohibition statements ("不得使用") and comments
+    $collectorLines = $collectorContent -split "`n"
+    $badRenameLines = $collectorLines | Where-Object {
+        $_ -match 'Rename-Item.*-Force' -and
+        $_ -notmatch '不得使用|不得|不要|#|//|<!--'
+    }
+    Assert-True ($badRenameLines.Count -eq 0) "collector-runtime must not use Rename-Item -Force to overwrite existing files."
+    # collector-runtime.md must contain Move-Item with -Destination and -Force
+    Assert-True ($collectorContent -match 'Move-Item') "collector-runtime must contain Move-Item for safe replacement."
+    Assert-True ($collectorContent -match '-Destination') "collector-runtime must specify -Destination in Move-Item."
+    Assert-True ($collectorContent -match '-Force') "collector-runtime must use -Force in Move-Item for overwrite."
+    # collector-runtime must preserve old file on replacement failure
+    Assert-True ($collectorContent -match '保留旧正式文件') "collector-runtime must preserve old file on replacement failure."
+    # collector-runtime must clean up temp file on failure
+    Assert-True ($collectorContent -match '清理临时文件') "collector-runtime must clean up temp file on failure."
+    # collector-runtime must use JSON parse validation after write
+    Assert-True ($collectorContent -match 'JSON parser') "collector-runtime must validate written JSON with a parser."
+    # collector-runtime must set evidence_written=true only after all 4 files succeed
+    Assert-True ($collectorContent -match '全部四文件写入成功|全部四文件.*evidence_written') "collector-runtime must require all 4 files before setting evidence_written=true."
+
+    # ============================================================
+    # New: Four-Stage Design Doc Evidence Set Assertions
+    # ============================================================
+    # four-stage-runtime-design.md must document complete 4-file evidence set before Deep Reading
+    Assert-True ($fourStageContent -match 'complete consumable evidence set|完整可消费证据集') "four-stage-design must document complete evidence set before Deep Reading."
+    Assert-True ($fourStageContent -match 'item.*null|initial.*item=null') "four-stage-design must document initial deep_reading.json.item=null."
+    Assert-True ($fourStageContent -match 'deep_reading_sources.*\[.*\]') "four-stage-design must document initial sources.json.deep_reading_sources=[]."
+    # Deep Reading failure keeps evidence_written=true
+    Assert-True ($fourStageContent -match 'Collector failure.*non-fatal|non-fatal.*evidence_written=true|evidence_written=true[\s\S]*?non.fatal') "four-stage-design must state evidence_written=true when Deep Reading fails."
+    # Core evidence write failure sets evidence_written=false
+    Assert-True ($fourStageContent -match "evidence_written.*false") "four-stage-design must state evidence_written=false on core evidence write failure."
+    Assert-True ($fourStageContent -match "collector_status.*FAIL") "four-stage-design must set collector_status=FAIL on core evidence write failure."
+    # Case C: existing valid evidence should not be described as unwritten
+    Assert-True ($fourStageContent -match 'NOT be described as unwritten|不得.*描述为未写入') "four-stage-design must protect already-written evidence from being described as unwritten."
 
     $writerSenderContent = Get-Content -LiteralPath $writerSenderPrompt -Raw -Encoding UTF8
     Assert-True ($writerSenderContent -match '证据文件不存在|证据缺失|evidence') "writer-sender-runtime must handle missing evidence."
@@ -977,6 +1028,45 @@ try {
     Assert-True ($runtimeConfig2.evidence.files.deep_reading -eq "deep_reading.json") "runtime evidence deep_reading filename must be configured."
     Assert-True ($runtimeConfig2.evidence.files.sources -eq "sources.json") "runtime evidence sources filename must be configured."
     Assert-True ($runtimeConfig2.evidence.files.collector_status -eq "collector-status.json") "runtime evidence collector_status filename must be configured."
+
+    # ============================================================
+    # M3: Runtime Config News Budget Assertions
+    # ============================================================
+    # Both full config and runtime config must agree on search budgets
+    Assert-True ($runtimeConfig2.news.count_target -eq 4) "Runtime config news.count_target must be 4."
+    Assert-True ($runtimeConfig2.news.count_max -eq 6) "Runtime config news.count_max must be 6."
+    Assert-True ($runtimeConfig2.news.allow_fewer_if_unverified -eq $true) "Runtime config news.allow_fewer_if_unverified must be true."
+    Assert-True ($runtimeConfig2.news.initial_query_limit -eq 4) "Runtime config news.initial_query_limit must be 4."
+    Assert-True ($runtimeConfig2.news.query_limit -eq 8) "Runtime config news.query_limit must be 8."
+    Assert-True ($runtimeConfig2.news.candidate_limit -eq 12) "Runtime config news.candidate_limit must be 12."
+
+    # Full config must have same values
+    Assert-True ($config.news.count_target -eq 4) "Full config news.count_target must be 4."
+    Assert-True ($config.news.count_max -eq 6) "Full config news.count_max must be 6."
+    Assert-True ($config.news.allow_fewer_if_unverified -eq $true) "Full config news.allow_fewer_if_unverified must be true."
+    Assert-True ($config.news.initial_query_limit -eq 4) "Full config news.initial_query_limit must be 4."
+    Assert-True ($config.news.query_limit -eq 8) "Full config news.query_limit must be 8."
+    Assert-True ($config.news.candidate_limit -eq 12) "Full config news.candidate_limit must be 12."
+
+    # No conflicting old search budget fields in runtime config
+    $runtimeHasOldRounds = $runtimeConfig2.news.PSObject.Properties.Name -contains "max_search_rounds"
+    $runtimeHasOldThirdRound = $runtimeConfig2.news.PSObject.Properties.Name -contains "allow_third_round_only_if_insufficient"
+    Assert-True (-not $runtimeHasOldRounds) "Runtime config must not contain old max_search_rounds field (replaced by initial_query_limit/query_limit/candidate_limit)."
+    Assert-True (-not $runtimeHasOldThirdRound) "Runtime config must not contain old allow_third_round_only_if_insufficient field."
+
+    # ============================================================
+    # M4: Runtime Config Throttle Assertions
+    # ============================================================
+    Assert-True ($runtimeConfig2.throttle.enabled -eq $true) "Runtime config throttle must be enabled."
+    Assert-True ($runtimeConfig2.throttle.search_batch_delay_ms.Count -eq 2) "Runtime config throttle.search_batch_delay_ms must have min/max pair."
+    Assert-True ($runtimeConfig2.throttle.source_open_interval_ms -eq 2000) "Runtime config throttle.source_open_interval_ms must be 2000."
+    Assert-True ($runtimeConfig2.throttle.first_429_cooldown_ms.Count -eq 2) "Runtime config throttle.first_429_cooldown_ms must have min/max pair."
+    Assert-True ($runtimeConfig2.throttle.max_429_before_stop -eq 2) "Runtime config throttle.max_429_before_stop must be 2."
+    Assert-True ($runtimeConfig2.throttle.degraded_source_budget_factor -eq 0.5) "Runtime config throttle.degraded_source_budget_factor must be 0.5."
+
+    # Full config throttle must also be consistent
+    Assert-True ($config.throttle.enabled -eq $true) "Full config throttle must be enabled."
+    Assert-True ($config.throttle.max_429_before_stop -eq 2) "Full config throttle.max_429_before_stop must be 2."
 
     # ============================================================
     # New: Supervisor Config Assertions
