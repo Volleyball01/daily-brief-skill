@@ -38,6 +38,12 @@ param(
     [string]$ArchiveRoot
 )
 
+# This script relies on PowerShell 7's UTF-8 handling for the Chinese filename literal below.
+if ($PSVersionTable.PSEdition -ne "Core" -or $PSVersionTable.PSVersion.Major -lt 7) {
+    [Console]::Error.WriteLine("POWERSHELL_7_REQUIRED: Run this script with pwsh, not powershell.exe.")
+    exit 1
+}
+
 $ErrorActionPreference = "Stop"
 
 # Force UTF-8 output
