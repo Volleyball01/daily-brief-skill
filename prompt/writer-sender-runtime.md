@@ -48,6 +48,31 @@ sources.json      → 来源汇总
    - 如果没有发现问题：不修改文件，继续进入 P0/P1 自检。
    - 如果进行了修改：必须重跑 validator；validator PASS 则继续 P0/P1 自检；validator FAIL 则进入修复/故障流程。
 9. P0/P1 自检通过后发邮件；不通过则生成故障报告。
+10. 更新状态文件（邮件发送成功后执行）：
+    先将以下 JSON 写入 `evidence/YYYY-MM-DD/writer-patch.json`（使用 PowerShell here-string 避免引号转义问题）：
+    ```powershell
+    $patchFile = "<evidence.root>/<YYYY-MM-DD>/writer-patch.json"
+    $patchJson = @'
+    {
+      "writer_status": "PASS",
+      "brief_written": true,
+      "validator_status": "PASS",
+      "delivery_allowed": true,
+      "delivery_reason": "validator_pass_controller_self_check_pass",
+      "email_sent": true,
+      "gate_status": "SENDABLE",
+      "self_check_status": "PASS",
+      "reviewer_status": "SKIPPED",
+      "post_write_check": "PASS"
+    }
+    '@
+    [System.IO.File]::WriteAllText($patchFile, $patchJson, [System.Text.UTF8Encoding]::new($false))
+    ```
+    然后调用 update-daily-brief-status.ps1 合并到状态文件：
+    ```powershell
+    pwsh -File "<config.status.update_script>" -Date "<YYYY-MM-DD>" -StatusRoot "<config.status.root>" -PatchJsonFile $patchFile
+    ```
+    失败路径（validator FAIL 或自检 FAIL 导致未发邮件）不执行本步。
 
 `## 🔍 自检` 曾是旧模板中的公开来源附录；它与发送前的 P0/P1 自检不同。P0/P1 自检仍是必须执行的内部发送门禁，但不写入最终正文。
 
