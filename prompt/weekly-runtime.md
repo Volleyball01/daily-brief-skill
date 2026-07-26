@@ -19,14 +19,10 @@
 - 禁止无参数调用。
 - 禁止把脚本调用改写为 `powershell -Command`、dot-source 或任何自制等价逻辑。
 
-使用路径清单脚本获取本周日报路径。唯一允许的调用模板：
+使用路径清单脚本获取本周日报路径。唯一允许的调用模板（必须单行，反引号续行在 exec_command 传递时会塌陷导致参数丢失）：
 
 ```powershell
-pwsh -NoProfile -File "<skill_root>\scripts\list-weekly-brief-paths.ps1" `
-  -StartDate "<week_start>" `
-  -EndDate "<week_end>" `
-  -OutputRoot "<output_root>" `
-  -ArchiveRoot "<archive_root>"
+pwsh -NoProfile -File "<skill_root>\scripts\list-weekly-brief-paths.ps1" -StartDate "<week_start>" -EndDate "<week_end>" -OutputRoot "<output_root>" -ArchiveRoot "<archive_root>"
 ```
 
 参数说明：
