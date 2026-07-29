@@ -22,13 +22,14 @@
 
 ### 5. 如果证据不存在且前两个 stage 明确失败
 
-**"明确失败"的判断规则：** 不依赖状态文件中 `collector_status` 和 `writer_status` 的字面值。以下任一情况视为 stage 明确失败：
+**"明确失败"或"等效失败"的判断规则：** 不只依赖状态字段的单一字面值。以下任一情况视为对应 stage 明确失败或等效失败：
 
-- 状态字段为 `FAILED`
+- Collector 的 `collector_status` 为 `FAIL`；为兼容可能存在的旧值，也接受 `FAILED`
+- Writer/Sender 的 `writer_status` 为 `FAIL` 或 `BLOCKED`；为兼容可能存在的旧值，也接受 `FAILED`
 - 状态字段为 `PENDING`，但对应产出缺失（Collector PENDING 且 evidence 目录为空；Writer PENDING 且 brief 文件不存在），且当前时间已超过该 stage 的合理完成窗口（08:20 JST 时 Collector 已迟 20 分钟、Writer 已迟 10 分钟）
-- Collector 或 Writer 的 cron run 日志显示 error 状态
+- 若运行时能够读取 cron run 状态，且对应运行显示 `error`、`failed` 或超时，则视为明确失败
 
-若状态文件不存在或无法读取，直接视为前两个 stage 明确失败。
+若状态文件不存在或无法读取，且 evidence 为空、final brief 不存在或明确无效，则视为前两个 stage 等效失败。
 
 仅在 `config.supervisor.emergency_full_run.enabled=true` 时允许执行一次紧急全量运行。
 
