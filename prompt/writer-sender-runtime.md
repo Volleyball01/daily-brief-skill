@@ -28,8 +28,8 @@ sources.json      → 来源汇总
    - 天气栏目保留一行命名 Markdown 来源链接；新闻和 Deep Reading 的来源链接嵌入各自正文条目。
    - 新闻先说明发生了什么，再用一句自然中文点出为什么值得今天关注；不堆砌证据中所有数字或重复标题。
    - 最终文件不得写入 `## 🔍 自检`、逐条核验表、裸 URL、`YES` 标记或其他内部证据记录；完整证据保留在 evidence JSON。
-3. **Brief-vs-Evidence 轻量核对（写入后）**：evidence 中已选新闻条目原则上应全部出现在正文（替换/移除只能基于核验失败、明显重复、时效过期等明确理由，不允许无理由丢条）；evidence 中 Deep Reading `item` 有效则正文必须包含该推荐，只有 `item=null` 时正文才可写"今日暂无合适的深度阅读推荐"。用条数与来源 URL 集合轻量核对，不做逐字比较。
-4. 写入 `YYYY-MM/YYYY-MM-DD-早间简报.md`。
+3. 写入 `YYYY-MM/YYYY-MM-DD-早间简报.md`。
+4. **Brief-vs-Evidence 轻量核对（写入后）**：evidence 中已选新闻条目原则上应全部出现在正文（替换/移除只能基于核验失败、明显重复、时效过期等明确理由，不允许无理由丢条）；evidence 中 Deep Reading `item` 有效则正文必须包含该推荐，只有 `item=null` 时正文才可写"今日暂无合适的深度阅读推荐"。用条数与来源 URL 集合轻量核对，不做逐字比较。
 5. 运行 post-write check：
    ```powershell
    pwsh -File <config.post_write_check.script> -FilePath <output_file> -ExpectedDate <YYYY-MM-DD>

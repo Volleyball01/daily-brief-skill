@@ -47,23 +47,23 @@ The production runtime uses a four-stage pipeline:
 
 - **Validator FAIL**: 不发送，生成故障报告。
 - **Validator PASS → Mandatory Chinese Polish Pass**: 规则见 `docs/brief-style-policy.md` §5；如果修改了文件，必须重跑 validator。
-- **Polish complete + self-check PASS**: 先持久化完整 `SENDABLE` 状态（`brief_written=true`、`validator_status=PASS`、`self_check_status=PASS`、`reviewer_status=SKIPPED`、`gate_status=SENDABLE`、`delivery_allowed=true`、`delivery_reason=validator_pass_controller_self_check_pass`、`email_sent=false`），再调用 `scripts/send-if-ready.ps1` 发送。
+- **Polish complete + self-check PASS**: first persist the full `SENDABLE` status (`brief_written=true`, `validator_status=PASS`, `self_check_status=PASS`, `reviewer_status=SKIPPED`, `gate_status=SENDABLE`, `delivery_allowed=true`, `delivery_reason=validator_pass_controller_self_check_pass`, `email_sent=false`), then call `scripts/send-if-ready.ps1` to send.
 - **Polish complete + self-check FAIL with any P0/P1**: 不发送，生成故障报告。
 - Routine `reviewer_status` should be `SKIPPED` for compatibility; do not leave it `PENDING` after self-check completes.
 
-### delivery_allowed 语义（不可被发送层改写）
+### delivery_allowed Semantics (Not Resettable by the Delivery Layer)
 
-`delivery_allowed=true` 只表示：**内容已经通过全部内容门禁（validator PASS + Mandatory Chinese Polish Pass + P0/P1 self-check PASS），允许发送。**
+`delivery_allowed=true` means exactly one thing: **all content gates passed (validator PASS + Mandatory Chinese Polish Pass + P0/P1 self-check PASS) and sending is allowed.**
 
-它不表示：**当前 SMTP / shell / tool execution 一定能够成功执行。**
+It does **not** mean: **the current SMTP / shell / tool execution is guaranteed to succeed.**
 
-因此一旦内容门禁全部通过，写入 `gate_status=SENDABLE`、`delivery_allowed=true` 后：
+Therefore, once all content gates pass and `gate_status=SENDABLE`, `delivery_allowed=true` are written:
 
-- 后续即使邮件脚本执行失败、OpenHanako tool approval 被拒、SMTP/network/transport 失败，**也不得**把 `delivery_allowed` 改回 `false`。
-- 此时保持 `delivery_allowed=true`、`gate_status=SENDABLE`、`email_sent=false`，并单独记录 `error` / transport failure。
-- 这样 Stage 3 / Stage 4 Recovery 才能继续补发。
+- A later failure — email script execution, OpenHanako tool approval rejected, SMTP/network/transport failure — must **not** reset `delivery_allowed` back to `false`.
+- Instead, keep `delivery_allowed=true`, `gate_status=SENDABLE`, `email_sent=false`, and record the `error` / transport failure separately.
+- This is what allows Stage 3 / Stage 4 Recovery to resend later.
 
-只有**内容门禁本身**失败（validator FAIL、self-check P0/P1、重跑 validator 失败）才允许回到 `BLOCKED` / `delivery_allowed=false`。
+Only a **content-gate failure itself** (validator FAIL, self-check P0/P1, validator re-run FAIL) may return to `BLOCKED` / `delivery_allowed=false`.
 
 ### Controller P0/P1 Self-Check
 
@@ -135,11 +135,11 @@ If the active profile defines explicit time budget fields:
 
 No stage may invent a time budget that is not defined in config:
 
-- **不得自行推断不存在于配置中的 emergency time budget / rescue time budget。**
-- "紧急"、"救援"、"rescue"、或较晚的阶段时间（如 08:20）本身**不构成任何时间 cutoff**。
-- 只有当前配置明确启用、且定义了具体 cutoff 字段（如 `after_weather_news.no_new_deep_reading_search_after_seconds` / `skip_deep_reading_after_seconds`）的 `time_budget.active_profile` 才能触发按时间降级。
-- 如果配置中没有明确 cutoff（包括 active profile 缺失、profile 只有 `enabled` 字段、或阶段读取的配置文件根本没有 `time_budget` 定义），则视为无时间限制，按完整 Collector + Writer 质量标准执行，不得减少新闻、跳过 Deep Reading 或提前收尾。
-- 本规则与上文 Phase Guardrails 共用同一套 `time_budget` 机制，不另造第二套时间预算。
+- **Do not infer an emergency / rescue time budget that is not defined in config.**
+- "Emergency", "rescue", or a late phase time (e.g. 08:20) is **never itself a time cutoff**.
+- Only a `time_budget.active_profile` that is explicitly enabled and defines concrete cutoff fields (e.g. `after_weather_news.no_new_deep_reading_search_after_seconds` / `skip_deep_reading_after_seconds`) may trigger time-based degradation.
+- If the config defines no concrete cutoff (active profile missing, profile with only an `enabled` field, or the config file the stage reads has no `time_budget` at all), treat it as no time limit: follow the full Collector + Writer quality standard — do not reduce news, skip Deep Reading, or wrap up early.
+- This rule shares the same `time_budget` mechanism as the Phase Guardrails above; it does not create a second time budget.
 
 ### Future Fallback Subagent Waiting Protocol
 
@@ -248,7 +248,7 @@ Field semantics:
 - `reviewer_status`: `SELF_CHECK` / `SKIPPED` / `PASS` / `FIX` / `FAIL` / `UNAVAILABLE` / `PENDING`. Routine 08:00 runs should use `SKIPPED`; the older reviewer values remain for compatibility and future fallback only.
 - `self_check_status`: `PASS` / `FAIL` / `SKIPPED`.
 - `gate_status`: `PENDING` / `SENDABLE` / `BLOCKED`.
-- `delivery_allowed`: final gate decision. `true` only when all content gates pass. It expresses **content approval only** — never a guarantee that SMTP / shell / tool execution will succeed. Once `true` with `gate_status=SENDABLE`, a transport or tool failure must not reset it to `false`; keep `email_sent=false` and record `error` so a later stage can resend (see "delivery_allowed 语义" above).
+- `delivery_allowed`: final gate decision. `true` only when all content gates pass. It expresses **content approval only** — never a guarantee that SMTP / shell / tool execution will succeed. Once `true` with `gate_status=SENDABLE`, a transport or tool failure must not reset it to `false`; keep `email_sent=false` and record `error` so a later stage can resend (see "delivery_allowed Semantics" above).
 - `delivery_reason`: descriptive string, e.g. `validator_pass_controller_self_check_pass`.
 - `sent_at`: ISO timestamp when email was sent (null if not sent).
 - `throttle_triggered`: true if any throttle action (pause, degrade, stop) was taken during source collection.
