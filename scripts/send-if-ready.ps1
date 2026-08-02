@@ -3,8 +3,9 @@
   Send brief if delivery is fully confirmed ready.
 
 .DESCRIPTION
-  Sub-action of recover-daily-brief.ps1. Checks status file for today (or
-  specified date). Only sends when ALL conditions are met:
+  Single formal email delivery entry shared by Stages 2/3/4 (Writer/Sender,
+  GPT Supervisor, and Recovery). Checks status file for today (or specified
+  date). Only sends when ALL conditions are met:
     brief_written=true
     validator_status=PASS
     delivery_allowed=true
@@ -16,6 +17,16 @@
       - approvedMain:  self_check_status=PASS AND delivery_reason=validator_pass_controller_self_check_pass
       - approvedRecovery: delivery_reason=validator_pass_after_recovery_fix_with_prior_content_approval
     If neither approvedMain nor approvedRecovery, BLOCK and do NOT send.
+
+  delivery_allowed semantics (do NOT change): delivery_allowed=true means
+  content gates passed and sending is allowed. It never guarantees that
+  SMTP/shell/tool execution will succeed. On transport failure this script
+  keeps delivery_allowed=true, gate_status=SENDABLE, email_sent=false and
+  records error, so a later stage (Recovery) can resend. Only a content-gate
+  failure (validator re-fail, whitelist fail) transitions to BLOCKED.
+
+  Stages 2 and 3 must persist the full SENDABLE status BEFORE calling this
+  script; this script performs the final gate re-verification and send.
 
 .PARAMETER Date
   Date in yyyy-MM-dd format. Defaults to today in JST.
@@ -205,21 +216,28 @@ try {
         exit 0
     }
     else {
-        Write-Error "Email command failed with exit code $LASTEXITCODE"
+        # Transport failure: persist status BEFORE reporting the failure.
+        # $ErrorActionPreference=Stop would turn Write-Error into a terminating
+        # error and skip the status write; keep delivery_allowed=true,
+        # gate_status=SENDABLE. delivery_allowed only expresses content
+        # approval; it must not be reset on send-layer failure so a later
+        # stage (Recovery) can resend.
         $status.email_sent = $false
         $status.error = "Email send failed with exit code $LASTEXITCODE"
         $status.updated_at = (Get-Date -Format "o")
         $json = $status | ConvertTo-Json -Depth 3
         [System.IO.File]::WriteAllText($statusFile, $json, [System.Text.UTF8Encoding]::new($false))
+        Write-Output "EMAIL_COMMAND_FAILED: exit code $LASTEXITCODE"
         exit 1
     }
 }
 catch {
-    Write-Error "Email send exception: $($_.Exception.Message)"
+    # Same as above: persist status before reporting, keep content gate intact.
     $status.email_sent = $false
     $status.error = "Email send exception: $($_.Exception.Message)"
     $status.updated_at = (Get-Date -Format "o")
     $json = $status | ConvertTo-Json -Depth 3
     [System.IO.File]::WriteAllText($statusFile, $json, [System.Text.UTF8Encoding]::new($false))
+    Write-Output "EMAIL_SEND_EXCEPTION: $($_.Exception.Message)"
     exit 1
 }

@@ -21,7 +21,12 @@
 6. 随后 Deep Reading：最多搜索 1 篇值得读材料。
 7. 如果找到合格 Deep Reading，原子替换 deep_reading.json，同步原子更新 sources.json 的 deep_reading_sources。
 8. 如果 Deep Reading 失败或未找到，保留 item=null，deep_reading_sources=[]，不修改已写入文件。
-9. 写入 collector-status.json，设置 `collector_status=DONE`。
+9. 写入 collector-status.json，设置 `collector_status=DONE`，并写入以下**可选完整性字段**（供 Completeness Gate 与审计使用，全部可选、保持向后兼容）：
+   - `discovery_languages_attempted`：本次首轮实际执行的语言数组，正常为 `["ja","zh","en"]`；某语言因搜索工具故障未执行时如实记录缺失项。
+   - `news_verified_count`：最终正式排序的 verified 新闻条数。
+   - `deep_reading_attempted`：Deep Reading 是否实际执行过搜索尝试（`true` / `false`）。
+   - `stop_reason`：采集停止原因，例如 `count_target_reached` / `insufficient_reliable_sources` / `rate_limit_degraded` / `candidate_exhausted` / `deep_reading_not_attempted`。
+   - 已有的 `sources_attempted` / `sources_verified` / `rate_limit_events` / `degraded_mode` 继续按现状写入。
 
 Deep Reading 不得阻塞 Writer 使用天气和新闻。天气和新闻证据在 Deep Reading 开始前已形成完整可消费证据集。
 
@@ -250,6 +255,8 @@ evidence_written=true
 sources_attempted=<count>
 sources_verified=<count>
 ```
+
+collector-status.json 的完整性字段（`discovery_languages_attempted` / `news_verified_count` / `deep_reading_attempted` / `stop_reason`）只写入 collector-status.json 本身，不需要进入 status/YYYY-MM-DD.json。
 
 ## 禁止操作
 

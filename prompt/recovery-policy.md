@@ -118,13 +118,13 @@ status 文件必须最后删除。
 | Agent         | agent-a（Agent A） | minimax（Agent B） |
 | 职责            | 生成、校验、审查、发送、写状态        | 检查状态、可能恢复、成功清理、失败通知              |
 | 状态生命周期        | 初始创建 → 逐步更新 → 最终确定     | 读取已有 → 成功后删除 → 失败后保留             |
-| send-if-ready | 不由主任务调用                | 条件满足时作为子动作调用                     |
+| send-if-ready | 由 Stage 2/3 作为统一发送入口调用（内容门禁通过并持久化 SENDABLE 状态后） | 作为统一发送入口的调用方之一，条件满足时调用 |
 | 桌面通知          | 不需要                    | 失败时通知                            |
 | cron 独立性      | 独立 session             | 独立 cron job，无 session 依赖         |
 
 ## 发送门禁
 
-`send-if-ready.ps1` 是 recovery 的子动作，不是 08:00 主任务的最后一步。
+`send-if-ready.ps1` 是 Stage 2/3/4 **共用的唯一正式邮件发送入口**，不再是 recovery 专属子动作：Stage 2/3 在内容门禁全部通过并持久化完整 `SENDABLE` 状态后调用它发送；Recovery 在补发条件满足时作为调用方之一调用。
 发送前重新跑 validator 确认文件仍然有效。只有满足所有条件才发送：
 - `brief_written=true`
 - `validator_status=PASS`
@@ -132,6 +132,8 @@ status 文件必须最后删除。
 - `gate_status=SENDABLE`
 - `email_sent=false`
 - 简报文件存在且非空
+
+**发送层失败语义（固化）：** 若发送失败是 transport/tool 层问题（脚本执行失败、OpenHanako tool approval 被拒、SMTP/network 失败），send-if-ready 保持 `delivery_allowed=true`、`gate_status=SENDABLE`、`email_sent=false` 并记录 `error`，**不把 `delivery_allowed` 改回 `false`**——`delivery_allowed` 只表示内容门禁通过，不保证传输一定成功。Recovery 看到该状态后仍可继续补发。只有内容门禁本身失败（validator FAIL、self-check P0/P1）才允许 `BLOCKED`。
 
 ## 桌面通知
 

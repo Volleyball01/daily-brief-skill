@@ -28,27 +28,30 @@ sources.json      → 来源汇总
    - 天气栏目保留一行命名 Markdown 来源链接；新闻和 Deep Reading 的来源链接嵌入各自正文条目。
    - 新闻先说明发生了什么，再用一句自然中文点出为什么值得今天关注；不堆砌证据中所有数字或重复标题。
    - 最终文件不得写入 `## 🔍 自检`、逐条核验表、裸 URL、`YES` 标记或其他内部证据记录；完整证据保留在 evidence JSON。
-3. 写入 `YYYY-MM/YYYY-MM-DD-早间简报.md`。
-4. 运行 post-write check：
+3. **Brief-vs-Evidence 轻量核对（写入后）**：evidence 中已选新闻条目原则上应全部出现在正文（替换/移除只能基于核验失败、明显重复、时效过期等明确理由，不允许无理由丢条）；evidence 中 Deep Reading `item` 有效则正文必须包含该推荐，只有 `item=null` 时正文才可写"今日暂无合适的深度阅读推荐"。用条数与来源 URL 集合轻量核对，不做逐字比较。
+4. 写入 `YYYY-MM/YYYY-MM-DD-早间简报.md`。
+5. 运行 post-write check：
    ```powershell
    pwsh -File <config.post_write_check.script> -FilePath <output_file> -ExpectedDate <YYYY-MM-DD>
    ```
-5. 运行 validator：
+6. 运行 validator：
    ```powershell
    pwsh -File <config.validator.path> -FilePath <output_file> -ExpectedDate <YYYY-MM-DD> -TimeZone <config.validator_timezone_id>
    ```
-6. 如果 validator FAIL：
+7. 如果 validator FAIL：
    - 只修复同一个文件；
    - 最多修复一次；
    - 重跑 validator；
    - 仍 FAIL 则生成故障报告，不发送。
-7. 如果 validator PASS：
+8. 如果 validator PASS：
    - 执行 Mandatory Chinese Polish Pass（规则见 `docs/brief-style-policy.md` §5）。
-8. Mandatory Chinese Polish Pass 执行后：
+9. Mandatory Chinese Polish Pass 执行后：
    - 如果没有发现问题：不修改文件，继续进入 P0/P1 自检。
    - 如果进行了修改：必须重跑 validator；validator PASS 则继续 P0/P1 自检；validator FAIL 则进入修复/故障流程。
-9. P0/P1 自检通过后发邮件；不通过则生成故障报告。
-10. 更新状态文件（邮件发送成功后执行）：
+10. P0/P1 自检：
+   - **PASS** → 不直接发邮件。先按第 11 步持久化完整 `SENDABLE` 状态，再调用统一发送入口 `send-if-ready.ps1`。
+   - **FAIL（存在 P0/P1）** → 生成故障报告，不发送。
+11. 持久化 SENDABLE 状态（P0/P1 自检 PASS 后、调用发送入口前执行）：
     先将以下 JSON 写入 `evidence/YYYY-MM-DD/writer-patch.json`（使用 PowerShell here-string 避免引号转义问题）：
     ```powershell
     $patchFile = "<evidence.root>/<YYYY-MM-DD>/writer-patch.json"
@@ -57,12 +60,12 @@ sources.json      → 来源汇总
       "writer_status": "PASS",
       "brief_written": true,
       "validator_status": "PASS",
-      "delivery_allowed": true,
-      "delivery_reason": "validator_pass_controller_self_check_pass",
-      "email_sent": true,
-      "gate_status": "SENDABLE",
       "self_check_status": "PASS",
       "reviewer_status": "SKIPPED",
+      "gate_status": "SENDABLE",
+      "delivery_allowed": true,
+      "delivery_reason": "validator_pass_controller_self_check_pass",
+      "email_sent": false,
       "post_write_check": "PASS"
     }
     '@
@@ -72,7 +75,13 @@ sources.json      → 来源汇总
     ```powershell
     pwsh -File "<config.status.update_script>" -Date "<YYYY-MM-DD>" -StatusRoot "<config.status.root>" -PatchJsonFile $patchFile
     ```
-    失败路径（validator FAIL 或自检 FAIL 导致未发邮件）不执行本步。
+    状态更新完成后，调用统一发送入口（**不得**直接执行 `config.email.command` / `notify_email.ps1`）：
+    ```powershell
+    pwsh -File "<config.send_if_ready.command>" -Date "<YYYY-MM-DD>"
+    ```
+    - send-if-ready 会重新验证全部门禁、重跑 validator，再通过 `config.email.command` 发送；发送成功后自行写入 `email_sent=true` / `sent_at`。
+    - 如果发送层失败（脚本执行失败、OpenHanako tool approval 被拒、SMTP/network 失败），send-if-ready 保持 `gate_status=SENDABLE`、`delivery_allowed=true`、`email_sent=false` 并记录 `error`；本阶段不重试，留给 Stage 3 / Stage 4 补发。不要把 `delivery_allowed` 改回 `false`。
+    失败路径（validator FAIL 或自检 FAIL 导致未进入 SENDABLE）不执行本步，生成故障报告。
 
 `## 🔍 自检` 曾是旧模板中的公开来源附录；它与发送前的 P0/P1 自检不同。P0/P1 自检仍是必须执行的内部发送门禁，但不写入最终正文。
 
@@ -84,6 +93,8 @@ sources.json      → 来源汇总
 - 不绕过 validator 或自检发送。
 - 不在成功路径上创建额外报告。
 - 不跳过 Mandatory Chinese Polish Pass。
+- **不直接调用 `config.email.command` / `notify_email.ps1` 发送正式简报**；发送只通过 `send-if-ready.ps1`。
+- 不因为"发送层失败"把 `delivery_allowed` 改回 `false`（发送层失败只记录 `error`，保持 SENDABLE，留给后续阶段补发）。
 
 ## 证据缺失处理
 
