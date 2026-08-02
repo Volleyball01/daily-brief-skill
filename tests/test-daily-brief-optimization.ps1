@@ -127,7 +127,8 @@ try {
 
     # New: send-if-ready config assertions
     Assert-True ($config.send_if_ready.enabled -eq $true) "send-if-ready must be enabled."
-    Assert-True ($config.send_if_ready.is_sub_action_of_recovery -eq $true) "send-if-ready must be sub-action of recovery."
+    Assert-True ($config.send_if_ready.is_sub_action_of_recovery -eq $true) "send-if-ready must remain a sub-action of recovery."
+    Assert-True ($config.send_if_ready.shared_delivery_entry -eq $true) "send-if-ready must be the shared delivery entry for Stage 2/3/4."
     Assert-True ($config.send_if_ready.command -match "send-if-ready\.ps1") "send-if-ready command must reference send-if-ready.ps1."
 
     # New: recovery config assertions

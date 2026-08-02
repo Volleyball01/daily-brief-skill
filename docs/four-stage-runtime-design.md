@@ -165,7 +165,8 @@ when all gates pass.
 ### Outputs
 - `YYYY-MM/YYYY-MM-DD-早间简报.md` (final brief)
 - Status update: sets `brief_written`, `validator_status`, `self_check_status`,
-  `gate_status`, `delivery_allowed`, `email_sent`
+  `gate_status`, `delivery_allowed`, `email_sent` (the last one is set by
+  `send-if-ready.ps1`, not by the model)
 
 ### Allowed actions
 - Read evidence JSON files
@@ -173,7 +174,8 @@ when all gates pass.
 - Run `scripts/test-brief-written.ps1` (post-write check)
 - Run `scripts/validate-daily-brief.ps1`
 - Perform one P0/P1 controller self-check (no new search, no subagents)
-- Send email when all gates pass
+- Persist the full `SENDABLE` status, then call `scripts/send-if-ready.ps1`
+  (single formal delivery entry shared by Stages 2/3/4)
 - Call `update-daily-brief-status.ps1` with `-PatchJsonFile`
 
 ### Forbidden actions
@@ -181,6 +183,7 @@ when all gates pass.
 - Re-fetch all sources (unless evidence is invalid)
 - Start reviewer subagent
 - Send when validator or self-check fails
+- Call `config.email.command` / `notify_email.ps1` directly for the formal brief
 - Create extra reports on success
 
 ### Failure behavior
@@ -189,7 +192,10 @@ when all gates pass.
 - If validator fails after one repair attempt: block delivery, write
   `YYYY-MM-DD-早间简报-故障报告.md`
 - If self-check finds P0/P1 issue: block delivery, write fault report
-- If email send fails: keep file, do not retry in this stage
+- If the send layer fails (script/tool approval/SMTP/network): keep the file,
+  do not retry in this stage; keep `gate_status=SENDABLE`,
+  `delivery_allowed=true`, `email_sent=false` and record `error` so a later
+  stage can resend
 
 ---
 
@@ -222,7 +228,8 @@ no output.
 3. If evidence exists and brief is missing:
    generate brief from evidence only.
    run post-write check, validator, P0/P1 self-check.
-   send only if gates pass.
+   if all gates pass, persist the full SENDABLE status, then call
+   send-if-ready.ps1 (single formal delivery entry for Stages 2/3/4).
 
 4. If evidence exists but is partial:
    decide whether a shorter verified brief is safe.
@@ -244,7 +251,8 @@ no output.
 - Read status and evidence files
 - Generate brief from evidence in a short-context run
 - Run full validator and P0/P1 self-check
-- Send email only when all gates pass
+- Persist the full `SENDABLE` status, then call `send-if-ready.ps1`
+  (single formal delivery entry for Stages 2/3/4)
 - Perform one emergency full-run (only when configured, and both prior
   stages clearly failed)
 
@@ -258,6 +266,39 @@ This is a strong fallback path, not a daily second main task.
 
 The live runtime is expected to route this stage to a GPT-class model. The repository does not hardcode the exact model name; model selection is controlled by HanaAgent runtime / agent default configuration.
 
+**An emergency full-run is a full-quality run, not a degraded run.**
+"Emergency" changes only the trigger condition; it never lowers content quality
+targets. When it triggers, Stage 3 temporarily assumes both Collector and
+Writer/Sender duties and must follow the normal quality rules in
+`prompt/collector-runtime.md` and `prompt/writer-sender-runtime.md`:
+
+1. **Full Collector duties** (per `collector-runtime.md`): tri-lingual first
+   round (ja/zh/en, all three languages), normal `count_target` (4), budget
+   ceilings, conditional supplement queries, pre-verification rough sort,
+   sequential verification, post-verification formal ranking, limited
+   lookahead, replacement, exceptional expansion, soft stop, and an actual
+   Deep Reading attempt.
+2. **Completeness gate** before writing: record in `collector-status.json`
+   (optional fields: `discovery_languages_attempted`,
+   `news_verified_count`, `deep_reading_attempted`, `stop_reason`, plus the
+   existing `rate_limit_events` / `degraded_mode`). Fewer than `count_target`
+   is allowed only when normal Collector rules genuinely could not produce
+   more reliable content — never because "this is an emergency".
+3. **Full Writer duties** (per `writer-sender-runtime.md`): generate the
+   brief from evidence, post-write check, validator, Mandatory Chinese Polish
+   Pass, P0/P1 self-check.
+4. **Brief-vs-Evidence gate**: verified/selected evidence items should appear
+   in the brief; dropping items without a reason is a violation; a valid Deep
+   Reading `item` must be included, and "今日暂无合适的深度阅读推荐" is only
+   allowed when `item=null`. Lightweight count/URL-set comparison, no
+   word-by-word diff.
+5. **No invented time budget**: no stage may infer an emergency time budget
+   that is not in config. "Emergency" / "rescue" / "08:20" is never itself a
+   cutoff. Only an explicitly enabled `time_budget.active_profile` with
+   concrete cutoff fields can trigger time-based degradation. The runtime
+   config this stage reads defines no `time_budget`; treat it as no time
+   limit and run the full quality contract.
+
 Even in emergency full-run mode, the Supervisor must pass the same gates as Writer/Sender:
 
 - post-write check
@@ -266,6 +307,8 @@ Even in emergency full-run mode, the Supervisor must pass the same gates as Writ
 - `gate_status=SENDABLE`
 - `delivery_allowed=true`
 - `email_sent != true`
+- delivery through `send-if-ready.ps1` only (never `config.email.command`
+  directly)
 
 ### Forbidden actions
 - Blindly repeat the full workflow every day
@@ -273,6 +316,12 @@ Even in emergency full-run mode, the Supervisor must pass the same gates as Writ
 - Bypass validator or self-check
 - Overwrite an already-valid sent brief
 - Convert itself into the primary daily workflow
+- Reduce news, skip Deep Reading, skip the tri-lingual first round, or stop
+  early because of "emergency" / "rescue" / time pressure
+- Call `config.email.command` / `notify_email.ps1` directly for the formal
+  brief
+- Reset `delivery_allowed` to `false` on transport/tool failure (keep
+  SENDABLE and record `error` instead)
 
 ---
 
@@ -439,6 +488,26 @@ When Deep Reading completes later, `sources.json` is atomically updated with pop
 }
 ```
 
+Optional completeness fields (all optional, backward compatible; used by the
+Stage 3 emergency completeness gate and audits):
+
+```json
+{
+  "discovery_languages_attempted": ["ja", "zh", "en"],
+  "news_verified_count": 4,
+  "deep_reading_attempted": true,
+  "stop_reason": "count_target_reached"
+}
+```
+
+- `discovery_languages_attempted`: languages whose first-round query actually
+  executed; normally `["ja","zh","en"]`, missing languages are recorded
+  honestly when the search tool failed.
+- `news_verified_count`: number of finally ranked verified news items.
+- `deep_reading_attempted`: whether Deep Reading search was actually attempted.
+- `stop_reason`: e.g. `count_target_reached` / `insufficient_reliable_sources`
+  / `rate_limit_degraded` / `candidate_exhausted` / `deep_reading_not_attempted`.
+
 ---
 
 ## Status Fields
@@ -452,18 +521,23 @@ New status fields for the four-stage design:
 | `writer_status` | `PENDING` / `PASS` / `FAIL` / `BLOCKED` | Writer/Sender stage result |
 | `supervisor_status` | `PENDING` / `PASS` / `FAIL` / `SKIPPED` | GPT Supervisor result |
 | `supervisor_action` | string | Description of supervisor action taken |
+| `delivery_allowed` | `true` / `false` | Content gate decision only. `true` means all content gates passed and sending is allowed; it never guarantees SMTP/shell/tool success. Once `true` with `gate_status=SENDABLE`, a transport failure must not reset it to `false` — keep `email_sent=false` and record `error` so a later stage can resend. |
 
 ## Gate Flow
 
 ```text
 Collector → evidence written
     ↓
-Writer/Sender → post-write check → validator PASS → P0/P1 self-check PASS → send
+Writer/Sender → post-write check → validator PASS → P0/P1 self-check PASS
+    → persist SENDABLE status → send-if-ready.ps1 (single formal delivery entry)
     ↓ (if Writer fails or brief missing)
-Supervisor → checks evidence → conditional generation → same gates → send
+Supervisor → checks evidence → conditional generation → same gates
+    → persist SENDABLE status → send-if-ready.ps1
     ↓ (if all stages fail to produce sendable brief)
-Recovery → mechanical checks → notify or send-if-ready
+Recovery → mechanical checks → notify or send-if-ready.ps1 (resend path)
 ```
 
 The validator remains the **hard gate**. No email is sent without
-validator PASS.
+validator PASS. Stages 2/3/4 deliver exclusively through
+`send-if-ready.ps1`; no stage calls `config.email.command` directly for
+the formal brief.

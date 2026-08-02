@@ -14,7 +14,7 @@ Produce a concise Chinese Markdown brief using the configured local date, locati
 1. **Initialize**: read config and template; get system time; convert it to the configured timezone; derive every date-bearing value from that one local date.
 2. **Research and write**: collect weather, news, and Deep Reading with progressive search and compact verification records; save one output file.
 3. **Validate, polish, and self-check**: run the deterministic validator hard gate, execute Mandatory Chinese Polish Pass, then perform the controller P0/P1 self-check; write status file.
-4. **Deliver**: send only the existing, non-empty file that passed the validator hard gate, completed Mandatory Chinese Polish Pass, and has no P0/P1 self-check findings.
+4. **Deliver**: persist the full `SENDABLE` status, then call `scripts/send-if-ready.ps1` — the single formal email delivery entry shared by Stage 2 (Writer/Sender), Stage 3 (GPT Supervisor), and Stage 4 (Recovery). It sends only the existing, non-empty file that passed the validator hard gate, completed Mandatory Chinese Polish Pass, and has no P0/P1 self-check findings.
 
 Do not repeat successful research. Stop each research module as soon as its target is met with adequate quality.
 
@@ -40,14 +40,30 @@ The production runtime uses a four-stage pipeline:
 - Writing mode follows `writer_pipeline.mode` in config. In `inline` mode, the controller writes the brief directly and must not invoke writer subagents. In `pipeline` mode, use primary writer → fallback writer → controller self-writing; each external writer is invoked at most once with zero retry.
 - Writer subagent invocation applies only in `pipeline` mode: pass only `agent` (agent-a primary writer / agent-c fallback writer). Do NOT pass `model`. Each target agent uses its own default model. The writer config's `model` field is intentionally null; do not attempt to read or assemble it from provider/id fragments.
 - GPT Supervisor is **not** a second default main task. It is a conditional rescue supervisor that checks status and evidence before acting. It does not bypass validator or self-check.
+- GPT Supervisor emergency full-run is a **full-quality run, not a degraded run**: it temporarily assumes both Collector and Writer/Sender duties and must follow the normal quality rules in `prompt/collector-runtime.md` and `prompt/writer-sender-runtime.md`. "Emergency" changes only the trigger condition, never the quality targets.
+- All three content stages (Stage 2, Stage 3, and, for resend, Stage 4) deliver through `scripts/send-if-ready.ps1`; they must not call `config.email.command` / `notify_email.ps1` directly for the formal brief.
 
 ### Gate Rules
 
 - **Validator FAIL**: 不发送，生成故障报告。
 - **Validator PASS → Mandatory Chinese Polish Pass**: 规则见 `docs/brief-style-policy.md` §5；如果修改了文件，必须重跑 validator。
-- **Polish complete + self-check PASS**: 发送。
+- **Polish complete + self-check PASS**: first persist the full `SENDABLE` status (`brief_written=true`, `validator_status=PASS`, `self_check_status=PASS`, `reviewer_status=SKIPPED`, `gate_status=SENDABLE`, `delivery_allowed=true`, `delivery_reason=validator_pass_controller_self_check_pass`, `email_sent=false`), then call `scripts/send-if-ready.ps1` to send.
 - **Polish complete + self-check FAIL with any P0/P1**: 不发送，生成故障报告。
 - Routine `reviewer_status` should be `SKIPPED` for compatibility; do not leave it `PENDING` after self-check completes.
+
+### delivery_allowed Semantics (Not Resettable by the Delivery Layer)
+
+`delivery_allowed=true` means exactly one thing: **all content gates passed (validator PASS + Mandatory Chinese Polish Pass + P0/P1 self-check PASS) and sending is allowed.**
+
+It does **not** mean: **the current SMTP / shell / tool execution is guaranteed to succeed.**
+
+Therefore, once all content gates pass and `gate_status=SENDABLE`, `delivery_allowed=true` are written:
+
+- A later failure — email script execution, OpenHanako tool approval rejected, SMTP/network/transport failure — must **not** reset `delivery_allowed` back to `false`.
+- Instead, keep `delivery_allowed=true`, `gate_status=SENDABLE`, `email_sent=false`, and record the `error` / transport failure separately.
+- This is what allows Stage 3 / Stage 4 Recovery to resend later.
+
+Only a **content-gate failure itself** (validator FAIL, self-check P0/P1, validator re-run FAIL) may return to `BLOCKED` / `delivery_allowed=false`.
 
 ### Controller P0/P1 Self-Check
 
@@ -115,6 +131,16 @@ If the active profile defines explicit time budget fields:
 - If `elapsed_seconds < no_new_deep_reading_search_after_seconds`, allow one bounded Deep Reading attempt within configured `query_limit` and `candidate_limit`.
 - After Deep Reading, proceed to writing, validation, self-check, status, and delivery according to `after_deep_reading` rules — no retry, no search extension, no quota filling.
 
+### No Invented Time Budgets (hard rule)
+
+No stage may invent a time budget that is not defined in config:
+
+- **Do not infer an emergency / rescue time budget that is not defined in config.**
+- "Emergency", "rescue", or a late phase time (e.g. 08:20) is **never itself a time cutoff**.
+- Only a `time_budget.active_profile` that is explicitly enabled and defines concrete cutoff fields (e.g. `after_weather_news.no_new_deep_reading_search_after_seconds` / `skip_deep_reading_after_seconds`) may trigger time-based degradation.
+- If the config defines no concrete cutoff (active profile missing, profile with only an `enabled` field, or the config file the stage reads has no `time_budget` at all), treat it as no time limit: follow the full Collector + Writer quality standard — do not reduce news, skip Deep Reading, or wrap up early.
+- This rule shares the same `time_budget` mechanism as the Phase Guardrails above; it does not create a second time budget.
+
 ### Future Fallback Subagent Waiting Protocol
 
 Routine 08:00 delivery must not start reviewer subagents. If a future workflow explicitly requires a subagent:
@@ -151,8 +177,9 @@ Routine 08:00 delivery must not start reviewer subagents. If a future workflow e
 - Run the validator with: `pwsh -File <validator.path> -FilePath <output_file> -ExpectedDate <yyyy-MM-dd> -TimeZone <validator_timezone_id>`.
 - Repair the same file; do not create uncontrolled copies.
 - Never deliver a missing, empty, or failed file.
-- Send email with: `<email.command> --subject <subject> --body-file <output_file> --markdown`.
-- Preserve the file after delivery failure and do not retry unless configured.
+- Deliver through the single formal entry `scripts/send-if-ready.ps1`: `pwsh -File <send_if_ready.command> -Date <yyyy-MM-dd>`. Stage 2 / Stage 3 / Stage 4 must not call `config.email.command` / `notify_email.ps1` directly for the formal brief. `send-if-ready` re-verifies the full gate, re-runs the validator, sends via `config.email.command`, and sets `email_sent=true` / `sent_at` on success.
+- The failure email is the sole documented direct-email exception (subject `[故障] 早间简报未发送 - YYYY-MM-DD`, failure report md as body-file). The formal brief itself never bypasses `send-if-ready`.
+- Preserve the file after delivery failure and do not retry unless configured; keep `gate_status=SENDABLE`, `delivery_allowed=true`, `email_sent=false`, and record the transport `error` so a later stage can resend.
 - For the current run/date, create exactly one final artifact:
   - success: `YYYY-MM-DD-早间简报.md`
   - failure: `YYYY-MM-DD-早间简报-故障报告.md`
@@ -221,7 +248,7 @@ Field semantics:
 - `reviewer_status`: `SELF_CHECK` / `SKIPPED` / `PASS` / `FIX` / `FAIL` / `UNAVAILABLE` / `PENDING`. Routine 08:00 runs should use `SKIPPED`; the older reviewer values remain for compatibility and future fallback only.
 - `self_check_status`: `PASS` / `FAIL` / `SKIPPED`.
 - `gate_status`: `PENDING` / `SENDABLE` / `BLOCKED`.
-- `delivery_allowed`: final gate decision. `true` only when all gates pass.
+- `delivery_allowed`: final gate decision. `true` only when all content gates pass. It expresses **content approval only** — never a guarantee that SMTP / shell / tool execution will succeed. Once `true` with `gate_status=SENDABLE`, a transport or tool failure must not reset it to `false`; keep `email_sent=false` and record `error` so a later stage can resend (see "delivery_allowed Semantics" above).
 - `delivery_reason`: descriptive string, e.g. `validator_pass_controller_self_check_pass`.
 - `sent_at`: ISO timestamp when email was sent (null if not sent).
 - `throttle_triggered`: true if any throttle action (pause, degrade, stop) was taken during source collection.
@@ -437,7 +464,7 @@ Only P0/P1 issues block delivery. P2/P3 issues alone do not block and must not t
 2. Validator FAIL → fault report, no send.
 3. Validator PASS → run Mandatory Chinese Polish Pass（规则见 `docs/brief-style-policy.md` §5）. If modifications were made, rerun validator; if validator FAIL, enter repair/fault flow.
 4. Validator PASS (or no modification needed) → controller performs one P0/P1 self-check without new search, subagents, or full rewrite.
-5. Self-check PASS → send.
+5. Self-check PASS → persist full `SENDABLE` status, then call `scripts/send-if-ready.ps1` (single formal delivery entry for Stages 2/3/4).
 6. Self-check FAIL with P0/P1 → fault report, no send.
 
 ## Failure Policy
