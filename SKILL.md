@@ -20,6 +20,10 @@ Do not repeat successful research. Stop each research module as soon as its targ
 
 Runtime note: this repository is not the live HanaAgent runtime database. Treat `设计参考/cron-jobs.json` as a reference snapshot; verify actual jobs and execution from runtime logs.
 
+**Multi-platform trial status (2026-08, temporary snapshot — will change):** Stages 1, 2, 4 now run on WorkBuddy, an external platform that executes locally but stores its logs in the cloud — do not expect local session logs for these stages. Only Stage 3 (GPT Supervisor) runs on this HanaAgent instance: WorkBuddy is locked to its own model roster, while the GPT subscription used here is only reachable through this platform's own provider connection, hence the split. The trial exists because recent provider error rates (429/400) were too high and WorkBuddy proved stable. Stages still hand off via the local filesystem (evidence/status/brief), so the design itself remains platform-agnostic.
+
+Run records: local cron run logs live under `~/.hanako/studios/*/desk/cron-runs/` and `agents/<id>/activity/`; external-platform logs are cloud-side, with any local copies under `run-reports/multi-platform-logs/`. The authoritative artifacts are the produced files: `evidence/YYYY-MM-DD/`, `status/`, and the brief itself. This paragraph is a point-in-time snapshot and will change as the experiment evolves.
+
 ## Core Rules
 
 ### Agents
