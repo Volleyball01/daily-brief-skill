@@ -28,7 +28,7 @@ Run records: local cron run logs live under `~/.hanako/studios/*/desk/cron-runs/
 
 ### Agents
 
-The production runtime uses a four-stage pipeline:
+The production workflow remains a logical four-stage pipeline:
 
 | Stage | Agent | Prompt |
 |-------|-------|--------|
