@@ -48,6 +48,7 @@
 - 任何重建 / 重采 / 重写都遵守 `collector-runtime.md` 与 `writer-sender-runtime.md` 的正常质量规则：三语首轮、`count_target`、核验标准、Deep Reading 正常尝试、Completeness Gate、Brief-vs-Evidence Gate 照常。不因"紧急 / 时间晚"降低任何内容质量目标。
 - 完整重建后，把 Completeness Gate 信息（`discovery_languages_attempted` / `news_verified_count` / `stop_reason` / `deep_reading_attempted`）记录到 `collector-status.json` 或 `supervisor_action`。
 - 写入 brief 时遵守 Brief-vs-Evidence 轻量核对：evidence 中已选条目原则上全部进入正文，替换 / 移除只能基于明确理由（核验失败、明显重复、时效过期）；`deep_reading.item=null` 是正常结果，不是缺陷。
+- 正式 brief 不得写入 `## 🔍 自检`、逐条核验表、裸 URL、`YES` 标记或其他内部证据记录；完整证据保留在 evidence JSON。
 - 无法可靠核验的事实不进入 brief。
 
 ## 5. Gate
@@ -57,6 +58,8 @@
 ```text
 post-write check → validator → Mandatory Chinese Polish Pass → P0/P1 self-check
 ```
+
+- Polish Pass 的规则见 `docs/brief-style-policy.md` §5。
 
 - Polish 修改了正文 → 必须重跑 validator。
 - P0/P1 self-check 本身只是**检查**：检查阶段不搜索、不启动 subagent、不大范围重写。
