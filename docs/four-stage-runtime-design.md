@@ -293,8 +293,10 @@ permission is needed.
      fields can degrade collection. The runtime config defines no
      `time_budget`; treat it as no time limit and run the full contract.
 - Gate loop: normal rescue, then at most one corrective rescue pass; if the
-  second full Gate still fails, `BLOCKED` + `manual_review_required=true` +
-  no send. P0/P1 self-check is a check phase only; after finding a repairable
+  second full Gate still fails, persist `supervisor_status=FAIL`,
+  `manual_review_required=true`, `gate_status=BLOCKED`, `delivery_allowed=false`,
+  and record the failure in `supervisor_action` / `blocked_reason`; no send.
+  P0/P1 self-check is a check phase only; after finding a repairable
   issue, exit the check phase, return to rescue / repair (search and modify
   rights restored), then run the full Gate again. No mechanical URL/search/
   rewrite counters.
@@ -302,7 +304,10 @@ permission is needed.
 ### Delivery
 
 - Persist the full `SENDABLE` status, then call `send-if-ready.ps1`
-  (single formal delivery entry for Stages 2/3/4).
+  (single formal delivery entry for Stages 2/3/4). A successful rescue must
+  clear the failed-state residue: `manual_review_required=false`,
+  `supervisor_status=PASS`, `supervisor_action` updated; `blocked_reason` /
+  `error` cleared as current-state diagnostics, `blocked_at` kept as history.
 - `manual_review_required=true` → send-if-ready refuses to send.
 - Never `config.email.command` / `notify_email.ps1` directly.
 

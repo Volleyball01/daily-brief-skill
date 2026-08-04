@@ -20,7 +20,7 @@
 
 不要只看前序 stage 的状态字符串，应结合实际文件和 evidence 判断。
 
-- **`email_sent=true`** → 立即退出：不搜索、不修改、不重写、不重发。
+- **`email_sent=true`** → 立即退出：不搜索、不修改、不重写、不重发。**不更新状态文件**（包括不写 `supervisor_status=SKIPPED`）——已经完成的运行不做任何改动。
 - **`gate_status=SENDABLE` + `delivery_allowed=true` + `email_sent=false`** → 内容已经批准。不重新研究、不重写；调用一次统一发送入口 `send-if-ready.ps1`（见 §7）。如果 transport 仍失败，保持 SENDABLE / `delivery_allowed=true` / `email_sent=false`，留给 Stage 4。**这不是 no-op。**
 - **其他未完成 / BLOCKED / PENDING / 产物不可信** → 进入 rescue（§3-§5）。
   - PENDING 判断：对应产出缺失且已明显超出合理窗口，视为未完成；能读到运行 error / 超时同理。
@@ -64,8 +64,21 @@ post-write check → validator → Mandatory Chinese Polish Pass → P0/P1 self-
 - Polish 修改了正文 → 必须重跑 validator。
 - P0/P1 self-check 本身只是**检查**：检查阶段不搜索、不启动 subagent、不大范围重写。
 - **self-check 发现可修复问题 → 退出 self-check，回到 rescue / repair 状态**。进入 repair 后恢复正常搜索和修改权限（检查阶段的限制不再适用），然后再次完整执行 Gate。
-- 循环控制：正常 rescue 一次；最多再进行**一次** corrective rescue pass；第二次完整 Gate 仍不能可靠通过 → `BLOCKED` + `manual_review_required=true` + 不发送。
+- 循环控制：正常 rescue 一次；最多再进行**一次** corrective rescue pass；第二次完整 Gate 仍不能可靠通过 → 进入**最终失败收尾**（见 §5 末）。
 - 不设计大量"URL 几次 / 搜索几次 / rewrite 几次"的机械细则；以"能否可靠通过 Gate"作为唯一循环依据。
+
+**rescue 最终失败收尾**（corrective pass 后仍不能可靠通过 Gate）：持久化以下状态并**不发送**：
+
+```json
+{
+  "supervisor_status": "FAIL",
+  "manual_review_required": true,
+  "gate_status": "BLOCKED",
+  "delivery_allowed": false,
+  "supervisor_action": "<已尝试的修复与失败原因>",
+  "blocked_reason": "<失败原因>"
+}
+```
 
 ## 6. Artifact protection
 
@@ -77,7 +90,7 @@ post-write check → validator → Mandatory Chinese Polish Pass → P0/P1 self-
 
 `scripts/send-if-ready.ps1` 是正式简报的唯一发送入口，Stage 2 / 3 / 4 共用。本阶段**不得**自行执行 `config.email.command` / `notify_email.ps1`。
 
-内容 Gate 全过后：
+内容 Gate 全过后，**必须先把此前失败状态恢复为干净的 SENDABLE**，再调用发送入口：
 
 1. 先持久化完整 SENDABLE 状态（用 `update-daily-brief-status.ps1` 的 `-PatchJsonFile` 写入 patch 文件，如 `supervisor-patch.json`）：
 
@@ -91,9 +104,14 @@ post-write check → validator → Mandatory Chinese Polish Pass → P0/P1 self-
   "gate_status": "SENDABLE",
   "delivery_allowed": true,
   "delivery_reason": "validator_pass_controller_self_check_pass",
-  "email_sent": false
+  "email_sent": false,
+  "supervisor_status": "PASS",
+  "manual_review_required": false,
+  "supervisor_action": "<本次 rescue 的简要说明>"
 }
 ```
+
+**成功 rescue 的状态恢复语义**：rescue 修复并重新通过全部 Gate 后，必须把此前失败 / BLOCKED 状态中残留的 `manual_review_required` 清回 `false`、写入 `supervisor_status=PASS` 并如实更新 `supervisor_action`。按字段语义：`blocked_reason` 表示"当前 BLOCKED 原因"，BLOCKED 已解除应清空（`""`）；`error` 表示"当前运行记录的错误"，内容问题已解决应清空（`null`）；`blocked_at` 记录历史 BLOCKED 时间点，**保留**（不属于当前状态，清空会丢失历史）。不机械清除其他字段。
 
 2. 调用统一发送入口：
 

@@ -271,7 +271,7 @@ Field semantics:
 - `collector_status`: `DONE` / `FAIL` / `PENDING`. Stage 1 collector status.
 - `evidence_written`: `true` / `false`. Whether evidence files exist for this date.
 - `writer_status`: `PASS` / `FAIL` / `BLOCKED` / `PENDING`. Stage 2 writer/sender status.
-- `supervisor_status`: `PASS` / `FAIL` / `SKIPPED` / `PENDING`. Stage 3 supervisor status. Historical runs may contain `DONE`; treat it as "executed" (a completed supervisor pass) and do not write `DONE` going forward.
+- `supervisor_status`: `PASS` / `FAIL` / `SKIPPED` / `PENDING`. Stage 3 supervisor status. `SKIPPED` = no-op without action; **`email_sent=true` exits with zero modification and does not write `SKIPPED`**. Historical runs may contain `DONE`; treat it as "executed" (a completed supervisor pass) and do not write `DONE` going forward.
 - `supervisor_action`: string describing the supervisor decision taken.
 - `blocked_at`: ISO timestamp when the run entered `BLOCKED` (empty if never blocked).
 - `blocked_reason`: diagnostic reason for the `BLOCKED` state.
