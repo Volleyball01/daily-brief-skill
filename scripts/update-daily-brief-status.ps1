@@ -180,8 +180,13 @@ foreach ($prop in $patch.PSObject.Properties) {
     }
 }
 
-# Always update timestamp
-$status.updated_at = (Get-Date -Format "o")
+# Always update timestamp (safe for state files missing the property)
+if ($status.PSObject.Properties['updated_at']) {
+    $status.updated_at = (Get-Date -Format "o")
+}
+else {
+    $status | Add-Member -NotePropertyName "updated_at" -NotePropertyValue (Get-Date -Format "o")
+}
 
 # Serialize
 $json = $status | ConvertTo-Json -Depth 3
