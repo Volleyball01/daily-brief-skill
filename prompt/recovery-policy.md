@@ -64,7 +64,7 @@ Recovery 在确认当日成功发送后，负责清理当日中间产物。清�
 - 正式简报重新 validator 仍 PASS
 - 无 manual_review_required 标记
 
-如果 config 中 `cleanup.success_cleanup.enabled=false`（当前默认值），则不执行清理。
+如果 config 中 `cleanup.success_cleanup.enabled=false`，则不执行清理（当前生产配置实际为 `true`）。
 
 ### 清理顺序
 

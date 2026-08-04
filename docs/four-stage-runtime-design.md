@@ -155,7 +155,10 @@ e.g. process crash or timeout after step 5 but before step 9.
 ### Purpose
 Read structured evidence from Stage 1. Generate the final Markdown daily
 brief. Run post-write check, validator, and P0/P1 self-check. Send only
-when all gates pass.
+when all gates pass. Perform **one bounded local repair pass** when
+evidence has local defects (single-item URL / source / time / supporting
+fact issues); escalate to Stage 3 when evidence is systematically
+untrustworthy.
 
 ### Inputs
 - `config/daily-runtime.config.json`
@@ -171,6 +174,13 @@ when all gates pass.
 ### Allowed actions
 - Read evidence JSON files
 - Generate Markdown brief from evidence only
+- **Bounded local repair** (before writing, when local defects are found):
+  reopen the item's existing source page; one targeted search per defective
+  item to locate the correct URL / source / time; fix single-item `url` /
+  `source_name` / `published_at` / `supporting_fact`; delete an item that
+  cannot be verified; replace one clearly broken candidate; keep `sources.json`
+  consistent with `news.json`. One repair pass overall; total work stays far
+  below a full collection run. No new research topics.
 - Run `scripts/test-brief-written.ps1` (post-write check)
 - Run `scripts/validate-daily-brief.ps1`
 - Perform one P0/P1 controller self-check (no new search, no subagents)
@@ -179,16 +189,21 @@ when all gates pass.
 - Call `update-daily-brief-status.ps1` with `-PatchJsonFile`
 
 ### Forbidden actions
-- Perform broad web search
-- Re-fetch all sources (unless evidence is invalid)
+- Perform broad / non-targeted web search (only the bounded repair search above)
+- Re-fetch sources unless the item is judged a local defect
 - Start reviewer subagent
 - Send when validator or self-check fails
 - Call `config.email.command` / `notify_email.ps1` directly for the formal brief
 - Create extra reports on success
+- Keep repairing when evidence looks systematically untrusted (stop and escalate)
 
 ### Failure behavior
-- If evidence is missing: set `writer_status=BLOCKED`, leave
+- If evidence is missing: one short readiness recheck when Collector still
+  looks in progress; otherwise set `writer_status=BLOCKED`, leave
   `delivery_allowed=false`, let GPT Supervisor decide
+- If evidence is systematically untrustworthy (most items unverifiable,
+  provenance confusion, sources/news mismatch, full re-discovery needed):
+  stop repairing, record findings in status, escalate to GPT Supervisor
 - If validator fails after one repair attempt: block delivery, write
   `YYYY-MM-DD-早间简报-故障报告.md`
 - If self-check finds P0/P1 issue: block delivery, write fault report
@@ -202,126 +217,117 @@ when all gates pass.
 ## Stage 3: 08:20 GPT Supervisor
 
 ### Purpose
-Conditional strong-model rescue supervisor. This is NOT a second default
-main task. It only acts when earlier stages clearly failed or produced
-no output.
+Final strong-model rescue supervisor (full rescue authority). This is NOT a
+second default main task. It first judges whether the day already succeeded:
+`email_sent=true` → exit with no action; content already approved
+(`gate_status=SENDABLE` + `delivery_allowed=true` + `email_sent=false`) →
+call `send-if-ready.ps1` once (not a no-op). Only unfinished, failed, or
+untrusted artifacts enter rescue, where Stage 3 restores the day without
+lowering fact reliability or delivery safety.
 
 ### Inputs
 - Status JSON (from status root)
-- Evidence JSON files (if Collector succeeded)
+- Evidence JSON files (if Collector produced any)
 - `config/daily-runtime.config.json`
 
 ### Outputs
-- Same as Writer/Sender (if emergency generation is triggered)
+- Same as Writer/Sender (brief, patch files)
 - Status update: sets `supervisor_status`, `supervisor_action`
 
-### Decision tree
+### Start / no-op conditions
 
 ```text
-1. If email_sent=true:
-   exit. Do not rewrite. Do not resend.
+1. email_sent=true:
+   exit. No search, no modification, no rewrite, no resend.
 
-2. If brief exists, validator_status=PASS, gate_status=SENDABLE,
-   delivery_allowed=true:
-   do not rewrite. Leave for recovery / send-if-ready.
+2. gate_status=SENDABLE + delivery_allowed=true + email_sent=false:
+   content is approved. Do not re-research or rewrite.
+   Call send-if-ready.ps1 once. If transport still fails, keep SENDABLE /
+   delivery_allowed=true / email_sent=false and leave for Stage 4.
+   This is NOT a no-op.
 
-3. If evidence exists and brief is missing:
-   generate brief from evidence only.
-   run post-write check, validator, P0/P1 self-check.
-   if all gates pass, persist the full SENDABLE status, then call
-   send-if-ready.ps1 (single formal delivery entry for Stages 2/3/4).
-
-4. If evidence exists but is partial:
-   decide whether a shorter verified brief is safe.
-   if safe, write shorter brief and run gates.
-   if unsafe, mark manual review required.
-
-5. If no evidence exists and previous jobs clearly failed or stalled:
-   one emergency full-run is allowed only when
-   `config.supervisor.emergency_full_run.enabled=true`.
-   If the config field is missing or `enabled=false`, emergency full-run
-   is forbidden.
-   Still must pass validator and self-check before sending.
-
-6. If email was already sent:
-   exit safely.
+3. Anything else (unfinished / BLOCKED / PENDING / untrusted artifacts):
+   enter rescue. Judge by actual files and evidence, not just status strings.
+   PENDING with missing output beyond the expected window counts as
+   unfinished; a missing/empty/invalid status file with missing evidence or
+   brief also counts as unfinished.
 ```
 
-### Allowed actions
-- Read status and evidence files
-- Generate brief from evidence in a short-context run
-- Run full validator and P0/P1 self-check
+### Full rescue authority
+
+In rescue, Stage 3 may: search new reliable sources; open and re-verify
+existing sources; fix, delete, replace, or rebuild evidence; re-collect
+weather / news / Deep Reading; override Stage 1 / Stage 2 judgments; modify
+or fully rewrite the unsent brief; run a full Collector + Writer rebuild
+when evidence is missing or broadly untrusted; restore recoverable
+PENDING / BLOCKED states; and, after all gates pass again, restore
+`SENDABLE`. Full rebuild is an ordinary rescue scope — no special
+permission is needed.
+
+### Rescue quality rules
+
+- Choose the smallest safe repair scope that restores a trustworthy result:
+  local problems → local fix; broad contamination → rebuild. Never keep
+  suspect facts just to reuse existing content.
+- Any rebuild / re-collection / rewrite follows the normal quality rules in
+  `prompt/collector-runtime.md` and `prompt/writer-sender-runtime.md`:
+  1. **Full Collector duties**: tri-lingual first round (ja/zh/en, all three
+     languages), normal `count_target`, budget ceilings, conditional
+     supplement queries, rough sort, sequential verification, formal
+     ranking, lookahead, replacement, soft stop, and an actual Deep Reading
+     attempt.
+  2. **Completeness gate** before writing: record `discovery_languages_attempted` /
+     `news_verified_count` / `deep_reading_attempted` / `stop_reason` (plus
+     existing `rate_limit_events` / `degraded_mode`) to `collector-status.json`
+     or `supervisor_action`. Fewer than `count_target` is allowed only when
+     normal rules genuinely could not produce more reliable content — never
+     because "this is a rescue".
+  3. **Full Writer duties**: generate brief from evidence, post-write check,
+     validator, Mandatory Chinese Polish Pass, P0/P1 self-check.
+  4. **Brief-vs-Evidence gate**: selected evidence items should appear in the
+     brief; dropping items without a reason is a violation; a valid Deep
+     Reading `item` must be included; "今日暂无合适的深度阅读推荐" only when
+     `item=null`.
+  5. **No invented time budget**: "rescue" / "08:20" is never a cutoff; only
+     an explicitly enabled `time_budget.active_profile` with concrete cutoff
+     fields can degrade collection. The runtime config defines no
+     `time_budget`; treat it as no time limit and run the full contract.
+- Gate loop: normal rescue, then at most one corrective rescue pass; if the
+  second full Gate still fails, `BLOCKED` + `manual_review_required=true` +
+  no send. P0/P1 self-check is a check phase only; after finding a repairable
+  issue, exit the check phase, return to rescue / repair (search and modify
+  rights restored), then run the full Gate again. No mechanical URL/search/
+  rewrite counters.
+
+### Delivery
+
 - Persist the full `SENDABLE` status, then call `send-if-ready.ps1`
-  (single formal delivery entry for Stages 2/3/4)
-- Perform one emergency full-run (only when configured, and both prior
-  stages clearly failed)
+  (single formal delivery entry for Stages 2/3/4).
+- `manual_review_required=true` → send-if-ready refuses to send.
+- Never `config.email.command` / `notify_email.ps1` directly.
 
-### Emergency full-run mode
+### Artifact protection
 
-In this deployment, `config.supervisor.emergency_full_run.enabled=true`.
-
-This means the 08:20 GPT Supervisor may perform one emergency full-run only when Collector and Writer/Sender both failed or produced no usable evidence, and no email has been sent.
-
-This is a strong fallback path, not a daily second main task.
-
-The live runtime is expected to route this stage to a GPT-class model. The repository does not hardcode the exact model name; model selection is controlled by HanaAgent runtime / agent default configuration.
-
-**An emergency full-run is a full-quality run, not a degraded run.**
-"Emergency" changes only the trigger condition; it never lowers content quality
-targets. When it triggers, Stage 3 temporarily assumes both Collector and
-Writer/Sender duties and must follow the normal quality rules in
-`prompt/collector-runtime.md` and `prompt/writer-sender-runtime.md`:
-
-1. **Full Collector duties** (per `collector-runtime.md`): tri-lingual first
-   round (ja/zh/en, all three languages), normal `count_target` (4), budget
-   ceilings, conditional supplement queries, pre-verification rough sort,
-   sequential verification, post-verification formal ranking, limited
-   lookahead, replacement, exceptional expansion, soft stop, and an actual
-   Deep Reading attempt.
-2. **Completeness gate** before writing: record in `collector-status.json`
-   (optional fields: `discovery_languages_attempted`,
-   `news_verified_count`, `deep_reading_attempted`, `stop_reason`, plus the
-   existing `rate_limit_events` / `degraded_mode`). Fewer than `count_target`
-   is allowed only when normal Collector rules genuinely could not produce
-   more reliable content — never because "this is an emergency".
-3. **Full Writer duties** (per `writer-sender-runtime.md`): generate the
-   brief from evidence, post-write check, validator, Mandatory Chinese Polish
-   Pass, P0/P1 self-check.
-4. **Brief-vs-Evidence gate**: verified/selected evidence items should appear
-   in the brief; dropping items without a reason is a violation; a valid Deep
-   Reading `item` must be included, and "今日暂无合适的深度阅读推荐" is only
-   allowed when `item=null`. Lightweight count/URL-set comparison, no
-   word-by-word diff.
-5. **No invented time budget**: no stage may infer an emergency time budget
-   that is not in config. "Emergency" / "rescue" / "08:20" is never itself a
-   cutoff. Only an explicitly enabled `time_budget.active_profile` with
-   concrete cutoff fields can trigger time-based degradation. The runtime
-   config this stage reads defines no `time_budget`; treat it as no time
-   limit and run the full quality contract.
-
-Even in emergency full-run mode, the Supervisor must pass the same gates as Writer/Sender:
-
-- post-write check
-- validator PASS
-- P0/P1 self-check PASS
-- `gate_status=SENDABLE`
-- `delivery_allowed=true`
-- `email_sent != true`
-- delivery through `send-if-ready.ps1` only (never `config.email.command`
-  directly)
+- Sent (`email_sent=true`): never overwrite.
+- Approved but unsent (`SENDABLE` + `delivery_allowed=true`): do not rewrite
+  by default; if new facts or source problems appear, revoke the approval
+  first, repair, then re-gate.
+- Repairable artifacts (unsent briefs in `PENDING` / `BLOCKED` / validator
+  FAIL / self-check FAIL): may be modified or fully overwritten.
 
 ### Forbidden actions
 - Blindly repeat the full workflow every day
 - Send if `email_sent=true`
 - Bypass validator or self-check
-- Overwrite an already-valid sent brief
+- Overwrite an already-sent brief
 - Convert itself into the primary daily workflow
 - Reduce news, skip Deep Reading, skip the tri-lingual first round, or stop
-  early because of "emergency" / "rescue" / time pressure
+  early because of "rescue" / time pressure
 - Call `config.email.command` / `notify_email.ps1` directly for the formal
   brief
 - Reset `delivery_allowed` to `false` on transport/tool failure (keep
   SENDABLE and record `error` instead)
+- Start reviewer / writer subagents
 
 ---
 
@@ -489,7 +495,7 @@ When Deep Reading completes later, `sources.json` is atomically updated with pop
 ```
 
 Optional completeness fields (all optional, backward compatible; used by the
-Stage 3 emergency completeness gate and audits):
+Stage 3 completeness gate and audits):
 
 ```json
 {
@@ -519,8 +525,12 @@ New status fields for the four-stage design:
 | `collector_status` | `PENDING` / `DONE` / `FAIL` | Collector stage result |
 | `evidence_written` | `true` / `false` | Whether evidence files were written |
 | `writer_status` | `PENDING` / `PASS` / `FAIL` / `BLOCKED` | Writer/Sender stage result |
-| `supervisor_status` | `PENDING` / `PASS` / `FAIL` / `SKIPPED` | GPT Supervisor result |
+| `supervisor_status` | `PENDING` / `PASS` / `FAIL` / `SKIPPED` | GPT Supervisor result. Historical runs may contain `DONE`; treat as "executed" and do not write it going forward |
 | `supervisor_action` | string | Description of supervisor action taken |
+| `blocked_at` | ISO timestamp | When the run entered `BLOCKED` (empty if never) |
+| `blocked_reason` | string | Diagnostic reason for the `BLOCKED` state |
+| `post_write_check` | `PASS` / `NONE` | Post-write mechanical check result |
+| `manual_review_required` | `true` / `false` | Human review needed; `send-if-ready` refuses to send while `true` |
 | `delivery_allowed` | `true` / `false` | Content gate decision only. `true` means all content gates passed and sending is allowed; it never guarantees SMTP/shell/tool success. Once `true` with `gate_status=SENDABLE`, a transport failure must not reset it to `false` — keep `email_sent=false` and record `error` so a later stage can resend. |
 
 ## Gate Flow
@@ -528,12 +538,15 @@ New status fields for the four-stage design:
 ```text
 Collector → evidence written
     ↓
-Writer/Sender → post-write check → validator PASS → P0/P1 self-check PASS
+Writer/Sender → (bounded local repair if local defects) → post-write check
+    → validator PASS → P0/P1 self-check PASS
     → persist SENDABLE status → send-if-ready.ps1 (single formal delivery entry)
-    ↓ (if Writer fails or brief missing)
-Supervisor → checks evidence → conditional generation → same gates
-    → persist SENDABLE status → send-if-ready.ps1
-    ↓ (if all stages fail to produce sendable brief)
+    ↓ (if Writer fails / brief missing / evidence untrusted)
+Supervisor → judge success first → rescue (full authority: re-verify, fix/
+    rebuild evidence, rewrite brief, full rebuild if needed) → same gates
+    → at most one corrective pass → persist SENDABLE status → send-if-ready.ps1
+    ↓ (if still not sendable)
+BLOCKED + manual_review_required=true → no send
 Recovery → mechanical checks → notify or send-if-ready.ps1 (resend path)
 ```
 

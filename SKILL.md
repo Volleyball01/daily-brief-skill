@@ -34,7 +34,7 @@ The production workflow remains a logical four-stage pipeline:
 |-------|-------|--------|
 | 08:00 Collector | Agent A | `prompt/collector-runtime.md` |
 | 08:10 Writer/Sender | Agent A | `prompt/writer-sender-runtime.md` |
-| 08:20 GPT Supervisor (conditional rescue) | Agent A | `prompt/gpt-supervisor-runtime.md` |
+| 08:20 GPT Supervisor (final rescue authority) | Agent A | `prompt/gpt-supervisor-runtime.md` |
 | 08:30 Mechanical Recovery | Agent B | `prompt/recovery-policy.md` |
 
 - Main controller (Collector + Writer/Sender): Agent A（agent-a）— current production controller. Do not change the controller without explicit config/profile update, tests, and runtime sync.
@@ -43,8 +43,9 @@ The production workflow remains a logical four-stage pipeline:
 - Formal delivery gate: validator `PASS` is the **hard gate** (required). Controller self-check is limited to P0/P1 blockers and must not start subagents.
 - Writing mode follows `writer_pipeline.mode` in config. In `inline` mode, the controller writes the brief directly and must not invoke writer subagents. In `pipeline` mode, use primary writer → fallback writer → controller self-writing; each external writer is invoked at most once with zero retry.
 - Writer subagent invocation applies only in `pipeline` mode: pass only `agent` (agent-a primary writer / agent-c fallback writer). Do NOT pass `model`. Each target agent uses its own default model. The writer config's `model` field is intentionally null; do not attempt to read or assemble it from provider/id fragments.
-- GPT Supervisor is **not** a second default main task. It is a conditional rescue supervisor that checks status and evidence before acting. It does not bypass validator or self-check.
-- GPT Supervisor emergency full-run is a **full-quality run, not a degraded run**: it temporarily assumes both Collector and Writer/Sender duties and must follow the normal quality rules in `prompt/collector-runtime.md` and `prompt/writer-sender-runtime.md`. "Emergency" changes only the trigger condition, never the quality targets.
+- GPT Supervisor is **not** a second default main task. It first judges whether the day already succeeded: `email_sent=true` → exit with no action; `SENDABLE` + `delivery_allowed=true` + `email_sent=false` → content is approved, call `send-if-ready.ps1` once (not a no-op). Only unfinished, failed, or untrusted artifacts enter rescue.
+- In rescue, GPT Supervisor holds **full content authority**: re-verify, fix / delete / replace / rebuild evidence, re-collect weather / news / Deep Reading, override Stage 1/2 judgments, rewrite the unsent brief, and restore recoverable PENDING / BLOCKED states through the full gate. It does not bypass validator or self-check.
+- Full rebuild (temporarily assuming both Collector and Writer/Sender duties) is an **ordinary rescue scope** when evidence is missing or broadly untrusted — a **full-quality run, never degraded**, following the normal quality rules in `prompt/collector-runtime.md` and `prompt/writer-sender-runtime.md`. There is no separate "emergency" permission model.
 - All three content stages (Stage 2, Stage 3, and, for resend, Stage 4) deliver through `scripts/send-if-ready.ps1`; they must not call `config.email.command` / `notify_email.ps1` directly for the formal brief.
 
 ### Gate Rules
@@ -86,6 +87,8 @@ Self-check constraints:
 - Do not run new searches.
 - Do not launch subagents.
 - Do not rewrite the full brief.
+
+These constraints apply to the **self-check phase only**. For GPT Supervisor: after self-check finds a repairable issue, it exits the check phase and returns to rescue / repair, where normal search and modification rights are restored; then it runs the full gate again (at most one corrective rescue pass).
 - If no P0/P1 issue is found, set `self_check_status=PASS`, `reviewer_status=SKIPPED`, `gate_status=SENDABLE`, `delivery_allowed=true`, and `delivery_reason=validator_pass_controller_self_check_pass`.
 - If a P0/P1 issue is found, set `self_check_status=FAIL`, `gate_status=BLOCKED`, `delivery_allowed=false`, and do not send.
 
@@ -241,7 +244,11 @@ for complete schemas.
   "evidence_written": false,
   "writer_status": "PENDING",
   "supervisor_status": "PENDING",
-  "supervisor_action": ""
+  "supervisor_action": "",
+  "blocked_at": "",
+  "blocked_reason": "",
+  "post_write_check": "NONE",
+  "manual_review_required": false
 }
 ```
 
@@ -264,8 +271,13 @@ Field semantics:
 - `collector_status`: `DONE` / `FAIL` / `PENDING`. Stage 1 collector status.
 - `evidence_written`: `true` / `false`. Whether evidence files exist for this date.
 - `writer_status`: `PASS` / `FAIL` / `BLOCKED` / `PENDING`. Stage 2 writer/sender status.
-- `supervisor_status`: `PASS` / `FAIL` / `SKIPPED` / `PENDING`. Stage 3 supervisor status.
+- `supervisor_status`: `PASS` / `FAIL` / `SKIPPED` / `PENDING`. Stage 3 supervisor status. Historical runs may contain `DONE`; treat it as "executed" (a completed supervisor pass) and do not write `DONE` going forward.
 - `supervisor_action`: string describing the supervisor decision taken.
+- `blocked_at`: ISO timestamp when the run entered `BLOCKED` (empty if never blocked).
+- `blocked_reason`: diagnostic reason for the `BLOCKED` state.
+- `post_write_check`: `PASS` / `NONE`. Result of the post-write mechanical check (`scripts/test-brief-written.ps1`).
+- `manual_review_required`: `true` / `false`. If `true`, the run needs human review; `send-if-ready.ps1` refuses to send until cleared.
+- `delivery_reason`: descriptive diagnostic string, e.g. `validator_pass_controller_self_check_pass`; kept as a diagnostic, never a control-flow enum.
 
 ### Recovery (08:30 cron job)
 
