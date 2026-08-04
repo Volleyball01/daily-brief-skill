@@ -11,6 +11,8 @@
     delivery_allowed=true
     gate_status=SENDABLE
     email_sent=false
+    manual_review_required != true (defense-in-depth: refuse even if other
+      gate fields were wrongly set to SENDABLE)
     brief file exists and non-empty
   Re-runs validator before send. If validator fails, does NOT send.
     self_check_status / delivery_reason whitelist:
@@ -103,6 +105,14 @@ $status = Get-Content -LiteralPath $statusFile -Raw -Encoding UTF8 | ConvertFrom
 if ($status.email_sent -eq $true -and -not $Force.IsPresent) {
     Write-Output "EMAIL_ALREADY_SENT: email_sent=true for $Date."
     exit 0
+}
+
+# Defense-in-depth: manual review flag blocks sending even if other gate
+# fields were wrongly set to SENDABLE (e.g. by a bug). Do not modify status
+# here; the contradictory state is left for human inspection.
+if ($status.manual_review_required -eq $true) {
+    Write-Output "BLOCKED: manual_review_required=true, refusing to send"
+    exit 1
 }
 
 if ($status.brief_written -ne $true) {
