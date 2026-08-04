@@ -10,6 +10,11 @@
   Production contract: use -PatchJsonFile to pass JSON via file, avoiding
   fragile command-line quoting in nested shell contexts.
 
+  email_sent guard: once a status file has email_sent=true, a normal patch
+  that sets email_sent to anything other than true is rejected (exit 1).
+  send-if-ready.ps1 writes email_sent=true directly, not through this updater,
+  so the guard never blocks the formal send path.
+
 .PARAMETER Date
   Date in yyyy-MM-dd format.
 
@@ -123,6 +128,10 @@ else {
         writer_status       = "PENDING"
         supervisor_status   = "PENDING"
         supervisor_action   = ""
+        blocked_at          = ""
+        blocked_reason      = ""
+        post_write_check    = "NONE"
+        manual_review_required = $false
     }
 }
 
@@ -153,6 +162,14 @@ catch {
     exit 1
 }
 
+# email_sent guard: once true, a normal status patch must not reset it to false.
+# send-if-ready.ps1 writes email_sent=true directly to the status file (not through
+# this updater), so this guard does not affect the normal send path.
+if ($patch.PSObject.Properties['email_sent'] -and $status.email_sent -eq $true -and $patch.email_sent -ne $true) {
+    Write-Error "email_sent is true and cannot be reset to false via status patch (current=true, patch=$($patch.email_sent))"
+    exit 1
+}
+
 # Merge patch into status
 foreach ($prop in $patch.PSObject.Properties) {
     if ($status.PSObject.Properties[$prop.Name]) {
@@ -163,8 +180,13 @@ foreach ($prop in $patch.PSObject.Properties) {
     }
 }
 
-# Always update timestamp
-$status.updated_at = (Get-Date -Format "o")
+# Always update timestamp (safe for state files missing the property)
+if ($status.PSObject.Properties['updated_at']) {
+    $status.updated_at = (Get-Date -Format "o")
+}
+else {
+    $status | Add-Member -NotePropertyName "updated_at" -NotePropertyValue (Get-Date -Format "o")
+}
 
 # Serialize
 $json = $status | ConvertTo-Json -Depth 3
