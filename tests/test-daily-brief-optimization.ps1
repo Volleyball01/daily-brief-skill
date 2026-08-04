@@ -1378,3 +1378,9 @@ finally {
         Remove-Item -LiteralPath (Join-Path $PSScriptRoot ".tmp") -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
+
+# Explicit success exit. Without this, $LASTEXITCODE keeps the stale value of
+# the last external call in this script (e.g. list-weekly-brief-paths.ps1),
+# which made a passing run look like a failure (output PASS but exit 1).
+# A throw inside the try block still propagates (non-zero exit) before this line.
+exit 0
