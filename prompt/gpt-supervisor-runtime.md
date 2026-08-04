@@ -107,7 +107,9 @@ post-write check → validator → Mandatory Chinese Polish Pass → P0/P1 self-
   "email_sent": false,
   "supervisor_status": "PASS",
   "manual_review_required": false,
-  "supervisor_action": "<本次 rescue 的简要说明>"
+  "supervisor_action": "<本次 rescue 的简要说明>",
+  "blocked_reason": "",
+  "error": null
 }
 ```
 

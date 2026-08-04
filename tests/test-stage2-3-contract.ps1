@@ -231,7 +231,8 @@ $patch6Json = @'
   "supervisor_status": "PASS",
   "manual_review_required": false,
   "supervisor_action": "rescued: re-verified BBC items, replaced homepage URLs",
-  "blocked_reason": ""
+  "blocked_reason": "",
+  "error": null
 }
 '@
 Write-PatchFile $patch6 $patch6Json
@@ -244,6 +245,7 @@ Assert-True ($rescueStatus.gate_status -eq "SENDABLE") "Case 6: gate_status must
 Assert-True ($rescueStatus.delivery_allowed -eq $true) "Case 6: delivery_allowed must be true"
 Assert-True ($rescueStatus.email_sent -eq $false) "Case 6: email_sent must stay false"
 Assert-True ($rescueStatus.blocked_reason -eq "") "Case 6: blocked_reason must be cleared (BLOCKED resolved)"
+Assert-True ($null -eq $rescueStatus.error) "Case 6: error must be cleared (null) after successful rescue"
 Assert-True ($rescueStatus.supervisor_action -match 'rescued') "Case 6: supervisor_action must be updated"
 Assert-True ($rescueStatus.blocked_at -eq "2026-08-04T08:23:14+09:00") "Case 6: blocked_at must be kept as history"
 
