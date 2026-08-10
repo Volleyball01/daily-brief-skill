@@ -29,7 +29,10 @@ function Invoke-Resolver {
         [string]$StartDate,
 
         [Parameter(Mandatory = $true)]
-        [string]$EndDate
+        [string]$EndDate,
+
+        [Parameter(Mandatory = $false)]
+        [string]$OutFile
     )
 
     $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
@@ -37,6 +40,10 @@ function Invoke-Resolver {
     $startInfo.UseShellExecute = $false
     $startInfo.RedirectStandardOutput = $true
     $startInfo.RedirectStandardError = $true
+    # The resolver writes UTF-8 no BOM to stdout; the reader must declare the
+    # same encoding, otherwise Chinese filenames are misdecoded on GBK hosts.
+    $startInfo.StandardOutputEncoding = $utf8NoBom
+    $startInfo.StandardErrorEncoding = $utf8NoBom
     foreach ($argument in @(
             "-NoProfile",
             "-File",
@@ -51,6 +58,10 @@ function Invoke-Resolver {
             $archiveRoot
         )) {
         $startInfo.ArgumentList.Add($argument)
+    }
+    if ($OutFile) {
+        $startInfo.ArgumentList.Add("-OutFile")
+        $startInfo.ArgumentList.Add($OutFile)
     }
 
     $process = [System.Diagnostics.Process]::new()
@@ -122,6 +133,39 @@ try {
     else {
         Write-Output "  SKIP: powershell.exe is not available in this environment."
     }
+
+    Write-Output "[Case 6] -OutFile mode writes UTF-8 no BOM JSON array, stdout stays empty..."
+    $case6Out = Join-Path $tempRoot "case6.json"
+    $case6 = Invoke-Resolver -Interpreter $pwsh -StartDate "2026-07-06" -EndDate "2026-07-06" -OutFile $case6Out
+    Assert-True ($case6.ExitCode -eq 0) "Case 6 must exit 0. stderr=$($case6.StdErr)"
+    Assert-True ([string]::IsNullOrWhiteSpace($case6.StdOut)) "Case 6 stdout must be empty (file/stdout channels are mutually exclusive)."
+    Assert-True (Test-Path -LiteralPath $case6Out) "Case 6 must create the OutFile."
+    $case6Bytes = [IO.File]::ReadAllBytes($case6Out)
+    Assert-True (-not ($case6Bytes.Length -ge 3 -and $case6Bytes[0] -eq 0xEF -and $case6Bytes[1] -eq 0xBB -and $case6Bytes[2] -eq 0xBF)) "Case 6 file must be UTF-8 no BOM."
+    $case6Results = @([IO.File]::ReadAllText($case6Out, $utf8NoBom) | ConvertFrom-Json)
+    Assert-True ($case6Results.Count -eq 1) "Case 6 single-day range must return a 1-element JSON array."
+    Assert-True ($case6Results[0].exists -eq $true) "Case 6 must return exists=true."
+    Assert-True ($case6Results[0].source -eq "current") "Case 6 must return source=current."
+    Assert-True ($case6Results[0].path -eq ((Join-Path $outputRoot "2026-07\2026-07-06-早间简报.md") -replace "\\", "/")) "Case 6 Chinese filename path must be intact in the file."
+
+    Write-Output "[Case 7] -OutFile already exists fails closed without overwriting..."
+    $case6Before = [IO.File]::ReadAllBytes($case6Out)
+    $case7 = Invoke-Resolver -Interpreter $pwsh -StartDate "2026-07-07" -EndDate "2026-07-07" -OutFile $case6Out
+    Assert-True ($case7.ExitCode -ne 0) "Case 7 must exit non-zero."
+    Assert-True ($case7.StdErr -match "OutFile already exists") "Case 7 must report the existing OutFile. stderr=$($case7.StdErr)"
+    $case6After = [IO.File]::ReadAllBytes($case6Out)
+    Assert-True (($case6Before -join ",") -eq ($case6After -join ",")) "Case 7 must not modify the existing file."
+
+    Write-Output "[Case 8] 7-day range via -OutFile returns 7-element array..."
+    $case8Out = Join-Path $tempRoot "case8.json"
+    $case8 = Invoke-Resolver -Interpreter $pwsh -StartDate "2026-06-30" -EndDate "2026-07-06" -OutFile $case8Out
+    Assert-True ($case8.ExitCode -eq 0) "Case 8 must exit 0. stderr=$($case8.StdErr)"
+    $case8Results = @([IO.File]::ReadAllText($case8Out, $utf8NoBom) | ConvertFrom-Json)
+    Assert-True ($case8Results.Count -eq 7) "Case 8 must return 7 entries for a 7-day range."
+
+    Write-Output "[Case 9] stdout mode stays backward compatible for a 7-day range..."
+    $case9Results = Get-JsonResults (Invoke-Resolver -Interpreter $pwsh -StartDate "2026-06-30" -EndDate "2026-07-06")
+    Assert-True ($case9Results.Count -eq 7) "Case 9 must return 7 entries from stdout."
 
     Write-Output "PASS"
     exit 0

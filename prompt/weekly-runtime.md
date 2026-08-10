@@ -15,33 +15,54 @@
 
 - 必须使用 `pwsh`（PowerShell 7）。禁止使用 `powershell.exe` 或 Windows PowerShell 5.1。
 - 第一轮只能完整读取本文件；在读取完成前，不得并行调用路径脚本或执行其他路径检查。
-- 路径脚本必须使用下面唯一允许的调用模板，并提供全部四个参数。
+- 路径脚本必须使用下面唯一允许的调用模板，并提供四个必选参数 + `-OutFile`。
 - 禁止无参数调用。
 - 禁止把脚本调用改写为 `powershell -Command`、dot-source 或任何自制等价逻辑。
 
 使用路径清单脚本获取本周日报路径。唯一允许的调用模板（必须单行，反引号续行在 exec_command 传递时会塌陷导致参数丢失）：
 
 ```powershell
-pwsh -NoProfile -File "<skill_root>\scripts\list-weekly-brief-paths.ps1" -StartDate "<week_start>" -EndDate "<week_end>" -OutputRoot "<output_root>" -ArchiveRoot "<archive_root>"
+pwsh -NoProfile -File "<skill_root>\scripts\list-weekly-brief-paths.ps1" -StartDate "<week_start>" -EndDate "<week_end>" -OutputRoot "<output_root>" -ArchiveRoot "<archive_root>" -OutFile "<tmp_json_path>"
 ```
 
 参数说明：
 - `<skill_root>` = `<skill_root>`
 - `<output_root>` = `<data_root>`
 - `<archive_root>` = `<data_root>\archive`
+- `<tmp_json_path>` = 唯一临时 JSON 路径，形如 `$env:TEMP\weekly-brief-paths-<YYYY-Wxx>-<8 位随机值>.json`，每次调用生成新名，不与上一轮冲突。
 
-脚本输出 JSON 数组，每项包含 date / path / exists / source。
-Agent 只读取脚本输出，不读取脚本源码，不自行构造路径，不探索目录，不手动执行 `Test-Path`，也不复刻脚本逻辑。
+**输出通道说明（必须遵守）**：必须使用 `-OutFile` 将脚本输出写入临时 JSON 文件，再用 Read 工具读取该文件。不得尝试捕获 pwsh 子进程的 stdout——部分执行环境的 shell 工具不回传 stdout 内容，或在捕获中文路径时产生 GBK/UTF-8 编码错配（mojibake）。`-OutFile` 模式让编码全程在 pwsh 7 进程内闭环，绕开外层管道。
+
+**临时文件生命周期**：
+
+1. 运行前：确认目标路径不存在（脚本对已存在的文件 fail closed，报错退出，绝不覆盖）。
+2. 运行后：必须同时确认进程退出码为 0，且文件存在、非空、可解析为 JSON 数组。
+3. 读取：确认通过后使用 Read 工具读取该文件。
+4. 清理：成功读取后删除临时文件；删除失败可忽略，不影响结果。
+
+脚本输出 JSON 数组（任意日期范围始终为数组），每项包含 date / path / exists / source。
+Agent 只读取脚本输出文件，不读取脚本源码，不自行构造路径，不探索目录，不手动执行 `Test-Path`，也不复刻脚本逻辑。
 
 如果脚本返回非零退出码，或输出 `POWERSHELL_7_REQUIRED` 等错误：
 
 - 记录明确的路径解析失败并结束本次生产周报任务。
 - 不读取脚本源码，不探索目录，不手动拼接路径，不改用其他解释器，也不进入调试循环。
 - 不把失败改写成一组 `source=missing` 结果。
+- 若脚本退出码为 0 但 `-OutFile` 临时文件不存在或为空，同样视为路径解析失败，按上述规则结束任务。
+- 若脚本因临时文件已存在而报错退出，不得读取该已存在文件作为结果（stale 防护）。
+- 失败后不得回退尝试捕获 stdout，不得手工拼路径。
 
 如果脚本成功返回某日 `source=missing`，按脚本结果跳过该日并在周报中说明缺失，不得质疑、手动验证或重新解析。
 
 ## 3. Markdown-first 产物策略
+
+### 周报输出路径与命名
+
+- 文件名：`YYYY-Wxx-本周回顾.md`（Wxx 为 ISO 周编号，两位补零，如 W31、W06）。
+- 路径：`<output.root>/<周日所属YYYY-MM>/YYYY-Wxx-本周回顾.md`。
+- 跨月周按周日所在月份归档。
+- 补跑场景：若周日所属月份目录不存在，创建后再写入。
+- 若文件已存在，覆盖重新生成。
 
 执行顺序固定：
 
