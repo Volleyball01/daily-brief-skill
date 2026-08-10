@@ -381,9 +381,10 @@ try {
     Assert-True ($weeklyRecap -match '不重新搜索新闻') "Weekly recap must forbid re-searching news."
     Assert-True ($weeklyRecap -match '不重新搜索 Deep Reading') "Weekly recap must forbid re-searching Deep Reading."
     Assert-True ($weeklyRecap -match '天气信息足够详细') "Weekly recap must use existing daily weather when sufficient."
-    Assert-True ($weeklyRecap -match '历史天气回填搜索') "Weekly recap may backfill weather for missing days."
+    Assert-True ($weeklyRecap -notmatch '历史天气回填|天气回填') "Weekly recap must not allow historical weather backfill search."
     Assert-True ($weeklyRecap -match 'jsonl 写入失败') "Weekly recap must handle jsonl write failure gracefully."
-    Assert-True ($weeklyRecap -match '默认不重新搜索网页') "Weekly recap must keep the default no-web-search rule with weather backfill exception."
+    Assert-True ($weeklyRecap -match '不重新搜索网页') "Weekly recap must keep the no-web-search rule."
+    Assert-True ($weeklyRecap -notmatch '唯一例外') "Weekly recap must not keep a backfill exception to the no-search rule."
 
     # New: events.jsonl idempotency and privacy assertions
     Assert-True ($weeklyRecap -match '1-3') "Weekly recap must limit events to 1-3."
@@ -1308,10 +1309,26 @@ try {
     Assert-True ($weeklyRuntime -match 'stale') "weekly-runtime must keep the stale-file guard."
     Assert-True ($weeklyRuntime -match '随机值|guid') "weekly-runtime must require unique temp-file naming."
     Assert-True ($weeklyRuntime -match '乱码|mojibake') "weekly-runtime must warn against stdout mojibake and mandate -OutFile."
+
+    # weekly-runtime.md P2 knowledge append contract
+    Assert-True ($weeklyRuntime -match 'append-knowledge\.ps1') "weekly-runtime must route knowledge appends through append-knowledge.ps1."
+    Assert-True ($weeklyRuntime -match '\-RecordsJsonFile') "weekly-runtime must pass knowledge records via -RecordsJsonFile."
+    Assert-True ($weeklyRuntime -match 'weather\.jsonl') "weekly-runtime must cover the weather knowledge kind."
+    Assert-True ($weeklyRuntime -match 'deep_reading\.jsonl') "weekly-runtime must cover the deep_reading knowledge kind."
+    Assert-True ($weeklyRuntime -match 'events\.jsonl') "weekly-runtime must cover the events knowledge kind."
+    Assert-True ($weeklyRuntime -match '禁止手工拼接 JSONL|不得手工拼接 JSONL') "weekly-runtime must forbid manual JSONL assembly."
+    Assert-True ($weeklyRuntime -match '不得.*手工查重') "weekly-runtime must delegate dedup to append-knowledge.ps1."
+    Assert-True ($weeklyRuntime -match '不影响已经成功写盘的周报 Markdown') "weekly-runtime must keep knowledge failure non-blocking for the weekly Markdown."
+    Assert-True ($weeklyRuntime -match '不因 knowledge 失败重新搜索') "weekly-runtime must not re-search when knowledge append fails."
     $weeklyRecapPath = Join-Path $repoRoot "prompt\weekly-recap.md"
     Assert-True (Test-Path -LiteralPath $weeklyRecapPath) "weekly-recap.md must exist."
     $weeklyRecap = Get-Content -LiteralPath $weeklyRecapPath -Raw -Encoding UTF8
     Assert-True ($weeklyRecap -match 'YYYY-Wxx') "weekly-recap.md must use the same YYYY-Wxx convention."
+    Assert-True ($weeklyRecap -match 'weekly-runtime\.md') "weekly-recap.md must source daily paths from weekly-runtime.md."
+    Assert-True ($weeklyRecap -match 'list-weekly-brief-paths\.ps1') "weekly-recap.md must reference the path resolver."
+    Assert-True ($weeklyRecap -notmatch '先查') "weekly-recap.md must not define its own output/archive path discovery."
+    Assert-True ($weeklyRecap -match '只处理.*exists=true|已确认.*exists') "weekly-recap.md must only handle resolver-confirmed daily briefs."
+    Assert-True ($weeklyRecap -notmatch '历史天气回填|天气回填') "weekly-recap.md must not allow historical weather backfill."
 
     # list-weekly-brief-paths.ps1 existence and syntax
     $listWeeklyScript = Join-Path (Split-Path -Parent $validatorPath) "list-weekly-brief-paths.ps1"

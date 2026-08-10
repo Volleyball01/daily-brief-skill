@@ -68,14 +68,59 @@ Agent 只读取脚本输出文件，不读取脚本源码，不自行构造路�
 
 1. 读取脚本输出的本周可用日报路径。
 2. 达到可生成条件（至少 2 篇 `exists=true` 日报）后，立即先写出周报 Markdown。
-3. Markdown 成功写盘后，再追加 `weather.jsonl`、`deep_reading.jsonl`、`events.jsonl`。
+3. Markdown 成功写盘后，再追加 `weather.jsonl`、`deep_reading.jsonl`、`events.jsonl`（调用契约见下方「知识库追加（P2）」小节）。
 4. knowledge 追加失败不影响 Markdown 产物。
 5. 通知发送最后执行。
+
+### 知识库追加（P2）
+
+知识库追加统一调用：
+
+`<skill_root>\scripts\append-knowledge.ps1`
+
+禁止手工拼接 JSONL 行；禁止用命令行参数直接塞大段 JSON；禁止 Raw append JSON 文本。
+
+**JSON 生成规则**：Agent 先按本周已有日报整理记录，写成 UTF-8 no BOM 的 JSON 数组临时文件，再交给 `append-knowledge.ps1`。每类 knowledge 使用独立、唯一的临时输入文件，例如：
+
+- `$env:TEMP\weekly-knowledge-weather-<YYYY-Wxx>-<random>.json`
+- `$env:TEMP\weekly-knowledge-reading-<YYYY-Wxx>-<random>.json`
+- `$env:TEMP\weekly-knowledge-events-<YYYY-Wxx>-<random>.json`
+
+**临时 RecordsJsonFile 生命周期**：使用前目标不存在；UTF-8 no BOM；调用完成后删除临时输入文件；不复用旧临时文件；清理失败只记 warning。
+
+**三类调用**：
+
+weather——整理本周已有日报中的天气记录，写成 JSON 数组临时文件后调用：
+
+```
+pwsh -NoProfile -File "<skill_root>\scripts\append-knowledge.ps1" -File "<output_root>\knowledge\weather.jsonl" -Kind weather -RecordsJsonFile "<tmp_records_json>"
+```
+
+deep_reading——同理，`Kind = deep_reading`：
+
+```
+pwsh -NoProfile -File "<skill_root>\scripts\append-knowledge.ps1" -File "<output_root>\knowledge\deep_reading.jsonl" -Kind deep_reading -RecordsJsonFile "<tmp_records_json>"
+```
+
+events——同理，`Kind = events`：
+
+```
+pwsh -NoProfile -File "<skill_root>\scripts\append-knowledge.ps1" -File "<output_root>\knowledge\events.jsonl" -Kind events -RecordsJsonFile "<tmp_records_json>"
+```
+
+**去重契约**：由 `append-knowledge.ps1` 自动完成，Agent 不得自己读取历史 jsonl 做手工查重：
+
+- weather：`date`
+- deep_reading：`date` + `url`
+- events：`period` + `source_file` + `topic`
+
+**失败策略**：`append-knowledge.ps1` 任意失败：记录 warning；不影响已经成功写盘的周报 Markdown；不因此删除或回滚 Markdown；不自行绕过脚本手工追加；不因 knowledge 失败重新搜索内容。
 
 ## 4. 内容规则
 
 - 按主题聚合，不简单逐日罗列。
 - 不重新搜索新闻。
+- 不重新搜索天气。
 - 不重新搜索 Deep Reading。
 - 所有事实来自本周日报。
 - 如果日报缺失，明确标记缺失，不补写。
@@ -83,4 +128,4 @@ Agent 只读取脚本输出文件，不读取脚本源码，不自行构造路�
 ## 5. 失败策略
 
 - 平台上限前优先保证 Markdown 产物。
-- 若 knowledge 追加失败，记录 warning，但任务不应因此丢失周报 Markdown。
+- 若 knowledge 追加失败，记录 warning，但任务不应因此丢失周报 Markdown（契约见「知识库追加（P2）」小节）。

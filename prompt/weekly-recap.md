@@ -2,22 +2,18 @@
 
 ## 读取
 
-1. 获取系统时间并转换为 JST（Asia/Tokyo）。
-2. 计算当前 JST 日期所属 ISO 周的周一至周日 7 个日期。
-3. 对每一天分别按该日期的 `YYYY-MM` 定位目录：
-
-   * 先查 `<output.root>/YYYY-MM/YYYY-MM-DD-早间简报.md`
-   * 如果不存在，再查 `<archive.root>/YYYY-MM/YYYY-MM-DD-早间简报.md`
-4. 读取这 7 个日期中实际存在的日报 Markdown 文件。
-5. 如果本周日报不足 2 篇，跳过生成，不发通知。
+1. 日报输入路径由 `prompt/weekly-runtime.md` 调用 `scripts/list-weekly-brief-paths.ps1` 得到；本文件只处理 runtime 已确认 `exists=true` 的日报，不自行查找或拼接路径。
+2. 读取本周实际存在的日报 Markdown 文件。
+3. 如果本周日报不足 2 篇，跳过生成，不发通知。
 
 ## 写作要求
 
-- 默认不重新搜索网页；历史天气回填是唯一例外。
+- 不重新搜索网页、新闻、天气或 Deep Reading。
 - 只读已存在的日报 Markdown 文件。
 - 以"本周发生了什么"为主线，以主题聚合而非逐天罗列。
 - 每个主题摘要 1-3 句，允许直接引用日报原文。
 - 避免简单重复日报标题；提取跨天模式或趋势。
+- 日报缺失或天气内容不足时，跳过/标记缺失，不补写，不重新搜索天气。
 
 
 ## 知识库追加（附属步骤）
@@ -28,11 +24,10 @@
 
 1. 遍历本周已读取的每份日报，从天气段落提取：日期、地点、天气状况、气温、降水摘要、警报、带伞建议。
 2. 如果某日日报中的天气信息足够详细（至少包含天气状况和气温），直接使用日报内容，不重新搜索。
-3. 如果某日日报缺失或天气信息明显不足（如"数据暂无法获取"），允许对缺失日期进行有限的历史天气回填搜索。
-4. 历史天气回填只允许针对缺失日期和固定地点（配置中的 `weather.location`），不允许扩展成泛化天气研究。
-5. 将所有天气记录整理成 JSON 数组文件（UTF-8 no BOM，写入 `$env:TEMP`），调用 `append-knowledge.ps1 -File <output.root>\knowledge\weather.jsonl -Kind weather -RecordsJsonFile <记录数组文件>` 追加。
-6. 如果 `knowledge/` 目录或 `weather.jsonl` 不存在，脚本静默创建。
-7. 如果 jsonl 写入失败（含历史行非法导致 fail closed），不影响已生成的周报 Markdown。
+3. 如果某日日报缺失或天气信息明显不足（如"数据暂无法获取"），跳过该日并在周报中标记缺失；不重新搜索天气。
+4. 将所有天气记录整理成 JSON 数组文件（UTF-8 no BOM，写入 `$env:TEMP`），调用 `append-knowledge.ps1 -File <output.root>\knowledge\weather.jsonl -Kind weather -RecordsJsonFile <记录数组文件>` 追加。
+5. 如果 `knowledge/` 目录或 `weather.jsonl` 不存在，脚本静默创建。
+6. 如果 jsonl 写入失败（含历史行非法导致 fail closed），不影响已生成的周报 Markdown。
 
 ### 深度阅读提取
 
@@ -61,6 +56,7 @@
 ### 约束
 
 - 不重新搜索新闻。
+- 不重新搜索天气。
 - 不重新搜索 Deep Reading。
 - 知识库追加统一通过 `append-knowledge.ps1` 完成：脚本先逐行校验现有 jsonl（历史行非法即 fail closed，报告文件与行号并拒绝追加），再按 kind 去重（weather: date；deep_reading: date+url；events: period+source_file+topic），追加行由 JSON serializer 重新生成，UTF-8 no BOM。不得手工拼接 JSONL 行。
 - 记录数组文件传给脚本后即弃用；不要重复使用同一临时文件。
