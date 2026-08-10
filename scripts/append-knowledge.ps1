@@ -24,9 +24,12 @@
 #     spliced into the output.
 #   - The file is appended with UTF-8 no BOM and LF line endings; existing
 #     historical bytes are never rewritten.
+#   - A missing parent directory of the target file is created silently
+#     (only on the success path; fail-closed runs leave no files behind).
 #
 # .PARAMETER File
-#   Target .jsonl file (created when missing).
+#   Target .jsonl file (created when missing, parent directory created when
+#   missing).
 #
 # .PARAMETER Kind
 #   One of weather | deep_reading | events (drives the dedup key).
@@ -135,6 +138,10 @@ foreach ($record in $records) {
 }
 
 if ($newCount -gt 0) {
+    $parentDir = Split-Path -Parent $File
+    if (-not [string]::IsNullOrWhiteSpace($parentDir)) {
+        [void][IO.Directory]::CreateDirectory($parentDir)
+    }
     if (Test-Path -LiteralPath $File) {
         $existingText = [IO.File]::ReadAllText($File, $utf8NoBom)
         if (-not $existingText.EndsWith("`n")) {

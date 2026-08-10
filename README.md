@@ -162,6 +162,8 @@ pwsh -File .\tests\test-brief-written.ps1
 pwsh -File .\tests\test-daily-brief-optimization.ps1
 pwsh -File .\tests\test-validator-expression-guard.ps1
 pwsh -File .\tests\test-weekly-paths.ps1
+pwsh -File .\tests\test-knowledge-append.ps1
+pwsh -File .\tests\test-knowledge-validate.ps1
 git diff --check
 ```
 

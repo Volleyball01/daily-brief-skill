@@ -242,6 +242,32 @@ try {
     $parsed12 = Get-JsonLines $file12
     Assert-True ($parsed12.Count -eq 2) "Case 12 must have 2 valid lines."
 
+    # Case 13: missing parent directory is created silently
+    Write-Output "[Case 13] Missing parent directory is created silently..."
+    $nestedDir13 = Join-Path $tempRoot "nested13\deep\dir"
+    $file13 = Join-Path $nestedDir13 "weather.jsonl"
+    $rec13 = Join-Path $tempRoot "rec13.json"
+    Write-RecordsFile $rec13 @(
+        @{ date = "2026-07-13"; weather = "sunny" }
+    )
+    $r13 = Invoke-Append $file13 "weather" $rec13
+    Assert-True ($r13.ExitCode -eq 0) "Case 13 must exit 0. stderr=$($r13.StdErr)"
+    Assert-True (Test-Path -LiteralPath $nestedDir13) "Case 13 must create the parent directory."
+    Assert-True (Test-Path -LiteralPath $file13) "Case 13 must create the target file."
+    $parsed13 = Get-JsonLines $file13
+    Assert-True ($parsed13.Count -eq 1) "Case 13 must have 1 valid line."
+    Assert-True ($parsed13[0].weather -eq "sunny") "Case 13 record must round trip."
+
+    # Case 14: fail-closed does not create the parent directory
+    Write-Output "[Case 14] Fail-closed does not create the parent directory..."
+    $nestedDir14 = Join-Path $tempRoot "nested14\dir"
+    $file14 = Join-Path $nestedDir14 "weather.jsonl"
+    $rec14 = Join-Path $tempRoot "rec14.json"
+    [IO.File]::WriteAllText($rec14, '{"broken', $utf8NoBom)
+    $r14 = Invoke-Append $file14 "weather" $rec14
+    Assert-True ($r14.ExitCode -ne 0) "Case 14 must exit non-zero."
+    Assert-True (-not (Test-Path -LiteralPath $nestedDir14)) "Case 14 must not create the parent directory."
+
     Write-Output "PASS"
 }
 finally {
