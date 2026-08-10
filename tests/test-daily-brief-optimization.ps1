@@ -1302,6 +1302,16 @@ try {
     Assert-True ($weeklyRuntime -match 'Markdown-first') "weekly-runtime must define Markdown-first strategy."
     Assert-True ($weeklyRuntime -match '不重新搜索新闻') "weekly-runtime must forbid re-searching news."
     Assert-True ($weeklyRuntime -match 'missing.*跳过') "weekly-runtime must handle missing days."
+    Assert-True ($weeklyRuntime -match 'YYYY-Wxx-本周回顾\.md') "weekly-runtime must define the weekly filename convention."
+    Assert-True ($weeklyRuntime -match '覆盖重新生成') "weekly-runtime must define overwrite policy."
+    Assert-True ($weeklyRuntime -match '\-OutFile') "weekly-runtime must specify the -OutFile temp-file output mode."
+    Assert-True ($weeklyRuntime -match 'stale') "weekly-runtime must keep the stale-file guard."
+    Assert-True ($weeklyRuntime -match '随机值|guid') "weekly-runtime must require unique temp-file naming."
+    Assert-True ($weeklyRuntime -match '乱码|mojibake') "weekly-runtime must warn against stdout mojibake and mandate -OutFile."
+    $weeklyRecapPath = Join-Path $repoRoot "prompt\weekly-recap.md"
+    Assert-True (Test-Path -LiteralPath $weeklyRecapPath) "weekly-recap.md must exist."
+    $weeklyRecap = Get-Content -LiteralPath $weeklyRecapPath -Raw -Encoding UTF8
+    Assert-True ($weeklyRecap -match 'YYYY-Wxx') "weekly-recap.md must use the same YYYY-Wxx convention."
 
     # list-weekly-brief-paths.ps1 existence and syntax
     $listWeeklyScript = Join-Path (Split-Path -Parent $validatorPath) "list-weekly-brief-paths.ps1"

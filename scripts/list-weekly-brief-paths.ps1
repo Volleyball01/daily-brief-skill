@@ -20,6 +20,12 @@
 .PARAMETER ArchiveRoot
   Archive directory (real absolute path). If omitted, falls back to <OutputRoot>/archive.
 
+.PARAMETER OutFile
+  Optional output file path. When provided, the JSON array is written to this
+  file as UTF-8 no BOM and nothing is written to stdout. The file must not
+  already exist (fail closed). When omitted, the JSON array is written to
+  stdout (backward compatible).
+
 .EXAMPLE
   .\list-weekly-brief-paths.ps1 -StartDate "2026-06-29" -EndDate "2026-07-05" -OutputRoot "<data_root>"
 #>
@@ -35,7 +41,10 @@ param(
     [string]$OutputRoot,
 
     [Parameter(Mandatory = $false)]
-    [string]$ArchiveRoot
+    [string]$ArchiveRoot,
+
+    [Parameter(Mandatory = $false)]
+    [string]$OutFile
 )
 
 # This script relies on PowerShell 7's UTF-8 handling for the Chinese filename literal below.
@@ -112,6 +121,20 @@ while ($current -le $end) {
     $current = $current.AddDays(1)
 }
 
-# Output as JSON array
-$json = $results | ConvertTo-Json -Depth 3
-Write-Output $json
+# Output as JSON array (always array, even for a single-element result)
+$json = $results | ConvertTo-Json -Depth 3 -AsArray
+
+if ($OutFile) {
+    # Refuse to overwrite an existing file: a leftover file from a previous
+    # failed run must never be mistaken for this run's output.
+    if (Test-Path -LiteralPath $OutFile) {
+        Write-Error "OutFile already exists: $OutFile"
+        exit 1
+    }
+    # File channel and stdout channel are mutually exclusive.
+    [System.IO.File]::WriteAllText($OutFile, $json, $Utf8NoBom)
+}
+else {
+    # Backward-compatible stdout path.
+    Write-Output $json
+}
