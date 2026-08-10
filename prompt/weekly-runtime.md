@@ -2,6 +2,20 @@
 
 > 用途：每周简报回顾任务运行时短指令。
 > 周报只汇总已有日报，不重新搜索新闻、天气或 Deep Reading。
+>
+> 入口链：真实任务 / 手动提醒 → 本文件（唯一运行入口）→ `<skill_root>\prompt\weekly-recap.md`（写作 + schema 详细规则）
+
+## 0. 规则加载与权威层级
+
+1. Agent 第一轮必须先完整读取本文件（`weekly-runtime.md`）。
+2. 完整读取本文件后、正式读取日报或生成周报之前，必须完整读取：
+
+   `<skill_root>\prompt\weekly-recap.md`
+
+3. `weekly-recap.md` 的职责限定为：周报内容写作规则；weather / deep_reading / events 提取字段与 schema；knowledge 内容与隐私约束。
+4. 本文件是运行机制的最高权威，负责：日期范围、日报路径解析、list-weekly-brief-paths.ps1、-OutFile、临时文件生命周期、Markdown-first、周报输出路径与命名、append-knowledge.ps1 调用方式、RecordsJsonFile 生命周期、搜索限制、失败策略、执行顺序。
+5. 若 `weekly-recap.md` 与本文件在"怎么执行"方面冲突，一律以本文件（`weekly-runtime.md`）为准。
+6. 读取 `weekly-recap.md` 不得导致 Agent：自行查找或拼接日报路径；绕过 list-weekly-brief-paths.ps1；重新搜索新闻、天气或 Deep Reading；绕过 append-knowledge.ps1；手工追加 JSONL。
 
 ## 1. 日期范围
 

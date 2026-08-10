@@ -1320,6 +1320,17 @@ try {
     Assert-True ($weeklyRuntime -match '不得.*手工查重') "weekly-runtime must delegate dedup to append-knowledge.ps1."
     Assert-True ($weeklyRuntime -match '不影响已经成功写盘的周报 Markdown') "weekly-runtime must keep knowledge failure non-blocking for the weekly Markdown."
     Assert-True ($weeklyRuntime -match '不因 knowledge 失败重新搜索') "weekly-runtime must not re-search when knowledge append fails."
+
+    # weekly-runtime.md second-level rule loading contract
+    Assert-True ($weeklyRuntime -match 'weekly-recap\.md') "weekly-runtime must reference weekly-recap.md."
+    Assert-True ($weeklyRuntime -match '必须完整读取') "weekly-runtime must require full reading of the recap rules."
+    Assert-True ($weeklyRuntime -match '完整读取本文件后|第一轮必须先完整读取') "weekly-runtime must order runtime-first, then recap rules."
+    Assert-True ($weeklyRuntime -match '写作规则') "weekly-runtime must limit recap scope to writing rules."
+    Assert-True ($weeklyRuntime -match 'schema|提取字段') "weekly-runtime must limit recap scope to knowledge schema."
+    Assert-True ($weeklyRuntime -match '最高权威') "weekly-runtime must declare itself the execution authority."
+    Assert-True ($weeklyRuntime -match '一律以本文件.*为准') "weekly-runtime must win on conflicts with weekly-recap."
+    Assert-True ($weeklyRuntime -match '绕过.*list-weekly-brief-paths') "weekly-runtime must forbid bypassing the path resolver after loading recap."
+    Assert-True ($weeklyRuntime -match '不重新搜索天气') "weekly-runtime must forbid re-searching weather."
     $weeklyRecapPath = Join-Path $repoRoot "prompt\weekly-recap.md"
     Assert-True (Test-Path -LiteralPath $weeklyRecapPath) "weekly-recap.md must exist."
     $weeklyRecap = Get-Content -LiteralPath $weeklyRecapPath -Raw -Encoding UTF8
