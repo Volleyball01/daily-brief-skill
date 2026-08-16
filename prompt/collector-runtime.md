@@ -194,7 +194,7 @@ All search and source-opening operations must follow these throttle rules:
 ### Deep Reading
 
 - 目标：0 或 1 篇值得读的长文/报告/研究型材料。
-- 先读取 `knowledge/deep_reading.jsonl` 去重（如不可用则 fallback 到最近 7 天日报扫描）。
+- 先读取 `knowledge/deep_reading.jsonl` 去重（只读，不写回；如不可用则 fallback 到最近 7 天日报扫描）。
 - 已推荐过的 URL 跳过。
 - `count_min = 0`：零条是有效结果。Deep Reading 失败无关紧要，不触发 recovery。
 
@@ -264,5 +264,6 @@ collector-status.json 的完整性字段（`discovery_languages_attempted` / `ne
 - 不运行正式 validator（validate-daily-brief.ps1）。
 - 不发送邮件。
 - 不决定 `delivery_allowed`。
+- 不写入、不追加、不修改 `knowledge/*.jsonl`（weather / deep_reading / events 索引由周报通过 `append-knowledge.ps1` 统一维护）；仅允许读取 `knowledge/deep_reading.jsonl` 用于去重。
 - 不启动 reviewer subagent。
 - Collector 失败时不得编造 evidence。
