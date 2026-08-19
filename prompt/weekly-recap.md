@@ -60,7 +60,7 @@
 - 不重新搜索新闻。
 - 不重新搜索天气。
 - 不重新搜索 Deep Reading。
-- 知识库追加统一通过 `append-knowledge.ps1` 完成：脚本先逐行校验现有 jsonl（历史行非法即 fail closed，报告文件与行号并拒绝追加），再按 kind 去重（weather: date+location；deep_reading: date+url；events: period+source_file+topic），追加行由 JSON serializer 重新生成，UTF-8 no BOM。不得手工拼接 JSONL 行。
+- 知识库追加统一通过 `append-knowledge.ps1` 完成：脚本先逐行校验现有 jsonl（历史行非法即 fail closed，报告文件与行号并拒绝追加），再按 kind 去重（weather: date+location；deep_reading: date+url；events: period+source_file+topic），追加行由 JSON serializer 重新生成，UTF-8 no BOM。weather 记录的 `location` 必须非空非纯空白，否则脚本拒绝追加。不得手工拼接 JSONL 行。
 - 记录数组文件传给脚本后即弃用；不要重复使用同一临时文件。
 - jsonl 写入失败属于非阻塞失败，只在运行摘要/维护备注中说明，不额外发桌面通知。
 - 不允许记录 API key、真实账户、隐私路径或邮件信息。

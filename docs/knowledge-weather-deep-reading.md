@@ -40,6 +40,8 @@
 
 - weather 记录去重键 = `date + location`：同一日期同一地点的记录只保留首次追加的一条。
 - deep_reading 记录去重键 = `date + url`；events 记录去重键 = `period + source_file + topic`。
+- 同一性采用精确（Ordinal）字符串比较：仅大小写不同的字符串视为不同键，不做大小写折叠或归一化；`scripts/resolve-display-area-map.ps1` 使用同一语义。
+- weather 记录的 `location` 必须为非空、非纯空白字符串；缺失或空白时追加脚本拒绝写入（fail closed）。
 - 历史兼容：现有全部 weather 记录 `location` 均为同一地点，新去重键不产生冲突，无需迁移。
 
 ### 示例

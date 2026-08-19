@@ -180,7 +180,30 @@ try {
     Assert-True ($r5.StdOut -match "ERROR") "Resolver must report the invalid profile."
     Write-Output "  PASS"
 
-    Write-Output "All 5 mixed-profile-week tests PASS."
+    # ============================================================
+    # Case 6: location identity is exact (Ordinal) - strings differing
+    #         only by case are different locations (a conflict, not a merge)
+    # ============================================================
+    Write-Output "[Case 6] Location identity is exact: case differences are distinct locations..."
+    $case6Root = Join-Path $tempRoot "case6"
+    $case6Profiles = Join-Path $case6Root "profiles"
+    Write-ProfileConfig -ProfileDir (Join-Path $case6Profiles "japan-osaka") -ProfileId "japan-osaka" -Locations @(
+        [PSCustomObject]@{ id = "yao"; role = "self"; location = "Osaka"; display_area = "Test Area" }
+    )
+    Write-ProfileConfig -ProfileDir (Join-Path $case6Profiles "other-profile") -ProfileId "other-profile" -Locations @(
+        [PSCustomObject]@{ id = "yao2"; role = "self"; location = "osaka"; display_area = "Test Area" }
+    )
+    $r6 = Invoke-Resolver -ProfilesRoot $case6Profiles
+    Assert-True ($r6.ExitCode -eq 0) "Resolver must exit 0. stderr=$($r6.StdErr)"
+    $map6 = $r6.StdOut | ConvertFrom-Json
+    $conflict6 = @($map6.conflicts | Where-Object { $_.display_area -eq "Test Area" })
+    Assert-True ($conflict6.Count -eq 1) "Case-different locations under the same display_area must be a conflict (exact identity), not merged."
+    Assert-True (@($conflict6[0].locations).Count -eq 2) "Conflict must list both case-different locations."
+    $mapped6 = @($map6.mappings | Where-Object { $_.display_area -eq "Test Area" })
+    Assert-True ($mapped6.Count -eq 0) "Case-different locations must not collapse into a single mapping."
+    Write-Output "  PASS"
+
+    Write-Output "All 6 mixed-profile-week tests PASS."
 }
 finally {
     if (Test-Path -LiteralPath $tempRoot) {

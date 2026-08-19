@@ -112,14 +112,14 @@ try {
     $parsed2 = Get-JsonLines $file2
     Assert-True ($parsed2[0].title -eq "OLD") "Case 2 first record must be untouched."
 
-    # Case 3: weather dedup by date
-    Write-Output "[Case 3] Weather dedup by date..."
+    # Case 3: weather dedup by date + location (same location, same date)
+    Write-Output "[Case 3] Weather dedup by date+location (same location)..."
     $file3 = Join-Path $tempRoot "w3.jsonl"
     $rec3 = Join-Path $tempRoot "rec3.json"
-    [IO.File]::WriteAllText($file3, '{"date":"2026-07-06","weather":"existing"}' + "`n", $utf8NoBom)
+    [IO.File]::WriteAllText($file3, '{"date":"2026-07-06","location":"东京","weather":"existing"}' + "`n", $utf8NoBom)
     Write-RecordsFile $rec3 @(
-        @{ date = "2026-07-06"; weather = "dup" },
-        @{ date = "2026-07-07"; weather = "new" }
+        @{ date = "2026-07-06"; location = "东京"; weather = "dup" },
+        @{ date = "2026-07-07"; location = "东京"; weather = "new" }
     )
     $r3 = Invoke-Append $file3 "weather" $rec3
     Assert-True ($r3.ExitCode -eq 0) "Case 3 must exit 0. stderr=$($r3.StdErr)"
@@ -197,7 +197,7 @@ try {
     [IO.File]::WriteAllText($file7, '{"date":"2026-07-06","weather":"ok"}' + "`n" + '{"date":"2026-07-07","weather":"broken"' + "`n", $utf8NoBom)
     $before7 = [IO.File]::ReadAllBytes($file7)
     Write-RecordsFile $rec7 @(
-        @{ date = "2026-07-10"; weather = "new" }
+        @{ date = "2026-07-10"; location = "东京"; weather = "new" }
     )
     $r7 = Invoke-Append $file7 "weather" $rec7
     Assert-True ($r7.ExitCode -ne 0) "Case 7 must exit non-zero."
@@ -235,9 +235,9 @@ try {
     $file11 = Join-Path $tempRoot "w11.jsonl"
     $rec11 = Join-Path $tempRoot "rec11.json"
     Write-RecordsFile $rec11 @(
-        @{ date = "2026-07-11"; weather = "a" },
-        @{ date = "2026-07-11"; weather = "b" },
-        @{ date = "2026-07-12"; weather = "c" }
+        @{ date = "2026-07-11"; location = "东京"; weather = "a" },
+        @{ date = "2026-07-11"; location = "东京"; weather = "b" },
+        @{ date = "2026-07-12"; location = "东京"; weather = "c" }
     )
     $r11 = Invoke-Append $file11 "weather" $rec11
     Assert-True ($r11.ExitCode -eq 0) "Case 11 must exit 0. stderr=$($r11.StdErr)"
@@ -250,9 +250,9 @@ try {
     Write-Output "[Case 12] File without trailing newline appends cleanly..."
     $file12 = Join-Path $tempRoot "w12.jsonl"
     $rec12 = Join-Path $tempRoot "rec12.json"
-    [IO.File]::WriteAllText($file12, '{"date":"2026-07-06","weather":"ok"}', $utf8NoBom)
+    [IO.File]::WriteAllText($file12, '{"date":"2026-07-06","location":"东京","weather":"ok"}', $utf8NoBom)
     Write-RecordsFile $rec12 @(
-        @{ date = "2026-07-07"; weather = "new" }
+        @{ date = "2026-07-07"; location = "东京"; weather = "new" }
     )
     $r12 = Invoke-Append $file12 "weather" $rec12
     Assert-True ($r12.ExitCode -eq 0) "Case 12 must exit 0. stderr=$($r12.StdErr)"
@@ -265,7 +265,7 @@ try {
     $file13 = Join-Path $nestedDir13 "weather.jsonl"
     $rec13 = Join-Path $tempRoot "rec13.json"
     Write-RecordsFile $rec13 @(
-        @{ date = "2026-07-13"; weather = "sunny" }
+        @{ date = "2026-07-13"; location = "东京"; weather = "sunny" }
     )
     $r13 = Invoke-Append $file13 "weather" $rec13
     Assert-True ($r13.ExitCode -eq 0) "Case 13 must exit 0. stderr=$($r13.StdErr)"
@@ -284,6 +284,43 @@ try {
     $r14 = Invoke-Append $file14 "weather" $rec14
     Assert-True ($r14.ExitCode -ne 0) "Case 14 must exit non-zero."
     Assert-True (-not (Test-Path -LiteralPath $nestedDir14)) "Case 14 must not create the parent directory."
+
+    # Case 15: weather record missing location fails closed
+    Write-Output "[Case 15] Weather record missing location fails closed..."
+    $file15 = Join-Path $tempRoot "w15.jsonl"
+    $rec15 = Join-Path $tempRoot "rec15.json"
+    Write-RecordsFile $rec15 @(
+        @{ date = "2026-07-14"; weather = "no location" },
+        @{ date = "2026-07-15"; location = "东京"; weather = "ok" }
+    )
+    $r15 = Invoke-Append $file15 "weather" $rec15
+    Assert-True ($r15.ExitCode -ne 0) "Case 15 must exit non-zero on missing location."
+    Assert-True (($r15.StdOut + $r15.StdErr) -match "location") "Case 15 must name the missing location field. stderr=$($r15.StdErr)"
+    Assert-True (-not (Test-Path -LiteralPath $file15)) "Case 15 must not create the target file."
+
+    # Case 16: weather record with whitespace-only location fails closed
+    Write-Output "[Case 16] Whitespace-only location fails closed..."
+    $file16 = Join-Path $tempRoot "w16.jsonl"
+    $rec16 = Join-Path $tempRoot "rec16.json"
+    Write-RecordsFile $rec16 @(
+        @{ date = "2026-07-14"; location = "   "; weather = "blank" }
+    )
+    $r16 = Invoke-Append $file16 "weather" $rec16
+    Assert-True ($r16.ExitCode -ne 0) "Case 16 must exit non-zero on whitespace-only location."
+    Assert-True (-not (Test-Path -LiteralPath $file16)) "Case 16 must not create the target file."
+
+    # Case 17: location identity is exact (Ordinal) - case differences are distinct records
+    Write-Output "[Case 17] Location identity is exact: case differences are distinct..."
+    $file17 = Join-Path $tempRoot "w17.jsonl"
+    $rec17 = Join-Path $tempRoot "rec17.json"
+    Write-RecordsFile $rec17 @(
+        @{ date = "2026-07-14"; location = "Osaka"; weather = "a" },
+        @{ date = "2026-07-14"; location = "osaka"; weather = "b" }
+    )
+    $r17 = Invoke-Append $file17 "weather" $rec17
+    Assert-True ($r17.ExitCode -eq 0) "Case 17 must exit 0. stderr=$($r17.StdErr)"
+    Assert-True ($r17.StdOut -match "new=2\b") "Case 17 must append both case-different locations (exact identity). stdout=$($r17.StdOut)"
+    Assert-True ($r17.StdOut -match "skipped=0\b") "Case 17 must not dedup case-different locations. stdout=$($r17.StdOut)"
 
     Write-Output "PASS"
 }

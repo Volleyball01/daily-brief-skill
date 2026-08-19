@@ -13,6 +13,10 @@ param(
 # profile so the map is stable across switches.
 #
 # Rules:
+# - Identity of display_area and location is exact (Ordinal) string
+#   comparison: strings that differ only by letter case are DIFFERENT
+#   values (no case folding, fuzzy matching, or normalization). This is
+#   the same identity semantics as scripts/append-knowledge.ps1.
 # - Same display_area + location in multiple profiles -> single mapping entry
 #   (profiles[] lists the profiles that declare it).
 # - Same display_area mapping to DIFFERENT locations (conflict) -> excluded
@@ -45,7 +49,8 @@ if (-not (Test-Path -LiteralPath $ProfilesRoot)) {
 }
 
 # display_area -> [ [location, profileId], ... ]
-$entries = @{}
+# Ordinal (case-sensitive) keys: identity is the exact string.
+$entries = [System.Collections.Generic.Dictionary[string, System.Collections.ArrayList]]::new([StringComparer]::Ordinal)
 $profileDirs = Get-ChildItem -LiteralPath $ProfilesRoot -Directory | Sort-Object Name
 foreach ($profileDir in $profileDirs) {
     $configPath = Join-Path $profileDir.FullName "daily-runtime.config.json"
@@ -67,27 +72,35 @@ foreach ($profileDir in $profileDirs) {
         $area = [string]$loc.display_area
         $location = [string]$loc.location
         if ([string]::IsNullOrWhiteSpace($area) -or [string]::IsNullOrWhiteSpace($location)) { continue }
-        if (-not $entries.ContainsKey($area)) { $entries[$area] = @() }
-        $entries[$area] += @{ Location = $location; ProfileId = $profileId }
+        if (-not $entries.ContainsKey($area)) { $entries[$area] = [System.Collections.ArrayList]::new() }
+        [void]$entries[$area].Add(@{ Location = $location; ProfileId = $profileId })
     }
 }
 
 $mappings = @()
 $conflicts = @()
 foreach ($area in ($entries.Keys | Sort-Object)) {
-    $distinctLocations = @($entries[$area] | Group-Object Location)
+    # Dedupe locations with Ordinal (case-sensitive) identity. Group-Object is
+    # culture/case-insensitive by default, so build the groups manually.
+    $locationGroups = [System.Collections.Generic.Dictionary[string, System.Collections.ArrayList]]::new([StringComparer]::Ordinal)
+    foreach ($entry in $entries[$area]) {
+        $loc = [string]$entry.Location
+        if (-not $locationGroups.ContainsKey($loc)) { $locationGroups[$loc] = [System.Collections.ArrayList]::new() }
+        [void]$locationGroups[$loc].Add($entry.ProfileId)
+    }
+    $distinctLocations = @($locationGroups.Keys | Sort-Object)
     if ($distinctLocations.Count -gt 1) {
         $conflicts += [PSCustomObject]@{
             display_area = $area
-            locations    = @($distinctLocations | ForEach-Object { $_.Name } | Sort-Object)
+            locations    = $distinctLocations
             profiles     = @($entries[$area] | ForEach-Object { $_.ProfileId } | Sort-Object -Unique)
         }
         continue
     }
     $mappings += [PSCustomObject]@{
         display_area = $area
-        location     = $distinctLocations[0].Name
-        profiles     = @($entries[$area] | ForEach-Object { $_.ProfileId } | Sort-Object -Unique)
+        location     = $distinctLocations[0]
+        profiles     = @($locationGroups[$distinctLocations[0]] | Sort-Object -Unique)
     }
 }
 
