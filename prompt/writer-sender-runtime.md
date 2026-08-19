@@ -28,7 +28,7 @@ sources.json      → 来源汇总
 
 1. 验证证据文件存在、内容完整、整体可消费。
 2. 从证据生成最终 Markdown 简报。
-   - 天气栏目按 `weather.json` 的 `locations[]` 逐地点渲染为 `### <display_area>` block（顺序同 `weather.locations[]`），每个 block 至少保留一条命名 Markdown 来源链接；新闻和 Deep Reading 的来源链接嵌入各自正文条目。
+   - 天气栏目按 `weather.json` 的 `locations[]` 逐地点渲染为 `### <display_area>` block（顺序同 `weather.locations[]`，数量 1..N 与 locations 条目数一致，每个地点一个 block）：把 `templates/daily-brief.md` 中唯一的 `<display_area>` block 原型按该顺序重复 1..N 次，block 标题用各条目 `display_area`，每个 block 至少保留一条命名 Markdown 来源链接；新闻和 Deep Reading 的来源链接嵌入各自正文条目。
    - 新闻先说明发生了什么，再用一句自然中文点出为什么值得今天关注；不堆砌证据中所有数字或重复标题。
    - 最终文件不得写入 `## 🔍 自检`、逐条核验表、裸 URL、`YES` 标记或其他内部证据记录；完整证据保留在 evidence JSON。
 3. 写入 `YYYY-MM/YYYY-MM-DD-早间简报.md`。

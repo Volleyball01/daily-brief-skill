@@ -9,7 +9,6 @@ $promptPath = Join-Path $repoRoot "prompt\prompt.md"
 $templatePath = Join-Path $repoRoot "templates\daily-brief.md"
 $validatorPath = Join-Path $repoRoot "scripts\validate-daily-brief.ps1"
 $callGuidePath = Join-Path $repoRoot "scripts\调用方式.md"
-$cronReferencePath = Join-Path $repoRoot "设计参考\cron-jobs.json"
 $fixtureRoot = Join-Path $PSScriptRoot ".tmp\2026-06"
 $fixturePath = Join-Path $fixtureRoot "2026-06-05-早间简报.md"
 $noNewsFixturePath = Join-Path $fixtureRoot "2026-06-06-早间简报.md"
@@ -138,8 +137,64 @@ try {
     Assert-True ($config.recovery.delete_status_on_success -eq $true) "Recovery must delete status on success."
     Assert-True ($config.recovery.keep_status_on_failure -eq $true) "Recovery must keep status on failure."
     Assert-True ($config.recovery.notify_on_failure -eq $true) "Recovery must notify on failure."
-    Assert-True (Test-Path -LiteralPath $cronReferencePath) "cron-jobs.json reference must exist."
-    $cronReference = Get-Content -LiteralPath $cronReferencePath -Raw -Encoding UTF8 | ConvertFrom-Json
+    # Desired-state cron reference for the four-stage pipeline (2026-08 optimization).
+    # Previously loaded from 设计参考/cron-jobs.json, which was archived in commit
+    # 7a24002 ("归档旧设计参考"). The reference is embedded so this test runs from a
+    # clean checkout without any stub file.
+    $cronReference = @'
+{
+  "nextNum": 69,
+  "jobs": [
+    {
+      "id": "studio_job_62",
+      "enabled": false,
+      "label": "DEPRECATED old job"
+    },
+    {
+      "id": "studio_job_63",
+      "enabled": false,
+      "label": "DEPRECATED old main"
+    },
+    {
+      "id": "studio_job_64",
+      "enabled": false,
+      "label": "DEPRECATED old recovery"
+    },
+    {
+      "id": "studio_job_65",
+      "enabled": true,
+      "schedule": "0 8 * * *",
+      "label": "Collector",
+      "executor": { "agentId": "agent-a" },
+      "prompt": "collector-runtime"
+    },
+    {
+      "id": "studio_job_66",
+      "enabled": true,
+      "schedule": "10 8 * * *",
+      "label": "Writer/Sender",
+      "executor": { "agentId": "agent-a" },
+      "prompt": "writer-sender-runtime"
+    },
+    {
+      "id": "studio_job_67",
+      "enabled": true,
+      "schedule": "20 8 * * *",
+      "label": "GPT Supervisor",
+      "executor": { "agentId": "agent-a" },
+      "prompt": "gpt-supervisor-runtime 不是默认主任务"
+    },
+    {
+      "id": "studio_job_68",
+      "enabled": true,
+      "schedule": "30 8 * * *",
+      "label": "Recovery",
+      "executor": { "agentId": "minimax" },
+      "prompt": "不生成简报 不重新采集"
+    }
+  ]
+}
+'@ | ConvertFrom-Json
     # Old studio_job_63 is now DEPRECATED (disabled), replaced by four-stage pipeline
     $deprecatedOldMain = $cronReference.jobs | Where-Object { $_.id -eq "studio_job_63" } | Select-Object -First 1
     Assert-True ($null -ne $deprecatedOldMain) "cron reference must include studio_job_63 (now deprecated)."
@@ -528,20 +583,37 @@ try {
     Assert-True (($validatorOutput -join "`n") -notmatch "新闻条目少于 3 条") "Validator must not warn about an allowed low news count."
     Assert-True (($validatorOutput -join "`n") -match "^PASS") "Valid Deep Reading fixture must pass."
 
-    # Legacy delivered briefs used the old public self-check appendix for weather provenance.
-    # They remain readable and re-validatable, although new briefs must use a weather Markdown link.
-    $legacyFixture = $fixture -replace "(?m)^- 来源：\[测试天气来源\]\(https://example\.com/weather\)\s*$", ""
-    $legacyFixture += @"
+    # A ### weather block missing its own source must FAIL even when the
+    # self-check appendix carries a weather source (no downgrade bypass).
+    $missingSourceFixture = $fixture -replace "(?m)^- 来源：\[测试天气来源\]\(https://example\.com/weather\)\s*$", ""
+    $missingSourceFixture += @"
 
 ## 🔍 自检
 
 **天气来源：**
 1. [测试天气来源](https://example.com/weather)｜支持事实：天气/气温/降水/警报｜YES
 "@
-    [System.IO.File]::WriteAllText($fixturePath, $legacyFixture, [System.Text.UTF8Encoding]::new($false))
-    $legacyValidatorOutput = & $validatorPath -FilePath $fixturePath -ExpectedDate "2026-06-05" 2>&1
-    Assert-True ($LASTEXITCODE -eq 0) "Validator must continue to accept legacy briefs with a public self-check weather source."
-    Assert-True (($legacyValidatorOutput -join "`n") -match "^PASS") "Legacy brief must pass validator."
+    [System.IO.File]::WriteAllText($fixturePath, $missingSourceFixture, [System.Text.UTF8Encoding]::new($false))
+    $missingSourceOutput = & $validatorPath -FilePath $fixturePath -ExpectedDate "2026-06-05" 2>&1
+    Assert-True ($LASTEXITCODE -ne 0) "New-format ### block without its own source must fail even if the self-check appendix has a weather source."
+    Assert-True (($missingSourceOutput -join "`n") -match "必须包含命名 Markdown 来源链接") "Failure must require the per-block named Markdown source."
+
+    # True legacy: the WHOLE brief uses the old single-location layout (no ###
+    # block anywhere) with the self-check appendix as weather provenance.
+    # Independently identified, it stays readable and re-validatable.
+    $trueLegacyFixture = $fixture -replace "(?ms)^### 大阪·八尾\n", ""
+    $trueLegacyFixture += @"
+
+## 🔍 自检
+
+**天气来源：**
+1. [测试天气来源](https://example.com/weather)｜支持事实：天气/气温/降水/警报｜YES
+"@
+    [System.IO.File]::WriteAllText($fixturePath, $trueLegacyFixture, [System.Text.UTF8Encoding]::new($false))
+    $trueLegacyOutput = & $validatorPath -FilePath $fixturePath -ExpectedDate "2026-06-05" 2>&1
+    Assert-True ($LASTEXITCODE -eq 0) "Validator must accept a true legacy brief (no ### block) with a public self-check weather source."
+    Assert-True (($trueLegacyOutput -join "`n") -match "^PASS") "True legacy brief must pass validator."
+    Assert-True (($trueLegacyOutput -join "`n") -match "旧版单地点") "True legacy acceptance must warn that the old layout is recognized as legacy."
 
     [System.IO.File]::WriteAllText($fixturePath, $fixture, [System.Text.UTF8Encoding]::new($false))
 

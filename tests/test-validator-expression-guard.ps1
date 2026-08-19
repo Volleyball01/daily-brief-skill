@@ -165,10 +165,78 @@ try {
     Write-Output "  PASS"
 
     # ============================================================
+    # Case F: Valid dual-location brief (2 ### blocks, each with
+    #         its own named Markdown source) → PASS
+    # ============================================================
+    Write-Output "[Case F] Dual-location brief with per-block sources should PASS..."
+
+    $dualLocationBlock = @"
+### 上海·浦东
+
+- 天气：晴转多云
+- 气温：最高 35℃ / 最低 27℃
+- 降水概率：午后 30%
+- 带伞建议：午后出门建议带伞
+- 预警/注意报：高温黄色预警
+- 来源：[中国天气网](https://example.com/weather-shanghai)
+
+### 杭州·西兴
+
+- 天气：多云
+- 气温：最高 34℃ / 最低 26℃
+- 降水概率：10%
+- 带伞建议：无需带伞
+- 预警/注意报：无
+- 来源：[中国天气网](https://example.com/weather-hangzhou)
+
+## 📰 今日要闻
+"@
+    $caseF = $validBrief -replace "(?ms)^### 大阪·八尾.*?\n\n(?=## 📰)", $dualLocationBlock
+    $caseFPath = Join-Path $fixtureRoot "2026-07-09-早间简报.md"
+    [System.IO.File]::WriteAllText($caseFPath, $caseF, [System.Text.UTF8Encoding]::new($false))
+
+    $result = Invoke-ValidatorForTest -FilePath $caseFPath -ExpectedDate "2026-07-09"
+    $caseFExitCode = $result.ExitCode
+    $caseFOutputText = $result.Output
+
+    Assert-True ($caseFExitCode -eq 0) "[Case F] Validator should exit 0 for a valid dual-location brief."
+    Assert-True ($caseFOutputText -match "^PASS") "[Case F] Validator output should start with PASS."
+
+    Write-Output "  PASS"
+
+    # ============================================================
+    # Case G: Second location block missing its own source must FAIL,
+    #         even if a weather source exists in the self-check
+    #         appendix (no downgrade bypass)
+    # ============================================================
+    Write-Output "[Case G] Second location block without source should FAIL (self-check must not downgrade)..."
+
+    $caseG = $caseF -replace "(?m)^- 来源：\[中国天气网\]\(https://example\.com/weather-hangzhou\)\s*$", ""
+    $caseG += @"
+
+## 🔍 自检
+
+**天气来源：**
+1. [中国天气网](https://example.com/weather-hangzhou)｜支持事实：天气/气温｜YES
+"@
+    $caseGPath = Join-Path $fixtureRoot "2026-07-09-早间简报.md"
+    [System.IO.File]::WriteAllText($caseGPath, $caseG, [System.Text.UTF8Encoding]::new($false))
+
+    $result = Invoke-ValidatorForTest -FilePath $caseGPath -ExpectedDate "2026-07-09"
+    $caseGExitCode = $result.ExitCode
+    $caseGOutputText = $result.Output
+
+    Assert-True ($caseGExitCode -ne 0) "[Case G] Validator should exit non-zero when a ### block lacks its own source."
+    Assert-True ($caseGOutputText -match "^FAIL") "[Case G] Validator output should start with FAIL."
+    Assert-True ($caseGOutputText -match "杭州·西兴") "[Case G] FAIL reason should name the offending block."
+
+    Write-Output "  PASS"
+
+    # ============================================================
     # Summary
     # ============================================================
     Write-Output ""
-    Write-Output "All 5 expression-quality-guard tests PASS."
+    Write-Output "All 7 expression-quality-guard tests PASS."
     Write-Output "PASS"
 }
 finally {

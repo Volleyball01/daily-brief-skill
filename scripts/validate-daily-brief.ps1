@@ -50,6 +50,7 @@ function Resolve-TimeZoneId {
     $aliasMap = @{
         "Asia/Tokyo"    = "Tokyo Standard Time"
         "Asia/Shanghai" = "China Standard Time"
+        "JST"           = "Tokyo Standard Time"
     }
     if ($aliasMap.ContainsKey($TimeZoneId)) { return $aliasMap[$TimeZoneId] }
     return $TimeZoneId
@@ -243,13 +244,24 @@ $weatherBlocks = [regex]::Matches(
     "(?ms)^###\s+(?<area>[^\n]+)\n(?<body>.*?)(?=^###\s|\z)"
 )
 
-if ($weatherSectionMatch.Success -and $weatherBlocks.Count -eq 0) {
-    Add-Error "今日天气栏目下没有任何 ### 地点 block；旧版单地点格式已不再使用。"
-}
-
 $weatherSourcePattern = "(?m)^-\s+来源：\s*\[[^\]]+\]\(https?://[^)]+\)(?:\s*·\s*\[[^\]]+\]\(https?://[^)]+\))*\s*$"
 $legacyWeatherSourcePattern = "(?ms)^## 🔍 自检.*?天气来源.*?\[[^\]]+\]\(https?://[^)]+\)"
 $hasLegacyWeatherSource = $contentNormalized -match $legacyWeatherSourcePattern
+
+# Legacy format is identified independently: the WHOLE brief uses the old
+# single-location layout (no ### weather block anywhere). A document that
+# contains any ### weather block is new format and is never downgraded by the
+# self-check appendix: every block must carry its own named Markdown source.
+$isLegacyWeatherFormat = $weatherBlocks.Count -eq 0
+
+if ($isLegacyWeatherFormat) {
+    if ($hasLegacyWeatherSource) {
+        Add-Warning "已识别为历史旧版单地点天气格式（无 ### 地点 block），靠自检栏目天气来源通过；新简报请使用 ### 地点 block 格式。"
+    }
+    else {
+        Add-Error "今日天气栏目缺少天气来源：新格式要求每个 ### 地点 block 自带命名 Markdown 来源链接（- 来源：[来源名](URL)）；历史旧格式要求自检栏目含天气来源链接。"
+    }
+}
 
 foreach ($block in $weatherBlocks) {
     $blockName = $block.Groups["area"].Value.Trim()
@@ -262,12 +274,7 @@ foreach ($block in $weatherBlocks) {
     }
 
     if ($blockContent -notmatch $weatherSourcePattern) {
-        if ($hasLegacyWeatherSource) {
-            Add-Warning "天气栏目地点 block「$blockName」无来源链接，但自检栏目包含天气来源（旧版风格）。"
-        }
-        else {
-            Add-Error "天气栏目地点 block「$blockName」必须包含命名 Markdown 来源链接：- 来源：[来源名](URL)。"
-        }
+        Add-Error "天气栏目地点 block「$blockName」必须包含命名 Markdown 来源链接：- 来源：[来源名](URL)。"
     }
 }
 
