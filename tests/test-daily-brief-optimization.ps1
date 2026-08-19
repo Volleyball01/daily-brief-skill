@@ -494,7 +494,9 @@ try {
     $fixture = @"
 # 2026年06月05日（星期五）早间简报
 
-## 🌤 今日天气 — 大阪·八尾
+## 🌤 今日天气
+
+### 大阪·八尾
 
 - 天气：晴
 - 气温：最高 25℃ / 最低 18℃
@@ -543,7 +545,7 @@ try {
 
     [System.IO.File]::WriteAllText($fixturePath, $fixture, [System.Text.UTF8Encoding]::new($false))
 
-    foreach ($weatherHeading in @("## ☀️ 今日天气 — 大阪·八尾", "## ☔ 今日天气 — 大阪·八尾", "## 🌧 今日天气 — 大阪·八尾", "## 🌤 今日天气 — 大阪·八尾")) {
+    foreach ($weatherHeading in @("## ☀️ 今日天气", "## ☔ 今日天气", "## 🌧 今日天气", "## 🌤 今日天气")) {
         $weatherHeadingFixture = $fixture -replace "(?m)^##\s+.*今日天气.*$", $weatherHeading
         [System.IO.File]::WriteAllText($fixturePath, $weatherHeadingFixture, [System.Text.UTF8Encoding]::new($false))
         $weatherHeadingOutput = & $validatorPath -FilePath $fixturePath -ExpectedDate "2026-06-05" 2>&1
@@ -577,7 +579,9 @@ try {
     $noNewsFixture = @"
 # 2026年06月06日（星期六）早间简报
 
-## 🌤 今日天气 — 大阪·八尾
+## 🌤 今日天气
+
+### 大阪·八尾
 
 - 天气：数据暂无法获取
 - 气温：数据暂无法获取
@@ -1245,7 +1249,7 @@ try {
     $dailyRuntimePath = Join-Path $repoRoot "prompt\daily-runtime.md"
     Assert-True (Test-Path -LiteralPath $dailyRuntimePath) "daily-runtime.md must exist."
     $dailyRuntime = Get-Content -LiteralPath $dailyRuntimePath -Raw -Encoding UTF8
-    Assert-True ($dailyRuntime -match 'JST') "daily-runtime must require JST date."
+    Assert-True ($dailyRuntime -match 'config 中的 timezone') "daily-runtime must derive the date from the config timezone."
     Assert-True ($dailyRuntime -match 'daily-runtime\.config\.json') "daily-runtime must reference runtime config."
     Assert-True ($dailyRuntime -match 'templates/daily-brief\.md') "daily-runtime must reference template."
     Assert-True ($dailyRuntime -match '不读取完整.*SKILL\.md') "daily-runtime must forbid reading full SKILL.md."
@@ -1298,7 +1302,7 @@ try {
     $weeklyRuntimePath = Join-Path $repoRoot "prompt\weekly-runtime.md"
     Assert-True (Test-Path -LiteralPath $weeklyRuntimePath) "weekly-runtime.md must exist."
     $weeklyRuntime = Get-Content -LiteralPath $weeklyRuntimePath -Raw -Encoding UTF8
-    Assert-True ($weeklyRuntime -match 'JST') "weekly-runtime must require JST."
+    Assert-True ($weeklyRuntime -match 'config 中的 timezone') "weekly-runtime must derive the date from the config timezone."
     Assert-True ($weeklyRuntime -match 'list-weekly-brief-paths\.ps1') "weekly-runtime must reference path listing script."
     Assert-True ($weeklyRuntime -match 'Markdown-first') "weekly-runtime must define Markdown-first strategy."
     Assert-True ($weeklyRuntime -match '不重新搜索新闻') "weekly-runtime must forbid re-searching news."
