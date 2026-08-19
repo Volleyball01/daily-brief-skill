@@ -27,3 +27,6 @@ report.md
 
 # 忽略 issues 目录下的 planning-and-progress 文件夹
 issues/planning-and-progress/
+
+# switch-profile.ps1 事务备份（临时；Git 负责永久历史）
+config/profiles/.backup/
