@@ -1,13 +1,13 @@
 # writer-sender-runtime.md
 
-> 用途：08:10 JST 每日早间简报写作与发送阶段（Stage 2）。
+> 用途：08:10（config 时区）每日早间简报写作与发送阶段（Stage 2）。
 > 本文件供 Writer/Sender cron job 使用。正常路径仅从证据文件恢复内容并发送；
 > 当 evidence 存在**局部缺陷**时，执行一次有界局部修复（bounded local repair）。
 > Stage 2 不承担完整采集职责；evidence 系统性不可信时停止扩大工作，交 Stage 3。
 
 ## 规则
 
-- 使用 JST 日期，所有日期字段统一。
+- 使用 config 中的 timezone 日期，所有日期字段统一。
 - 读取 `config/daily-runtime.config.json`。
 - 读取 `templates/daily-brief.md` 作为输出格式模板。
 - `docs/brief-style-policy.md` 是 Mandatory Chinese Polish Pass 的权威规则参考，本文件的规则与其保持一致。
@@ -28,7 +28,7 @@ sources.json      → 来源汇总
 
 1. 验证证据文件存在、内容完整、整体可消费。
 2. 从证据生成最终 Markdown 简报。
-   - 天气栏目保留一行命名 Markdown 来源链接；新闻和 Deep Reading 的来源链接嵌入各自正文条目。
+   - 天气栏目按 `weather.json` 的 `locations[]` 逐地点渲染为 `### <display_area>` block（顺序同 `weather.locations[]`），每个 block 至少保留一条命名 Markdown 来源链接；新闻和 Deep Reading 的来源链接嵌入各自正文条目。
    - 新闻先说明发生了什么，再用一句自然中文点出为什么值得今天关注；不堆砌证据中所有数字或重复标题。
    - 最终文件不得写入 `## 🔍 自检`、逐条核验表、裸 URL、`YES` 标记或其他内部证据记录；完整证据保留在 evidence JSON。
 3. 写入 `YYYY-MM/YYYY-MM-DD-早间简报.md`。

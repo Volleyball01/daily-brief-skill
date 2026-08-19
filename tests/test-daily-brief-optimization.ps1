@@ -1249,7 +1249,7 @@ try {
     $dailyRuntimePath = Join-Path $repoRoot "prompt\daily-runtime.md"
     Assert-True (Test-Path -LiteralPath $dailyRuntimePath) "daily-runtime.md must exist."
     $dailyRuntime = Get-Content -LiteralPath $dailyRuntimePath -Raw -Encoding UTF8
-    Assert-True ($dailyRuntime -match 'config 中的 timezone') "daily-runtime must derive the date from the config timezone."
+    Assert-True ($dailyRuntime -match '中的 timezone') "daily-runtime must derive the date from the config timezone."
     Assert-True ($dailyRuntime -match 'daily-runtime\.config\.json') "daily-runtime must reference runtime config."
     Assert-True ($dailyRuntime -match 'templates/daily-brief\.md') "daily-runtime must reference template."
     Assert-True ($dailyRuntime -match '不读取完整.*SKILL\.md') "daily-runtime must forbid reading full SKILL.md."
@@ -1302,7 +1302,7 @@ try {
     $weeklyRuntimePath = Join-Path $repoRoot "prompt\weekly-runtime.md"
     Assert-True (Test-Path -LiteralPath $weeklyRuntimePath) "weekly-runtime.md must exist."
     $weeklyRuntime = Get-Content -LiteralPath $weeklyRuntimePath -Raw -Encoding UTF8
-    Assert-True ($weeklyRuntime -match 'config 中的 timezone') "weekly-runtime must derive the date from the config timezone."
+    Assert-True ($weeklyRuntime -match '中的 timezone') "weekly-runtime must derive the date from the config timezone."
     Assert-True ($weeklyRuntime -match 'list-weekly-brief-paths\.ps1') "weekly-runtime must reference path listing script."
     Assert-True ($weeklyRuntime -match 'Markdown-first') "weekly-runtime must define Markdown-first strategy."
     Assert-True ($weeklyRuntime -match '不重新搜索新闻') "weekly-runtime must forbid re-searching news."

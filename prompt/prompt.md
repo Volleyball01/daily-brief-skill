@@ -22,7 +22,7 @@
    - 主控 controller：Agent A（agent-a）— **08:00 主任务，当前主控**
    - 日常 reviewer：不启动；`reviewer_status` 仅作兼容字段，完成自检后写 `SKIPPED`
    - 08:30 recovery cron job 由 `scripts/recover-daily-brief.ps1` 独立执行，详见 `prompt/recovery-policy.md`，与本主任务 session 无关。
-5. 记录 `run_started_at`（当前 JST 时间），用于标题日期、文件名日期、邮件标题和后续粗略耗时判断。`run_started_at` 只用于本次运行上下文，不新增 status JSON 字段。不允许为了计时频繁调用 Get-Date 或其他时间工具。
+5. 记录 `run_started_at`（当前 config 时区时间），用于标题日期、文件名日期、邮件标题和后续粗略耗时判断。`run_started_at` 只用于本次运行上下文，不新增 status JSON 字段。不允许为了计时频繁调用 Get-Date 或其他时间工具。
 6. 读取 `status` 配置，在 `status.root/yyyy-MM-dd.json` 创建初始状态文件，`run_started=true`，`validator_status=PENDING`，`reviewer_status=PENDING`，`self_check_status=SKIPPED`，`gate_status=PENDING`，`throttle_triggered=false`，`degraded_mode=false`，`rate_limit_events=0`，`sources_attempted=0`，`sources_verified=0`，`run_type="main"`。
 
 ## B. 采集与写作
@@ -43,9 +43,9 @@
 
 ### 天气
 
-查询配置中的准确地点。主预报和官方警报按配置优先级处理，填写全部 `required_fields`；无法核验时写“数据暂无法获取”，不得猜测。
+遍历配置 `weather.locations[]` 中的每个地点逐地点采集：每地点按该条目的 `location` / `display_area`、`source_priority` / `search_queries` 查询（`nearby_reference` 仅作搜索定位上下文，不写入简报正文），主预报和官方警报按配置优先级处理，填写全部 `required_fields`；无法核验时写"数据暂无法获取"，不得猜测。
 
-根据已核验的天气文本，从 `weather.icon_map`（默认推荐）或 `weather.icon_allowed_aliases`（允许变体）中选择最贴切的标题图标。不得为了选择图标增加额外搜索，不得选择与天气无关的装饰图标。无法判断时使用未知 fallback。
+标题图标 `{{weather_icon}}` 按 `locations[]` 中 `role=self` 的首个地点的已核验天气文本选取，整节共享一个图标。从 `weather.icon_map`（默认推荐）或 `weather.icon_allowed_aliases`（允许变体）中选择最贴切的标题图标。不得为了选择图标增加额外搜索，不得选择与天气无关的装饰图标。无法判断时使用未知 fallback。
 
 可用图标（含默认推荐和允许变体）：
 
@@ -87,7 +87,7 @@
 启用时间预算字段时：
 
 1. 时间检查最多发生在以下三个阶段：初始化、天气+新闻完成后、Deep Reading 完成后。
-2. 每次检查计算 `elapsed_seconds = 当前 JST 时间 - run_started_at`，仅用于粗略判断，不得为了计时增加工具调用。
+2. 每次检查计算 `elapsed_seconds = 当前 config 时区时间 - run_started_at`，仅用于粗略判断，不得为了计时增加工具调用。
 3. `max_time_checks` 使用 config 中的值；不允许在配置规定阶段之外额外看表。
 
 **天气 + 新闻阶段完成后**：
