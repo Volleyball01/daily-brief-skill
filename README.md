@@ -13,12 +13,22 @@ Routine daily delivery does not start blocking reviewer subagents. Writer subage
 
 ## What This Does
 
-- Collects local weather for Osaka Prefecture, Yao City.
+- Collects local weather for the locations configured in the active profile (canonical `config/daily-runtime.config.json` `weather.locations[]`).
 - Selects verified daily news from reliable final source pages.
 - Adds one Deep Reading recommendation when a suitable source is available.
 - Validates the Markdown output with a deterministic PowerShell validator.
 - Runs one P0/P1 self-check after validator `PASS`.
 - Sends only when the validator hard gate passes and the self-check finds no P0/P1 blocker.
+
+## Profiles
+
+Three switchable profiles live under `config/profiles/` (`japan-osaka`, `china-home`, `china-suzhou`), each a complete snapshot of the two canonical configs (`daily-brief.config.json` + `daily-runtime.config.json`). Switch with:
+
+```powershell
+pwsh -File .\scripts\switch-profile.ps1 -Profile china-home
+```
+
+Run outside the daily 08:00–08:30 window. Only `profile.*`, `timezone`, `validator_timezone_id`, and `weather.locations[]` differ between profiles; the switch is verified byte-for-byte against the snapshot and rolls back on failure.
 
 Formal delivery requires:
 

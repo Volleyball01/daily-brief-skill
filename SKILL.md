@@ -339,6 +339,16 @@ In addition to the daily morning brief, this skill supports two periodic review 
 - The intended weekly runtime entry is `prompt/weekly-runtime.md` + `scripts/list-weekly-brief-paths.ps1`.
 - Proposed weekly/monthly cron specs and runtime sync notes: `docs/proposed-cron-jobs.md`
 
+## Profile Switching
+
+Daily Brief supports 3 switchable profiles (`japan-osaka` / `china-home` / `china-suzhou`). Each profile is a directory under `config/profiles/<id>/` holding complete snapshots of both canonical configs (`daily-brief.config.json` + `daily-runtime.config.json`); switching overwrites the canonicals with the snapshot, no merge logic.
+
+- Switch entry: `pwsh -File scripts/switch-profile.ps1 -Profile <id>` (validate → temp backup → replace both canonicals → verify `profile.id` + byte equality → rollback on failure). The backup is transaction-only and removed on success; git owns permanent history (`config/profiles/.backup/` is gitignored).
+- Canonicals after a switch are byte-identical to the profile snapshot; do not hand-edit profile metadata.
+- Switch only outside the daily run window (08:00–08:30 in the config timezone); the script prints a reminder.
+- Differences between profiles are limited to `profile.*`, `timezone`, `validator_timezone_id`, and `weather.locations[]`; all other sections must stay identical.
+- Config values inside profiles (e.g. `大阪府八尾市`, `tenki.jp`) are legitimate per-profile values, not hardcoded assumptions; the runtime reads them from the active canonical config.
+
 ## Weather
 
 Use the exact configured location and source priority; never silently substitute a nearby city. Include conditions, high/low temperature, time-segment precipitation, warning/advisory status, umbrella advice, and significant risks when available.
