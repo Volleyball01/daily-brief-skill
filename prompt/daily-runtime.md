@@ -1,6 +1,6 @@
 # daily-runtime.md
 
-> 用途：08:00 JST 每日早间简报主任务运行时短指令（legacy 合并式入口）。
+> 用途：08:00（config 时区）每日早间简报主任务运行时短指令（legacy 合并式入口）。
 > 本文件只保留 routine run 必需规则。维护说明、架构说明、历史背景请看 SKILL.md 和 docs，不在 routine run 中读取。
 >
 > **注：新四阶段生产设计已部署。**
@@ -14,8 +14,8 @@
 
 ## 1. 时间与日期
 
-- 使用 Asia/Tokyo / JST。
-- 每次运行先确认当前 JST 日期。
+- 使用 `config/daily-runtime.config.json` 中的 timezone（如 `Asia/Tokyo` / `Asia/Shanghai`）确定的本地日期。
+- 每次运行先确认当前时区日期。
 - 输出日期、文件名、邮件标题、validator ExpectedDate 必须一致。
 - 不要使用 UTC 日期作为日报日期。
 
@@ -32,7 +32,7 @@ routine run 只读取：
 
 ### 天气
 
-- 目标地区：配置中的默认地区。
+- 目标：`config/daily-runtime.config.json` 的 `weather.locations[]` 中的每个地点（`location` / `display_area` / `source_priority` 以 config 为准；`nearby_reference` 仅作搜索定位上下文，不写入简报）。
 - 必须打开最终天气来源页面。
 - 需要包含天气、气温、降水概率、带伞建议、警报/注意报。
 

@@ -37,7 +37,7 @@ pages. Produce structured evidence JSON files for downstream stages.
 - Status update: sets `collector_status=DONE`, `evidence_written=true`
 
 ### Execution priority
-1. Initialize and determine a single JST date.
+1. Initialize and determine a single date in the configured timezone (config `timezone`).
 2. Weather collection — open final source pages, record evidence.
 3. News discovery and verification — search, open, verify candidates.
 4. Atomically write the complete consumable evidence set (all 4 files):
@@ -400,21 +400,48 @@ Success cleanup is allowed only when all conditions are true:
 
 ### weather.json
 
+Unified single/multi-location schema. One entry per location in config
+`weather.locations[]` (same structure regardless of location count):
+
 ```json
 {
-  "date": "2026-07-07",
-  "location": "大阪府八尾市",
-  "weather": "阴转晴",
-  "high_temp": 31.1,
-  "low_temp": 21.5,
-  "precipitation": "午前 30% → 午后 20%",
-  "warning": "大阪府八尾市当前无发布中的警报或注意报",
-  "umbrella_advice": "无需带伞",
-  "sources": [
+  "date": "2026-08-17",
+  "locations": [
     {
-      "name": "tenki.jp",
-      "url": "https://tenki.jp/...",
-      "supporting_fact": "07日07:00発表 最高31.1℃/最低21.5℃"
+      "location": "上海市浦东新区",
+      "display_area": "上海·浦东",
+      "role": "self",
+      "weather": "晴转多云",
+      "high_temp": 35.0,
+      "low_temp": 27.0,
+      "precipitation": "午后 40% → 夜间 20%",
+      "warning": "无发布中的气象预警",
+      "umbrella_advice": "午后出门建议带伞",
+      "sources": [
+        {
+          "name": "中国天气网",
+          "url": "https://www.weather.com.cn/...",
+          "supporting_fact": "17日 最高35.0℃/最低27.0℃"
+        }
+      ]
+    },
+    {
+      "location": "浙江省杭州市滨江区",
+      "display_area": "杭州·西兴",
+      "role": "other",
+      "weather": "多云",
+      "high_temp": 33.0,
+      "low_temp": 26.0,
+      "precipitation": "午后 30%",
+      "warning": "无发布中的气象预警",
+      "umbrella_advice": "无需带伞",
+      "sources": [
+        {
+          "name": "中国天气网",
+          "url": "https://www.weather.com.cn/...",
+          "supporting_fact": "17日 最高33.0℃/最低26.0℃"
+        }
+      ]
     }
   ]
 }
@@ -482,6 +509,9 @@ Early evidence set writing (`deep_reading_sources: []`):
 ```
 
 When Deep Reading completes later, `sources.json` is atomically updated with populated `deep_reading_sources`.
+
+`weather_sources[]` aggregates weather sources for all locations of the day
+(cross-location rollup, audit only, not rendered into the brief body).
 
 ### collector-status.json
 

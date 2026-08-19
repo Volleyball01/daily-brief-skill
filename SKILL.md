@@ -291,7 +291,7 @@ In addition to the daily morning brief, this skill supports two periodic review 
 
 ### Weekly Recap
 
-- **Trigger**: every Sunday 21:00 JST (independent cron job, active)
+- **Trigger**: every Sunday 21:00 in the active config timezone (independent cron job, active)
 - **Runtime instruction file**: `prompt/weekly-runtime.md`
 - **Maintenance design file**: `prompt/weekly-recap.md`
 - **Path resolver**: `scripts/list-weekly-brief-paths.ps1`
@@ -301,17 +301,19 @@ In addition to the daily morning brief, this skill supports two periodic review 
 
 ### Monthly Recap
 
-- **Trigger**: 1st of each month 00:05 JST (independent cron job, active)
+- **Trigger**: 1st of each month 00:05 in the active config timezone (independent cron job, active)
 - **Instruction file**: `prompt/monthly-recap.md`
 - **Design doc**: `docs/monthly-recap-design.md`
 - **Input**: all daily briefs + weekly recaps from the previous month
 - **Output**: `YYYY-MM-月度回顾.md`, saved to `<output.root>/YYYY-MM/`
-- **Time constraint**: must complete by 00:50 JST; abort on timeout, no partial output, no retry
-- **Archive**: auto-archived at 01:00 JST by `studio_job_58`
+- **Time constraint**: must complete by 00:50 in the active config timezone; abort on timeout, no partial output, no retry
+- **Archive**: auto-archived at 01:00 in the active config timezone by `studio_job_58`
+
+All weekly/monthly date and time decisions use the `timezone` field of the active canonical `config/daily-brief.config.json`; no fixed JST assumption.
 
 ### Monthly Archive
 
-- **Trigger**: 1st of each month 01:00 JST (independent cron job)
+- **Trigger**: 1st of each month 01:00 in the active config timezone (independent cron job)
 - **Instruction file**: `prompt/monthly-archive.md`
 - **Input**: previous month's `<output.root>/YYYY-MM/` directory (contains daily briefs, weekly recaps, monthly recaps)
 - **Output**: entire directory moved to `<archive.root>/YYYY-MM/`; INDEX.md generated
@@ -338,6 +340,16 @@ In addition to the daily morning brief, this skill supports two periodic review 
 - After the runtime split, the intended 08:00 daily runtime entry is `prompt/daily-runtime.md` + `config/daily-runtime.config.json`.
 - The intended weekly runtime entry is `prompt/weekly-runtime.md` + `scripts/list-weekly-brief-paths.ps1`.
 - Proposed weekly/monthly cron specs and runtime sync notes: `docs/proposed-cron-jobs.md`
+
+## Profile Switching
+
+Daily Brief supports 3 switchable profiles (`japan-osaka` / `china-home` / `china-suzhou`). Each profile is a directory under `config/profiles/<id>/` holding complete snapshots of both canonical configs (`daily-brief.config.json` + `daily-runtime.config.json`); switching overwrites the canonicals with the snapshot, no merge logic.
+
+- Switch entry: `pwsh -File scripts/switch-profile.ps1 -Profile <id>` (validate → temp backup → replace both canonicals → verify `profile.id` + byte equality → rollback on failure). The backup is transaction-only and removed on success; git owns permanent history (`config/profiles/.backup/` is gitignored).
+- Canonicals after a switch are byte-identical to the profile snapshot; do not hand-edit profile metadata.
+- Switch only outside the daily run window (08:00–08:30 in the config timezone); the script prints a reminder. Switching is a manual, low-frequency operation and must not run concurrently — two simultaneous switches can overwrite each other mid-swap; run one switch at a time and let it finish.
+- Differences between profiles are limited to `profile.*`, `timezone`, `validator_timezone_id`, and `weather.locations[]`; all other sections must stay identical.
+- Config values inside profiles (e.g. `大阪府八尾市`, `tenki.jp`) are legitimate per-profile values, not hardcoded assumptions; the runtime reads them from the active canonical config.
 
 ## Weather
 

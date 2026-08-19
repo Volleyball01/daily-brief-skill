@@ -1,7 +1,8 @@
 # YYYY年MM月DD日（星期X）早间简报
 
-## {{weather_icon}} 今日天气 — 大阪·八尾
-（久宝寺·近鉄八尾·志紀·南八尾周边）
+## {{weather_icon}} 今日天气
+
+### <display_area>
 
 - 天气：
 - 气温：最高 X℃ / 最低 X℃

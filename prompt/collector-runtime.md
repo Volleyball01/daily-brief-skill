@@ -1,11 +1,11 @@
 # collector-runtime.md
 
-> 用途：08:00 JST 每日早间简报数据采集阶段（Stage 1/4）。
+> 用途：08:00（config 时区）每日早间简报数据采集阶段（Stage 1/4）。
 > 本文件供 Collector cron job 使用。采集后由 Writer/Sender 在 08:10 消费。
 
 ## 规则
 
-- 使用 JST 日期，所有日期字段统一。
+- 使用 config 中的 timezone 日期，所有日期字段统一。
 - 读取 `config/daily-runtime.config.json`。
 - 可读取 `templates/daily-brief.md` 了解字段预期，但不写入最终简报。
 
@@ -13,7 +13,7 @@
 
 按以下顺序执行，确保核心数据优先落盘（天气 + 新闻一旦核验完成立即形成完整可消费证据集，Deep Reading 是随后增强，不得推迟基础证据可见）：
 
-1. 初始化并确定统一 JST 日期。
+1. 初始化并确定统一本地日期（config 中的 timezone）。
 2. 天气采集：打开最终天气来源页面，记录完整天气证据。
 3. 新闻搜索与核验：按搜索预算发现、打开并核验候选新闻，记录证据。
 4. 写入**完整可消费证据集**：weather.json + news.json + deep_reading.json（初始 item=null）+ sources.json（初始 deep_reading_sources=[]），原子写入，见证据写入策略。
@@ -34,9 +34,9 @@ Deep Reading 不得阻塞 Writer 使用天气和新闻。天气和新闻证据�
 
 ### 天气
 
-- 目标：配置中指定的位置（大阪府八尾市）。
-- 必须打开最终天气来源页面（优先 tenki.jp + JMA 警報注意報）。
-- 记录：天气状况、最高/最低气温、分时段降水概率、带伞建议、警报/注意报。
+- 目标：按 config `weather.locations[]` 逐地点采集；每个地点使用该条目的 `location` / `display_area`、`preferred_source` / `warning_source`、`source_priority` / `search_queries`（`nearby_reference` 仅作搜索定位上下文，不写入简报）。
+- 每个地点必须打开最终天气来源页面（按 config 来源优先级）。
+- 记录（每地点）：天气状况、最高/最低气温、分时段降水概率、带伞建议、警报/注意报。
 
 ### 新闻
 
@@ -211,6 +211,8 @@ deep_reading.json  → 初始 {"date": "...", "item": null}
 sources.json       → 初始 {"weather_sources": [...], "news_sources": [...], "deep_reading_sources": []}
 ```
 
+`weather.json` 统一为 `{ "date", "locations": [...] }`：单/多地点同一结构，每地点一条，字段含 `location` / `display_area` / `role`（self|partner）/ `weather` / `high_temp` / `low_temp` / `precipitation` / `warning` / `umbrella_advice` / `sources[]`，字段名与四阶段设计文档一致。
+
 此时设置 `evidence_written=true`。随后 Deep Reading 单独后写，如果找到合格材料则原子替换 deep_reading.json 和 sources.json。
 
 ### 原子写入契约
@@ -218,7 +220,7 @@ sources.json       → 初始 {"weather_sources": [...], "news_sources": [...], 
 以下四个文件遵循相同的原子写入规则：`weather.json`、`news.json`、`deep_reading.json`、`sources.json`。
 
 1. 临时文件与正式文件位于同一目录。
-2. 临时文件名必须唯一，避免重跑冲突：使用 `.tmp-<filename>-<timestamp>-<random>` 格式（timestamp 可用 JST 毫秒时间戳，random 可用随机数或 GUID）。
+2. 临时文件名必须唯一，避免重跑冲突：使用 `.tmp-<filename>-<timestamp>-<random>` 格式（timestamp 可用 config 时区毫秒时间戳，random 可用随机数或 GUID）。
 3. 临时文件写入完成后**重新读取**临时文件内容。
 4. 使用 JSON parser 验证临时文件内为合法 JSON（无截断、无格式错误）。
 5. 替换前：如果正式文件已存在，先确认它为合法 JSON；不得提前删除合法正式文件。

@@ -57,7 +57,7 @@ b) 目标存在但为空目录（Get-ChildItem 无文件）→
    用 Remove-Item 删除该空目录，然后进入步骤 4。
 c) 目标存在且有内容 →
    用 Rename-Item 将其重命名为 `archive/<target_month>_BCK_YYYYMMDD-HHMMSS`
-   （时间戳用当前 JST 时间，如 20260701-010000），然后进入步骤 4。
+   （时间戳用当前生效 config 时区的当前时间，如 20260701-010000），然后进入步骤 4。
 
 ### 4. 执行移动
 
@@ -91,7 +91,7 @@ New-Item -ItemType Directory `<output.root>/<current_month>`
 ```markdown
 # YYYY年M月 简报归档
 
-归档时间：YYYY-MM-DD HH:MM JST
+归档时间：YYYY-MM-DD HH:MM（当前生效 config 时区）
 
 | 日期 | 文件 | 大小 |
 |------|------|------|

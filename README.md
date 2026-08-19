@@ -13,12 +13,22 @@ Routine daily delivery does not start blocking reviewer subagents. Writer subage
 
 ## What This Does
 
-- Collects local weather for Osaka Prefecture, Yao City.
+- Collects local weather for the locations configured in the active profile (canonical `config/daily-runtime.config.json` `weather.locations[]`).
 - Selects verified daily news from reliable final source pages.
 - Adds one Deep Reading recommendation when a suitable source is available.
 - Validates the Markdown output with a deterministic PowerShell validator.
 - Runs one P0/P1 self-check after validator `PASS`.
 - Sends only when the validator hard gate passes and the self-check finds no P0/P1 blocker.
+
+## Profiles
+
+Three switchable profiles live under `config/profiles/` (`japan-osaka`, `china-home`, `china-suzhou`), each a complete snapshot of the two canonical configs (`daily-brief.config.json` + `daily-runtime.config.json`). Switch with:
+
+```powershell
+pwsh -File .\scripts\switch-profile.ps1 -Profile china-home
+```
+
+Run outside the daily 08:00–08:30 window (measured in the active config timezone). `switch-profile.ps1` is a manual, low-frequency operation: never run it concurrently (two simultaneous switches can overwrite each other mid-swap); run one switch at a time and let it finish. Only `profile.*`, `timezone`, `validator_timezone_id`, and `weather.locations[]` differ between profiles; the switch is verified byte-for-byte against the snapshot and rolls back on failure.
 
 Formal delivery requires:
 
@@ -100,6 +110,8 @@ The 08:20 GPT Supervisor is intended to be backed by a stronger GPT-class model 
 Structured evidence files (`evidence/YYYY-MM-DD/*.json`) are the boundary
 between collection and writing. The validator remains the hard gate. The
 P0/P1 self-check remains required before delivery.
+
+Weather evidence shape: `evidence/YYYY-MM-DD/weather.json` = `{ "date", "locations": [...] }` — single-location and multi-location profiles use the same structure. The full field contract is in `docs/four-stage-runtime-design.md` (weather.json section).
 
 See `docs/four-stage-runtime-design.md` for full design details.
 

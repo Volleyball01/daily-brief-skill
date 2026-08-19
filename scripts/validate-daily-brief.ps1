@@ -10,7 +10,7 @@
   Path to the Markdown daily brief file.
 
 .PARAMETER ExpectedDate
-  Expected date in yyyy-MM-dd format. If omitted, the script uses today's date in Asia/Tokyo.
+  Expected date in yyyy-MM-dd format. If omitted, the script uses today's date in the configured timezone.
 
 .PARAMETER TimeZone
   Timezone ID. Default: Tokyo Standard Time.
@@ -45,11 +45,15 @@ $OutputEncoding = $Utf8NoBom
 
 function Resolve-TimeZoneId {
     param([string]$TimeZoneId)
-    switch ($TimeZoneId) {
-        "Asia/Tokyo" { return "Tokyo Standard Time" }
-        "JST" { return "Tokyo Standard Time" }
-        default { return $TimeZoneId }
+    # IANA-style aliases for Windows timezone ids. Callers normally pass the
+    # Windows id (validator_timezone_id) directly; aliases are a convenience.
+    $aliasMap = @{
+        "Asia/Tokyo"    = "Tokyo Standard Time"
+        "Asia/Shanghai" = "China Standard Time"
+        "JST"           = "Tokyo Standard Time"
     }
+    if ($aliasMap.ContainsKey($TimeZoneId)) { return $aliasMap[$TimeZoneId] }
+    return $TimeZoneId
 }
 
 $TimeZone = Resolve-TimeZoneId -TimeZoneId $TimeZone
@@ -220,7 +224,7 @@ if ($contentNormalized -notmatch "(?m)^##\s+.*今日天气") {
     Add-Error "缺少固定栏目：## 今日天气（可带天气图标）"
 }
 
-# 10. Basic weather fields
+# 10. Weather fields and sources, per ### block (multi-location format)
 $weatherFields = @(
     "- 天气：",
     "- 气温：",
@@ -229,25 +233,49 @@ $weatherFields = @(
     "- 预警/注意报："
 )
 
-foreach ($field in $weatherFields) {
-    if ($contentNormalized -notmatch [regex]::Escape($field)) {
-        Add-Warning "天气栏目可能缺少字段：$field"
-    }
-}
-
 $weatherSectionMatch = [regex]::Match(
     $contentNormalized,
     "(?ms)^##\s+.*今日天气[^\n]*\n(?<body>.*?)(?=^##\s|\z)"
 )
 $weatherContent = if ($weatherSectionMatch.Success) { $weatherSectionMatch.Groups["body"].Value } else { "" }
+
+$weatherBlocks = [regex]::Matches(
+    $weatherContent,
+    "(?ms)^###\s+(?<area>[^\n]+)\n(?<body>.*?)(?=^###\s|\z)"
+)
+
 $weatherSourcePattern = "(?m)^-\s+来源：\s*\[[^\]]+\]\(https?://[^)]+\)(?:\s*·\s*\[[^\]]+\]\(https?://[^)]+\))*\s*$"
 $legacyWeatherSourcePattern = "(?ms)^## 🔍 自检.*?天气来源.*?\[[^\]]+\]\(https?://[^)]+\)"
 $hasLegacyWeatherSource = $contentNormalized -match $legacyWeatherSourcePattern
-if ($weatherContent -notmatch $weatherSourcePattern -and -not $hasLegacyWeatherSource) {
-    Add-Error "天气栏目必须包含命名 Markdown 来源链接：- 来源：[来源名](URL)。"
+
+# Legacy format is identified independently: the WHOLE brief uses the old
+# single-location layout (no ### weather block anywhere). A document that
+# contains any ### weather block is new format and is never downgraded by the
+# self-check appendix: every block must carry its own named Markdown source.
+$isLegacyWeatherFormat = $weatherBlocks.Count -eq 0
+
+if ($isLegacyWeatherFormat) {
+    if ($hasLegacyWeatherSource) {
+        Add-Warning "已识别为历史旧版单地点天气格式（无 ### 地点 block），靠自检栏目天气来源通过；新简报请使用 ### 地点 block 格式。"
+    }
+    else {
+        Add-Error "今日天气栏目缺少天气来源：新格式要求每个 ### 地点 block 自带命名 Markdown 来源链接（- 来源：[来源名](URL)）；历史旧格式要求自检栏目含天气来源链接。"
+    }
 }
-elseif ($weatherContent -notmatch $weatherSourcePattern) {
-    Add-Warning "旧版简报使用自检栏目中的天气来源；新简报应将来源移入天气栏目。"
+
+foreach ($block in $weatherBlocks) {
+    $blockName = $block.Groups["area"].Value.Trim()
+    $blockContent = $block.Groups["body"].Value
+
+    foreach ($field in $weatherFields) {
+        if ($blockContent -notmatch [regex]::Escape($field)) {
+            Add-Warning "天气栏目地点 block「$blockName」可能缺少字段：$field"
+        }
+    }
+
+    if ($blockContent -notmatch $weatherSourcePattern) {
+        Add-Error "天气栏目地点 block「$blockName」必须包含命名 Markdown 来源链接：- 来源：[来源名](URL)。"
+    }
 }
 
 # 11. News Markdown links
@@ -391,7 +419,8 @@ $placeholderPatterns = @(
     "可用于哪个方向",
     "https://example.com/article",
     "来源：[来源名称](链接)",
-    "一句中文的、温暖、具体、实用的话"
+    "一句中文的、温暖、具体、实用的话",
+    "display_area"
 )
 
 foreach ($pattern in $placeholderPatterns) {
