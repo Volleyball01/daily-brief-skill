@@ -19,9 +19,9 @@
 
 ## 1. 日期范围
 
-- 使用 Asia/Tokyo / JST。
+- 使用 `config/daily-runtime.config.json` 中的 timezone（如 `Asia/Tokyo` / `Asia/Shanghai`）确定的本地日期。
 - 周报范围按任务定义计算。
-- 不使用 UTC 日期替代 JST 周范围。
+- 不使用 UTC 日期替代 config 时区周范围。
 
 ## 2. 日报路径查找
 
@@ -124,7 +124,7 @@ pwsh -NoProfile -File "<skill_root>\scripts\append-knowledge.ps1" -File "<output
 
 **去重契约**：由 `append-knowledge.ps1` 自动完成，Agent 不得自己读取历史 jsonl 做手工查重：
 
-- weather：`date`
+- weather：`date` + `location`
 - deep_reading：`date` + `url`
 - events：`period` + `source_file` + `topic`
 

@@ -128,6 +128,23 @@ try {
     $lines3 = [IO.File]::ReadAllLines($file3, $utf8NoBom)
     Assert-True ($lines3.Count -eq 2) "Case 3 must keep 2 lines total."
 
+    # Case 3b: weather dedup by date + location (multi-location)
+    Write-Output "[Case 3b] Weather dedup by date+location..."
+    $file3b = Join-Path $tempRoot "w3b.jsonl"
+    $rec3b = Join-Path $tempRoot "rec3b.json"
+    [IO.File]::WriteAllText($file3b, '{"date":"2026-07-06","location":"大阪府八尾市","weather":"existing"}' + "`n", $utf8NoBom)
+    Write-RecordsFile $rec3b @(
+        @{ date = "2026-07-06"; location = "大阪府八尾市"; weather = "dup" },
+        @{ date = "2026-07-06"; location = "上海市浦东新区"; weather = "second" },
+        @{ date = "2026-07-07"; location = "大阪府八尾市"; weather = "nextday" }
+    )
+    $r3b = Invoke-Append $file3b "weather" $rec3b
+    Assert-True ($r3b.ExitCode -eq 0) "Case 3b must exit 0. stderr=$($r3b.StdErr)"
+    Assert-True ($r3b.StdOut -match "new=2\b") "Case 3b must append 2 (different location / different date). stdout=$($r3b.StdOut)"
+    Assert-True ($r3b.StdOut -match "skipped=1\b") "Case 3b must skip 1 (same date+location). stdout=$($r3b.StdOut)"
+    $lines3b = [IO.File]::ReadAllLines($file3b, $utf8NoBom)
+    Assert-True ($lines3b.Count -eq 3) "Case 3b must keep 3 lines total."
+
     # Case 4: deep_reading dedup by date+url (same date, different url appends)
     Write-Output "[Case 4] Deep reading dedup by date+url..."
     $file4 = Join-Path $tempRoot "d4.jsonl"

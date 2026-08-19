@@ -14,7 +14,7 @@
 #     that fails to parse aborts the run (fail closed) with the file name and
 #     line number, and nothing is appended. This also guards blank lines.
 #   - Deduplicates by kind:
-#       weather      : date
+#       weather      : date + location
 #       deep_reading : date + url
 #       events       : period + source_file + topic
 #   - Duplicates already present in the file, or repeated inside the input,
@@ -74,7 +74,7 @@ function Get-DedupKey {
 
     $sep = [string][char]0x1F
     switch ($Kind) {
-        "weather" { return [string]$Record.date }
+        "weather" { return ([string]$Record.date + $sep + [string]$Record.location) }
         "deep_reading" { return ([string]$Record.date + $sep + [string]$Record.url) }
         "events" { return ([string]$Record.period + $sep + [string]$Record.source_file + $sep + [string]$Record.topic) }
     }

@@ -23,11 +23,12 @@
 ### 天气提取
 
 1. 遍历本周已读取的每份日报，从天气段落提取：日期、地点、天气状况、气温、降水摘要、警报、带伞建议。
-2. 如果某日日报中的天气信息足够详细（至少包含天气状况和气温），直接使用日报内容，不重新搜索。
-3. 如果某日日报缺失或天气信息明显不足（如"数据暂无法获取"），跳过该日并在周报中标记缺失；不重新搜索天气。
-4. 将所有天气记录整理成 JSON 数组文件（UTF-8 no BOM，写入 `$env:TEMP`），调用 `append-knowledge.ps1 -File <output.root>\knowledge\weather.jsonl -Kind weather -RecordsJsonFile <记录数组文件>` 追加。
-5. 如果 `knowledge/` 目录或 `weather.jsonl` 不存在，脚本静默创建。
-6. 如果 jsonl 写入失败（含历史行非法导致 fail closed），不影响已生成的周报 Markdown。
+2. 每份日报的 `## 今日天气` 下可能有 1..N 个 `### <display_area>` block，每个 block 提取一条记录；`location` 字段取 `config/daily-runtime.config.json` 的 `weather.locations[]` 中 `display_area` 与该 block 标题一致的项的 `location` 值，无法对应时跳过该 block。
+3. 如果某日日报中的天气信息足够详细（至少包含天气状况和气温），直接使用日报内容，不重新搜索。
+4. 如果某日日报缺失或天气信息明显不足（如"数据暂无法获取"），跳过该日并在周报中标记缺失；不重新搜索天气。
+5. 将所有天气记录整理成 JSON 数组文件（UTF-8 no BOM，写入 `$env:TEMP`），调用 `append-knowledge.ps1 -File <output.root>\knowledge\weather.jsonl -Kind weather -RecordsJsonFile <记录数组文件>` 追加。
+6. 如果 `knowledge/` 目录或 `weather.jsonl` 不存在，脚本静默创建。
+7. 如果 jsonl 写入失败（含历史行非法导致 fail closed），不影响已生成的周报 Markdown。
 
 ### 深度阅读提取
 
@@ -58,7 +59,7 @@
 - 不重新搜索新闻。
 - 不重新搜索天气。
 - 不重新搜索 Deep Reading。
-- 知识库追加统一通过 `append-knowledge.ps1` 完成：脚本先逐行校验现有 jsonl（历史行非法即 fail closed，报告文件与行号并拒绝追加），再按 kind 去重（weather: date；deep_reading: date+url；events: period+source_file+topic），追加行由 JSON serializer 重新生成，UTF-8 no BOM。不得手工拼接 JSONL 行。
+- 知识库追加统一通过 `append-knowledge.ps1` 完成：脚本先逐行校验现有 jsonl（历史行非法即 fail closed，报告文件与行号并拒绝追加），再按 kind 去重（weather: date+location；deep_reading: date+url；events: period+source_file+topic），追加行由 JSON serializer 重新生成，UTF-8 no BOM。不得手工拼接 JSONL 行。
 - 记录数组文件传给脚本后即弃用；不要重复使用同一临时文件。
 - jsonl 写入失败属于非阻塞失败，只在运行摘要/维护备注中说明，不额外发桌面通知。
 - 不允许记录 API key、真实账户、隐私路径或邮件信息。
