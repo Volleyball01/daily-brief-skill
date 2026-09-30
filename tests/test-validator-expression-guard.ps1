@@ -191,7 +191,9 @@ try {
 
 ## 📰 今日要闻
 "@
-    $caseF = $validBrief -replace "(?ms)^### 大阪·八尾.*?\n\n(?=## 📰)", $dualLocationBlock
+    # \r?\n: here-strings follow the checkout's line endings (CRLF under autocrlf).
+    $caseF = $validBrief -replace "(?ms)^### 大阪·八尾.*?\r?\n\r?\n(?=## 📰)", $dualLocationBlock
+    Assert-True (($caseF -match "(?m)^### 上海·浦东") -and ($caseF -match "(?m)^### 杭州·西兴")) "[Case F] Fixture setup: dual-location blocks were not substituted."
     $caseFPath = Join-Path $fixtureRoot "2026-07-09-早间简报.md"
     [System.IO.File]::WriteAllText($caseFPath, $caseF, [System.Text.UTF8Encoding]::new($false))
 
@@ -212,6 +214,7 @@ try {
     Write-Output "[Case G] Second location block without source should FAIL (self-check must not downgrade)..."
 
     $caseG = $caseF -replace "(?m)^- 来源：\[中国天气网\]\(https://example\.com/weather-hangzhou\)\s*$", ""
+    Assert-True ($caseG -notmatch "weather-hangzhou") "[Case G] Fixture setup: Hangzhou block source line was not removed."
     $caseG += @"
 
 ## 🔍 自检

@@ -587,6 +587,7 @@ try {
     # A ### weather block missing its own source must FAIL even when the
     # self-check appendix carries a weather source (no downgrade bypass).
     $missingSourceFixture = $fixture -replace "(?m)^- 来源：\[测试天气来源\]\(https://example\.com/weather\)\s*$", ""
+    Assert-True ($missingSourceFixture -notmatch "\(https://example\.com/weather\)") "Fixture setup: weather block source line was not removed."
     $missingSourceFixture += @"
 
 ## 🔍 自检
@@ -602,7 +603,9 @@ try {
     # True legacy: the WHOLE brief uses the old single-location layout (no ###
     # block anywhere) with the self-check appendix as weather provenance.
     # Independently identified, it stays readable and re-validatable.
-    $trueLegacyFixture = $fixture -replace "(?ms)^### 大阪·八尾\n", ""
+    # \r?\n: here-strings follow the checkout's line endings (CRLF under autocrlf).
+    $trueLegacyFixture = $fixture -replace "(?m)^### 大阪·八尾\r?\n", ""
+    Assert-True ($trueLegacyFixture -notmatch "(?m)^###\s") "Fixture setup: true legacy fixture must not contain any ### block."
     $trueLegacyFixture += @"
 
 ## 🔍 自检
