@@ -69,7 +69,7 @@ Write-Output "=== Case 3: PatchJsonFile with Windows paths and quotes ==="
 $patchFile3 = Join-Path $tempRoot "patch3.json"
 $patchContent3 = @'
 {
-  "brief_path": "<data_root>\\2026-07\\2026-07-07-早间简报.md",
+  "brief_path": "D:\\Data\\daily-brief\\2026-07\\2026-07-07-早间简报.md",
   "error": "Command failed: \"A positional parameter cannot be found\""
 }
 '@
@@ -78,7 +78,7 @@ $patchContent3 = @'
 $output3 = & $updateScript -Date "2026-07-07" -StatusRoot $statusRoot -PatchJsonFile $patchFile3 2>&1
 Assert-True (($output3 -join "`n") -match '\[OK\]') "Case 3: must output [OK]"
 $status3 = Get-Content -LiteralPath $statusFile -Raw -Encoding UTF8 | ConvertFrom-Json
-$expectedPath = "<data_root>\2026-07\2026-07-07-早间简报.md"
+$expectedPath = "D:\Data\daily-brief\2026-07\2026-07-07-早间简报.md"
 Assert-True ($status3.brief_path -eq $expectedPath) "Case 3: Windows path with backslashes must be preserved"
 $expectedError = 'Command failed: "A positional parameter cannot be found"'
 Assert-True ($status3.error -eq $expectedError) "Case 3: error with embedded quotes must be preserved"
@@ -134,8 +134,8 @@ New-Item -ItemType Directory -Path $patchDir7 -Force | Out-Null
 $patchFile7 = Join-Path $patchDir7 "patch 7.json"
 $patchContent7 = @'
 {
-  "brief_path": "<data_root>\\2026-07\\2026-07-07-早间简报.md",
-  "error": "Recovered from degraded session: \"validator PASS\"; path=<agent_root>\\status",
+  "brief_path": "D:\\Data\\daily-brief\\2026-07\\2026-07-07-早间简报.md",
+  "error": "Recovered from degraded session: \"validator PASS\"; path=D:\\Data\\status",
   "reviewer_detail": "系统内 agent 子进程调用稳定性测试"
 }
 '@
@@ -146,7 +146,7 @@ Assert-True (($output7 -join "`n") -match '\[OK\]') "Case 7: external pwsh -File
 $statusFile7 = Join-Path $statusRoot7 "2026-07-08.json"
 Assert-True (Test-Path -LiteralPath $statusFile7) "Case 7: status file must exist"
 $status7 = Get-Content -LiteralPath $statusFile7 -Raw -Encoding UTF8 | ConvertFrom-Json
-Assert-True ($status7.error -eq 'Recovered from degraded session: "validator PASS"; path=<agent_root>\status') "Case 7: external process must preserve quotes and Windows path"
+Assert-True ($status7.error -eq 'Recovered from degraded session: "validator PASS"; path=D:\Data\status') "Case 7: external process must preserve quotes and Windows path"
 Assert-True ($status7.reviewer_detail -eq "系统内 agent 子进程调用稳定性测试") "Case 7: external process must preserve Chinese text"
 
 # ================================================================

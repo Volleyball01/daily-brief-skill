@@ -10,6 +10,16 @@
 不得覆盖已有目标目录。
 所有目录级移动/归档操作必须使用 shell 文件系统命令；不得使用 write 工具逐个重写每日简报、周报或月报 Markdown 文件。
 
+## 运行时路径（本机 runtime contract）
+
+- 本阶段开始时先执行一次（`<skill_root>` = 本 skill 目录，即 `SKILL.md` 所在目录）：
+  ```powershell
+  pwsh -NoProfile -File "<skill_root>/scripts/resolve-runtime.ps1" -Stage archive
+  ```
+  执行环境不可靠回传 stdout 时，追加 `-OutFile "<唯一临时 JSON 路径>"`，再用 Read 读取该文件。
+- 输出 JSON 就是本机路径。下文 `<runtime.xxx>` 均指该 JSON 字段（如 `<runtime.output.root>`、`<runtime.status.root>`、`<runtime.evidence.root>`、`<runtime.validator.path>`）。config 文件只提供设置，不提供任何路径。
+- 退出码非 0 或输出 `RUNTIME_CONFIG_ERROR`：立即停止本阶段并报告错误原文；不得猜测路径、不得回退到任何历史路径、不得自行创建替代目录。
+
 ## 执行步骤
 
 ### 1. 确定目标月份与当前月份
@@ -20,9 +30,9 @@
 - **current_month**（当前月，用于创建新目录）：如 7/1 执行则为 `2026-07`
 
 后续步骤中：
-- 源目录：`<output.root>/<target_month>`
-- 归档目标目录：`<archive.root>/<target_month>`
-- 新目录创建：`<output.root>/<current_month>`
+- 源目录：`<runtime.output.root>/<target_month>`
+- 归档目标目录：`<runtime.output.archive_root>/<target_month>`
+- 新目录创建：`<runtime.output.root>/<current_month>`
 
 ### 2. 源目录预扫描
 
@@ -49,7 +59,7 @@
 
 ### 3. 检查目标目录状态
 
-检查目标路径 `<archive.root>/<target_month>` 是否存在。
+检查目标路径 `<runtime.output.archive_root>/<target_month>` 是否存在。
 
 **【三级处理】：**
 a) 目标不存在 → 进入步骤 4。
@@ -80,13 +90,13 @@ c) 用 Get-ChildItem 扫描目标目录，统计正式简报数量 → 应与步
 ### 6. 创建当月新目录
 
 验证通过后，创建当前月份新目录：
-New-Item -ItemType Directory `<output.root>/<current_month>`
+New-Item -ItemType Directory `<runtime.output.root>/<current_month>`
 
 （如 7/1 执行：target_month=2026-06 已归档，current_month=2026-07 被创建）
 
 ### 7. 生成 INDEX.md
 
-在归档后的 `<archive.root>/<target_month>` 目录下生成 INDEX.md：
+在归档后的 `<runtime.output.archive_root>/<target_month>` 目录下生成 INDEX.md：
 
 ```markdown
 # YYYY年M月 简报归档

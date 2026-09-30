@@ -27,7 +27,7 @@
   stdout (backward compatible).
 
 .EXAMPLE
-  .\list-weekly-brief-paths.ps1 -StartDate "2026-06-29" -EndDate "2026-07-05" -OutputRoot "<data_root>"
+  .\list-weekly-brief-paths.ps1 -StartDate "2026-06-29" -EndDate "2026-07-05" -OutputRoot "<runtime.output.root>"
 #>
 
 param(

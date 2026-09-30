@@ -20,7 +20,7 @@
 
 ## Schema
 
-每条记录为一行合法 JSON，写入 `<output.root>/knowledge/monthly_knowledge.jsonl`。
+每条记录为一行合法 JSON，写入 `<runtime.output.root>/knowledge/monthly_knowledge.jsonl`。
 
 ### 必填字段
 
@@ -74,7 +74,7 @@
 
 ## 写入协议
 
-月报 agent 在生成月度回顾 Markdown 后，将符合硬约束的二阶知识记录直接追加到 `<output.root>/knowledge/monthly_knowledge.jsonl`。不设候选或 pending 步骤。
+月报 agent 在生成月度回顾 Markdown 后，将符合硬约束的二阶知识记录直接追加到 `<runtime.output.root>/knowledge/monthly_knowledge.jsonl`。不设候选或 pending 步骤。
 
 这是月报自己的知识库，写入属于权限内操作。禁止写入 `knowledge/events.jsonl`（该文件由周报独占）。
 

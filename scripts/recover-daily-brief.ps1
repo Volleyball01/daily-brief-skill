@@ -10,8 +10,14 @@
 .PARAMETER Date
   Date in yyyy-MM-dd format. Defaults to today in JST.
 
+  Paths (output / status roots, validator) come from the machine-local
+  runtime contract (scripts/lib/runtime-paths.ps1). If runtime.local.json is
+  missing or invalid, recovery notifies the desktop and exits 2 with
+  RUNTIME_CONFIG_ERROR; it never guesses paths.
+
 .PARAMETER ConfigPath
-  Path to daily-brief.config.json. Default: skill's config.
+  Path to daily-brief.config.json (settings only, no paths). Default: the
+  skill's own config/daily-brief.config.json.
 
 .PARAMETER DryRun
   Simulate recovery without making changes.
@@ -132,11 +138,27 @@ $Date = $normalizedArgs.Date
 $ConfigPath = $normalizedArgs.ConfigPath
 $DryRun = [switch]$normalizedArgs.DryRun
 
+$notifyScript = Join-Path $PSScriptRoot "notify-desktop.ps1"
+
+# Resolve machine-local runtime paths (fail closed; never guess paths).
+# Recovery is the last safety net, so a broken runtime config is surfaced as
+# a desktop notification as well.
+. (Join-Path (Join-Path $PSScriptRoot "lib") "runtime-paths.ps1")
+try {
+    $runtime = Resolve-DailyBriefRuntime -Stage "recovery"
+}
+catch {
+    $runtimeError = $_.Exception.Message
+    if (-not $DryRun -and (Test-Path -LiteralPath $notifyScript)) {
+        try { & $notifyScript -Title "Daily Brief 运行配置错误" -Message $runtimeError -Level "error" 2>&1 | Out-Null } catch { }
+    }
+    Write-Output $runtimeError
+    exit 2
+}
+
 # Resolve config
 if ([string]::IsNullOrWhiteSpace($ConfigPath)) {
-    $scriptRoot = Split-Path -Parent $PSCommandPath
-    $skillRoot = Split-Path -Parent $scriptRoot
-    $ConfigPath = Join-Path $skillRoot "config\daily-brief.config.json"
+    $ConfigPath = $runtime.config.brief
 }
 
 if (-not (Test-Path -LiteralPath $ConfigPath)) {
@@ -166,12 +188,11 @@ if ($DryRun) {
     Write-Output "=== DRY RUN: recover-daily-brief for $Date ==="
 }
 
-$notifyScript = Join-Path $PSScriptRoot "notify-desktop.ps1"
-$sendIfReadyScript = Join-Path $PSScriptRoot "send-if-ready.ps1"
-$validatorPath = $config.validator.path
-$statusDir = $config.status.root
+$sendIfReadyScript = $runtime.send_if_ready.command
+$validatorPath = $runtime.validator.path
+$statusDir = $runtime.status.root
 $statusFile = Join-Path $statusDir "$Date.json"
-$outputRoot = $config.output.root
+$outputRoot = $runtime.output.root
 $monthFolder = $Date.Substring(0, 7)  # yyyy-MM
 $briefFile = Join-Path $outputRoot $monthFolder "$Date-早间简报.md"
 $faultReportFile = Join-Path $outputRoot $monthFolder "$Date-早间简报-故障报告.md"

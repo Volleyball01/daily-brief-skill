@@ -3,6 +3,8 @@
 本文件记录了 daily-brief 的 08:30 独立 recovery 设计，供 `scripts/recover-daily-brief.ps1` 及相关脚本参考。
 主任务 prompt 和 SKILL 不应包含以下细节。
 
+运行时路径：`recover-daily-brief.ps1` 内部按 SKILL.md「Local Runtime Contract」解析本机路径（`data_root` 派生的输出 / 状态目录、skill 内 validator 与 send-if-ready）。`runtime.local.json` 缺失或失效时，脚本发送桌面通知并以 `RUNTIME_CONFIG_ERROR` exit 2 结束，不猜测、不回退任何历史路径。Recovery 不需要邮件工具；补发时由 `send-if-ready.ps1` 自行检查并 fail closed。
+
 ## 职责范围
 
 Recovery 负责：

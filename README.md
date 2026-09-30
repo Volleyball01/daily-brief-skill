@@ -20,6 +20,46 @@ Routine daily delivery does not start blocking reviewer subagents. Writer subage
 - Runs one P0/P1 self-check after validator `PASS`.
 - Sends only when the validator hard gate passes and the self-check finds no P0/P1 blocker.
 
+## 新机器初始化（Local Runtime）
+
+共享源码和 `config/`（含 3 套 Profile）**不含任何机器路径**。每台电脑只需要一个本机文件 `runtime.local.json`（不进 Git），由初始化脚本生成。
+
+| 内容 | 来源 |
+|------|------|
+| skill 内部资源（`scripts/`、`templates/`、`prompt/`、`config/`） | 脚本自动定位（skill 目录 = `SKILL.md` 所在目录），不写入任何配置 |
+| 数据目录（日报输出、`status/`、`evidence/`、`knowledge/`、`archive/`） | 只配置一个 `data_root`，其余全部派生 |
+| 外部工具（邮件脚本 `notify_email.ps1`） | `runtime.local.json` → `tools.email_command` |
+| 缺失 / 失效 | 立即报错 `RUNTIME_CONFIG_ERROR` 并停止，不猜路径、不回退旧路径、不自建替代目录 |
+
+### 第一次在某台电脑上使用
+
+前提：已安装 PowerShell 7（`pwsh`），已 clone 本仓库（或已同步到 Agent 的 skill 目录）。
+
+```powershell
+# 在 skill 目录下运行（交互式：只询问无法自动确定的 data_root 与邮件脚本）
+pwsh -File .\scripts\init-runtime.ps1
+
+# 或一次性传参（适合脚本化）
+pwsh -File .\scripts\init-runtime.ps1 -DataRoot "<daily-brief 数据目录>" -EmailCommand "<notify_email.ps1 绝对路径>" -MachineId "<本机名称>"
+
+# 这台电脑不发邮件（只生成简报，正式发送会 fail closed）
+pwsh -File .\scripts\init-runtime.ps1 -DataRoot "<daily-brief 数据目录>" -NoEmail
+```
+
+- 文件位置：默认 `%APPDATA%\daily-brief\runtime.local.json`（Linux/macOS：`~/.config/daily-brief/runtime.local.json`）；设置环境变量 `DAILY_BRIEF_RUNTIME_CONFIG=<文件绝对路径>` 可覆盖（设置后若文件不存在直接报错，不回退默认位置）。
+- 可重复运行：已有配置合法且无变化时输出 `runtime.local.json: UNCHANGED`，不重写文件；只补问缺失/失效项。数据或工具搬家后重新运行即可。
+- 末尾会打印解析后的全部路径和检查结果（`INIT_RESULT: OK` / `FAIL`），用于真机验证。
+- `data_root` 必须已存在（全新空机器可加 `-CreateDataRoot`），且不能在 skill 目录内部（避免简报数据进入 Git）。
+- `runtime.local.json` 只允许 `schema_version`、`machine_id`、`data_root`、`tools.email_command`、时间戳和 `_` 开头的注释；写入 `skill_root`、派生目录或任何密钥都会被拒绝。模板见 `runtime.local.example.json`。
+
+### 日常运行
+
+Agent 在每个阶段开始时执行一次 `scripts/resolve-runtime.ps1 -Stage <stage>`，用它输出的 JSON（`<runtime.*>`）作为全部路径来源；`send-if-ready.ps1` 与 `recover-daily-brief.ps1` 内部使用同一套解析。只有正式发送（`sender`）要求邮件工具，其他阶段缺少邮件工具时仍可运行。日常不执行完整 preflight。
+
+```powershell
+pwsh -File .\scripts\resolve-runtime.ps1 -Stage writer     # 打印本机路径 JSON；失败时 exit 2
+```
+
 ## Profiles
 
 Three switchable profiles live under `config/profiles/` (`japan-osaka`, `china-home`, `china-suzhou`), each a complete snapshot of the two canonical configs (`daily-brief.config.json` + `daily-runtime.config.json`). Switch with:
@@ -120,12 +160,15 @@ See `docs/four-stage-runtime-design.md` for full design details.
 ## Key Files
 
 - `SKILL.md`: skill contract, delivery gate, review policy, and failure policy.
-- `config/daily-brief.config.json`: timezone, paths, evidence, weather/news/deep-reading budgets, validator/email contracts, self-check settings, and compatible reviewer fields.
+- `config/daily-brief.config.json`: timezone, evidence, weather/news/deep-reading budgets, validator/email contracts, self-check settings, and compatible reviewer fields (no machine paths).
+- `scripts/init-runtime.ps1`: one-time, repeatable machine initialization for `runtime.local.json`.
+- `scripts/resolve-runtime.ps1` / `scripts/lib/runtime-paths.ps1`: local runtime contract — resolves every machine path or fails closed.
+- `runtime.local.example.json`: template of the machine-local runtime file (the real file is never committed).
 - `prompt/daily-runtime.md`: legacy 08:00 combined runtime entry (pointing to new four-stage prompts).
 - `prompt/collector-runtime.md`: 08:00 Collector stage prompt.
 - `prompt/writer-sender-runtime.md`: 08:10 Writer/Sender stage prompt.
 - `prompt/gpt-supervisor-runtime.md`: 08:20 conditional GPT Supervisor rescue prompt.
-- `config/daily-runtime.config.json`: minimal routine daily runtime config with concrete paths.
+- `config/daily-runtime.config.json`: minimal routine daily runtime config (settings only; paths come from the runtime resolver).
 - `prompt/prompt.md`: full maintenance/debug prompt for the main controller.
 - `prompt/weekly-runtime.md`: short weekly recap runtime entry.
 - `templates/daily-brief.md`: Markdown output template.
@@ -176,6 +219,8 @@ pwsh -File .\tests\test-validator-expression-guard.ps1
 pwsh -File .\tests\test-weekly-paths.ps1
 pwsh -File .\tests\test-knowledge-append.ps1
 pwsh -File .\tests\test-knowledge-validate.ps1
+pwsh -File .\tests\test-runtime-paths.ps1
+pwsh -File .\tests\test-no-machine-paths.ps1
 git diff --check
 ```
 
@@ -186,8 +231,8 @@ Expected result:
 
 Git may print Windows line-ending warnings; those are not validation failures.
 
-GitHub Actions runs the same PowerShell test suite on pull requests.
+There is no CI for this private repository by design: run the test suite locally before merging.
 
 ## Privacy Note
 
-This repository is intended to remain private. Some files contain local Windows paths and HanaAgent workspace references. No secrets, API keys, passwords, or email credentials should be committed.
+This repository is intended to remain private. Tracked files must not contain machine-specific absolute paths (enforced by `tests/test-no-machine-paths.ps1`); historical snapshots and records use placeholders such as `<skill_root>`, `<data_root>`, `<HanaAgent_root>`. No secrets, API keys, passwords, or email credentials should be committed — not even into `runtime.local.json`.

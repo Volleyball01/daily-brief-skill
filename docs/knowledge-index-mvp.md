@@ -47,6 +47,6 @@ knowledge index 是 Issue #6 的 Phase 4。目的：为周报/月报中的跨期
 
 | 内容 | 路径 |
 |------|------|
-| 事件日志（live） | `<output.root>/knowledge/events.jsonl` |
+| 事件日志（live） | `<runtime.output.root>/knowledge/events.jsonl` |
 | Schema 定义（本文件） | `docs/knowledge-index-mvp.md` |
 | 示例数据 | `examples/events.example.jsonl` |

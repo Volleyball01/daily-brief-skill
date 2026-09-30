@@ -33,6 +33,18 @@
 - 禁止无参数调用。
 - 禁止把脚本调用改写为 `powershell -Command`、dot-source 或任何自制等价逻辑。
 
+### 运行时路径解析（本机 runtime contract，先于路径清单脚本）
+
+本文件不写死任何机器路径。`<skill_root>` = 本 skill 目录（包含 `SKILL.md`、本文件所在 `prompt/` 的上一级目录）。数据目录只来自本机 runtime 解析结果，调用模板（单行）：
+
+```powershell
+pwsh -NoProfile -File "<skill_root>\scripts\resolve-runtime.ps1" -Stage weekly -OutFile "<tmp_runtime_json>"
+```
+
+- `<tmp_runtime_json>` = 唯一临时 JSON 路径，形如 `$env:TEMP\daily-brief-runtime-<YYYY-Wxx>-<8 位随机值>.json`（与 `-OutFile` 生命周期规则相同：运行前不存在、运行后确认退出码 0 且文件非空，读取后删除）。
+- 退出码 0：用 Read 工具读取该 JSON，取 `output.root` 作为 `<output_root>`、`output.archive_root` 作为 `<archive_root>`、`knowledge.*_index` 作为 knowledge 文件路径。
+- 退出码非 0 或输出 `RUNTIME_CONFIG_ERROR`：记录错误原文并结束本次周报任务。不得猜测路径、不得回退到任何历史路径、不得自行创建替代目录。
+
 使用路径清单脚本获取本周日报路径。唯一允许的调用模板（必须单行，反引号续行在 exec_command 传递时会塌陷导致参数丢失）：
 
 ```powershell
@@ -40,9 +52,9 @@ pwsh -NoProfile -File "<skill_root>\scripts\list-weekly-brief-paths.ps1" -StartD
 ```
 
 参数说明：
-- `<skill_root>` = `<skill_root>`
-- `<output_root>` = `<data_root>`
-- `<archive_root>` = `<data_root>\archive`
+- `<skill_root>` = 本 skill 目录（见上方「运行时路径解析」）
+- `<output_root>` = runtime 解析结果的 `output.root`
+- `<archive_root>` = runtime 解析结果的 `output.archive_root`
 - `<tmp_json_path>` = 唯一临时 JSON 路径，形如 `$env:TEMP\weekly-brief-paths-<YYYY-Wxx>-<8 位随机值>.json`，每次调用生成新名，不与上一轮冲突。
 
 **输出通道说明（必须遵守）**：必须使用 `-OutFile` 将脚本输出写入临时 JSON 文件，再用 Read 工具读取该文件。不得尝试捕获 pwsh 子进程的 stdout——部分执行环境的 shell 工具不回传 stdout 内容，或在捕获中文路径时产生 GBK/UTF-8 编码错配（mojibake）。`-OutFile` 模式让编码全程在 pwsh 7 进程内闭环，绕开外层管道。
@@ -73,7 +85,7 @@ Agent 只读取脚本输出文件，不读取脚本源码，不自行构造路�
 ### 周报输出路径与命名
 
 - 文件名：`YYYY-Wxx-本周回顾.md`（Wxx 为 ISO 周编号，两位补零，如 W31、W06）。
-- 路径：`<output.root>/<周日所属YYYY-MM>/YYYY-Wxx-本周回顾.md`。
+- 路径：`<output_root>/<周日所属YYYY-MM>/YYYY-Wxx-本周回顾.md`（`<output_root>` = runtime `output.root`）。
 - 跨月周按周日所在月份归档。
 - 补跑场景：若周日所属月份目录不存在，创建后再写入。
 - 若文件已存在，覆盖重新生成。

@@ -1,5 +1,15 @@
 本文件是 daily-brief skill 月报任务的指令文件。SKILL.md 的「Weekly & Monthly Recap」章节定义了入口和约束，设计文档见 `docs/monthly-recap-design.md`，本文件定义具体执行规则。
 
+## 运行时路径（本机 runtime contract）
+
+- 本阶段开始时先执行一次（`<skill_root>` = 本 skill 目录，即 `SKILL.md` 所在目录）：
+  ```powershell
+  pwsh -NoProfile -File "<skill_root>/scripts/resolve-runtime.ps1" -Stage monthly
+  ```
+  执行环境不可靠回传 stdout 时，追加 `-OutFile "<唯一临时 JSON 路径>"`，再用 Read 读取该文件。
+- 输出 JSON 就是本机路径。下文 `<runtime.xxx>` 均指该 JSON 字段（如 `<runtime.output.root>`、`<runtime.status.root>`、`<runtime.evidence.root>`、`<runtime.validator.path>`）。config 文件只提供设置，不提供任何路径。
+- 退出码非 0 或输出 `RUNTIME_CONFIG_ERROR`：立即停止本阶段并报告错误原文；不得猜测路径、不得回退到任何历史路径、不得自行创建替代目录。
+
 ## 时间约束
 
 - 每月 1 日 00:05 由 cron 触发执行（早于 01:00 月度归档任务）。触发时刻以 runtime 主机时钟为准；本任务内部的所有日期与时间判断一律使用**当前生效 config 的 timezone**（`config/daily-brief.config.json` → `timezone` 字段），不得假设固定 JST。
@@ -8,7 +18,7 @@
 ## 读取
 
 1. 读取 `config/daily-brief.config.json` 的 `timezone` 字段，作为本任务统一的时区基准。获取系统时间并转换为该时区。计算刚结束的上一个自然月 YYYY-MM。例如在 config 时区 2026-07-01 00:05 运行时，目标月份为 2026-06。
-2. 读取 `<output.root>/YYYY-MM/` 目录下上月所有日报和周报 Markdown。
+2. 读取 `<runtime.output.root>/YYYY-MM/` 目录下上月所有日报和周报 Markdown。
 3. 如果上月日报少于 5 篇，跳过生成，不发通知。
 
 ## 写作要求
@@ -23,7 +33,7 @@
 ## 输出
 
 - 文件名：`YYYY-MM-月度回顾.md`
-- 保存到 `<output.root>/YYYY-MM/` 目录。
+- 保存到 `<runtime.output.root>/YYYY-MM/` 目录。
 - 如果文件已存在，覆盖（重新生成）。
 
 ## 通知
@@ -33,7 +43,7 @@
 ```json
 {
   "title": "📦 月度简报回顾已生成",
-  "body": "YYYY-MM 月度回顾.md 已保存至 <output.root>/YYYY-MM/",
+  "body": "YYYY-MM 月度回顾.md 已保存至 <runtime.output.root>/YYYY-MM/",
   "audience": "owner",
   "channels": ["bridge-owner-wechat", "desktop", "console"]
 }
@@ -45,7 +55,7 @@
 
 月报不得写入 `knowledge/events.jsonl`。该文件由周报独占维护，记录一阶事实（"发生了什么"）。
 
-月报沉淀的是二阶知识——跨周综合、结构识别和趋势判断（"这些事情连起来意味着什么"）。最终落库目标为 `<output.root>/knowledge/monthly_knowledge.jsonl`。月报生成 Markdown 后，将符合硬约束的知识记录直接追加到该文件。
+月报沉淀的是二阶知识——跨周综合、结构识别和趋势判断（"这些事情连起来意味着什么"）。最终落库目标为 `<runtime.output.root>/knowledge/monthly_knowledge.jsonl`。月报生成 Markdown 后，将符合硬约束的知识记录直接追加到该文件。
 
 ### 硬约束
 

@@ -17,6 +17,8 @@ param(
 #   real failure cannot pass silently.
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
+$previousRuntimeEnv = $env:DAILY_BRIEF_RUNTIME_CONFIG
+$tmpDataRoot = $null
 $updateScript = Join-Path $repoRoot "scripts\update-daily-brief-status.ps1"
 $sendIfReady = Join-Path $repoRoot "scripts\send-if-ready.ps1"
 $validatorPath = Join-Path $repoRoot "scripts\validate-daily-brief.ps1"
@@ -138,14 +140,22 @@ Assert-True ($status3.email_sent -eq $false) "Case 3: email_sent must be false"
 # ================================================================
 Write-Output "=== Case 4: send-if-ready refuses manual_review_required=true ==="
 $tmpConfig = Join-Path $tempRoot "config.json"
-$tmpStatusRoot2 = Join-Path $tempRoot "status2"
+# Paths come from the machine-local runtime contract; data_root must live
+# outside the skill directory, so use the system temp dir.
+$tmpDataRoot = Join-Path ([System.IO.Path]::GetTempPath()) "daily-brief-stage2-3-$PID"
+$tmpStatusRoot2 = Join-Path $tmpDataRoot "status"
 New-Item -ItemType Directory -Path $tmpStatusRoot2 -Force | Out-Null
+$tmpRuntimeConfig = Join-Path $tmpDataRoot "runtime.local.json"
+[PSCustomObject]@{
+    schema_version = 1
+    machine_id     = "test-stage2-3"
+    data_root      = $tmpDataRoot
+    tools          = [PSCustomObject]@{ email_command = Join-Path $repoRoot "scripts\notify-desktop.ps1" }
+} | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath $tmpRuntimeConfig -Encoding UTF8
+$env:DAILY_BRIEF_RUNTIME_CONFIG = $tmpRuntimeConfig
 $cfgObj = [PSCustomObject]@{
     validator_timezone_id = "Tokyo Standard Time"
-    status = [PSCustomObject]@{ root = $tmpStatusRoot2 }
-    validator = [PSCustomObject]@{ path = $validatorPath }
     email = [PSCustomObject]@{
-        command = Join-Path $repoRoot "scripts\notify-desktop.ps1"
         subject_format = "yyyy年MM月dd日 早间简报"
     }
 }
@@ -257,8 +267,10 @@ Assert-True (-not (($output6 -join "`n") -match 'EMAIL_COMMAND|Email sent')) "Ca
 
 }
 finally {
+    $env:DAILY_BRIEF_RUNTIME_CONFIG = $previousRuntimeEnv
     if (-not $KeepTemp) {
         Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
+        if ($tmpDataRoot) { Remove-Item -LiteralPath $tmpDataRoot -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
 

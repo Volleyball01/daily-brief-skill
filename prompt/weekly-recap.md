@@ -27,7 +27,7 @@
 3. 每份日报的 `## 今日天气` 下可能有 1..N 个 `### <display_area>` block，每个 block 提取一条记录；`location` 字段取映射中与该 block 标题一致的 `display_area` 对应的 `location` 值。映射的 `conflicts`（同一 display_area 被不同 Profile 映射到不同 location）不得猜测：跳过该 block 并在周报维护备注中标记冲突。无法对应时跳过该 block。
 4. 如果某日日报中的天气信息足够详细（至少包含天气状况和气温），直接使用日报内容，不重新搜索。
 5. 如果某日日报缺失或天气信息明显不足（如"数据暂无法获取"），跳过该日并在周报中标记缺失；不重新搜索天气。
-6. 将所有天气记录整理成 JSON 数组文件（UTF-8 no BOM，写入 `$env:TEMP`），调用 `append-knowledge.ps1 -File <output.root>\knowledge\weather.jsonl -Kind weather -RecordsJsonFile <记录数组文件>` 追加。
+6. 将所有天气记录整理成 JSON 数组文件（UTF-8 no BOM，写入 `$env:TEMP`），调用 `append-knowledge.ps1 -File <runtime.output.root>\knowledge\weather.jsonl -Kind weather -RecordsJsonFile <记录数组文件>` 追加。
 7. 如果 `knowledge/` 目录或 `weather.jsonl` 不存在，脚本静默创建。
 8. 如果 jsonl 写入失败（含历史行非法导致 fail closed），不影响已生成的周报 Markdown。
 
@@ -35,14 +35,14 @@
 
 1. 遍历本周已读取的每份日报，从"今日值得读"段落提取：日期、标题、URL、来源、主题、文章类型、推荐理由、适用方向。
 2. 如果某天没有深度阅读（显示"今日暂无合适的深度阅读推荐"），跳过该天，不报错。
-3. 将所有深度阅读记录整理成 JSON 数组文件（UTF-8 no BOM，写入 `$env:TEMP`），调用 `append-knowledge.ps1 -File <output.root>\knowledge\deep_reading.jsonl -Kind deep_reading -RecordsJsonFile <记录数组文件>` 追加。
+3. 将所有深度阅读记录整理成 JSON 数组文件（UTF-8 no BOM，写入 `$env:TEMP`），调用 `append-knowledge.ps1 -File <runtime.output.root>\knowledge\deep_reading.jsonl -Kind deep_reading -RecordsJsonFile <记录数组文件>` 追加。
 4. 如果 `knowledge/` 目录或 `deep_reading.jsonl` 不存在，脚本静默创建。
 5. 如果 jsonl 写入失败（含历史行非法导致 fail closed），不影响已生成的周报 Markdown。
 
 ### 事件提取
 
 1. 基于本周已成功写盘的周报 Markdown，提取本周的 1-3 个关键事件；如果周报内容不足以形成可靠事件，可少于 1 条或跳过。
-2. 每个事件按以下 schema 整理为记录（写入 `<output.root>/knowledge/events.jsonl` 前先形成记录对象）：
+2. 每个事件按以下 schema 整理为记录（写入 `<runtime.output.root>/knowledge/events.jsonl` 前先形成记录对象）：
    - `period`：`YYYY-Wxx`（本周 ISO 周编号）
    - `topic`：主题名（2-8 字）
    - `what_changed`：本周发生了什么变化（1-3 句）
@@ -50,7 +50,7 @@
    - `source_file`：`YYYY-Wxx-本周回顾.md`
    - `tags`：标签列表（2-4 个）
 3. 每条记录必须是一行合法 JSON object，不写 Markdown，不写尾随逗号。
-4. 将所有事件记录整理成 JSON 数组文件（UTF-8 no BOM，写入 `$env:TEMP`），调用 `append-knowledge.ps1 -File <output.root>\knowledge\events.jsonl -Kind events -RecordsJsonFile <记录数组文件>` 追加；去重（`period` + `source_file` + `topic`）由脚本完成，已存在相同键的记录不重复追加，不需要手工读取现有文件查重。
+4. 将所有事件记录整理成 JSON 数组文件（UTF-8 no BOM，写入 `$env:TEMP`），调用 `append-knowledge.ps1 -File <runtime.output.root>\knowledge\events.jsonl -Kind events -RecordsJsonFile <记录数组文件>` 追加；去重（`period` + `source_file` + `topic`）由脚本完成，已存在相同键的记录不重复追加，不需要手工读取现有文件查重。
 5. 事件字段不得包含 API key、真实账户、私人路径、邮件原文或可识别的私人通信内容；必要时改写为泛化描述。
 6. 如果 `knowledge/` 目录或 `events.jsonl` 不存在，脚本静默创建。
 7. 如果 jsonl 写入失败（含历史行非法导致 fail closed），不影响已生成的周报 Markdown。
@@ -69,7 +69,7 @@
 ## 输出
 
 - 文件名：`YYYY-Wxx-本周回顾.md`
-- 保存到周日日期所属月份的目录：`<output.root>/<sunday-YYYY-MM>/YYYY-Wxx-本周回顾.md`。
+- 保存到周日日期所属月份的目录：`<runtime.output.root>/<sunday-YYYY-MM>/YYYY-Wxx-本周回顾.md`。
 - 如果文件已存在，覆盖（重新生成）。
 
 ## 通知
@@ -79,7 +79,7 @@
 ```json
 {
   "title": "📋 本周简报回顾已生成",
-  "body": "YYYY-Wxx 本周回顾.md 已保存至 <output.root>/YYYY-MM/",
+  "body": "YYYY-Wxx 本周回顾.md 已保存至 <runtime.output.root>/YYYY-MM/",
   "audience": "owner",
   "channels": ["bridge-owner-wechat", "desktop", "console"]
 }

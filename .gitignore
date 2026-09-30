@@ -30,3 +30,6 @@ issues/planning-and-progress/
 
 # switch-profile.ps1 事务备份（临时；Git 负责永久历史）
 config/profiles/.backup/
+
+# 本机运行配置（machine-local，不进 Git；模板见 runtime.local.example.json）
+runtime.local.json

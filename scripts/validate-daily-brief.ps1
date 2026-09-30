@@ -16,7 +16,7 @@
   Timezone ID. Default: Tokyo Standard Time.
 
 .EXAMPLE
-  .\validate-daily-brief.ps1 -FilePath "<data_root>\2026-06\2026-06-02-早间简报.md"
+  .\validate-daily-brief.ps1 -FilePath "<runtime.output.root>\2026-06\2026-06-02-早间简报.md"
 
 .EXAMPLE
   .\validate-daily-brief.ps1 -FilePath "D:\...\2026-06-02-早间简报.md" -ExpectedDate "2026-06-02"

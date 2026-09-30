@@ -12,6 +12,17 @@
 >
 > 当前文件保留为 legacy 兼容入口，未完成四阶段切换前仍可用。
 
+## 运行时路径（本机 runtime contract）
+
+- 本阶段开始时先执行一次（`<skill_root>` = 本 skill 目录，即 `SKILL.md` 所在目录）：
+  ```powershell
+  pwsh -NoProfile -File "<skill_root>/scripts/resolve-runtime.ps1" -Stage writer
+  ```
+  执行环境不可靠回传 stdout 时，追加 `-OutFile "<唯一临时 JSON 路径>"`，再用 Read 读取该文件。
+- 输出 JSON 就是本机路径。下文 `<runtime.xxx>` 均指该 JSON 字段（如 `<runtime.output.root>`、`<runtime.status.root>`、`<runtime.evidence.root>`、`<runtime.validator.path>`）。config 文件只提供设置，不提供任何路径。
+- 文中相对写法 `evidence/YYYY-MM-DD/` 指 `<runtime.evidence.root>/YYYY-MM-DD/`；`YYYY-MM/...` 简报路径指 `<runtime.output.root>/YYYY-MM/...`。
+- 退出码非 0 或输出 `RUNTIME_CONFIG_ERROR`：立即停止本阶段并报告错误原文；不得猜测路径、不得回退到任何历史路径、不得自行创建替代目录。
+
 ## 1. 时间与日期
 
 - 使用 `config/daily-runtime.config.json` 中的 timezone（如 `Asia/Tokyo` / `Asia/Shanghai`）确定的本地日期。
@@ -23,8 +34,9 @@
 
 routine run 只读取：
 
-1. `config/daily-runtime.config.json`
+1. `config/daily-runtime.config.json`（仅设置，不含路径）
 2. `templates/daily-brief.md`
+3. `scripts/resolve-runtime.ps1 -Stage writer` 的输出（本机路径，见「运行时路径」）
 
 除非出现 debug/recovery 指令，不读取完整 `SKILL.md`、总 config、reviewer checklist 或脚本源码。
 
@@ -85,13 +97,13 @@ routine run 只读取：
 使用固定格式：
 
 ```powershell
-pwsh -File <validator.path> -FilePath <output_file> -ExpectedDate <yyyy-MM-dd> -TimeZone <validator_timezone_id>
+pwsh -File <runtime.validator.path> -FilePath <output_file> -ExpectedDate <yyyy-MM-dd> -TimeZone <validator_timezone_id>
 ```
 
-如果 runtime config 提供 `status.root` 且 validator 支持：
+需要让 validator 同步写入状态时：
 
 ```powershell
-pwsh -File <validator.path> -FilePath <output_file> -ExpectedDate <yyyy-MM-dd> -TimeZone <validator_timezone_id> -StatusRoot <status.root>
+pwsh -File <runtime.validator.path> -FilePath <output_file> -ExpectedDate <yyyy-MM-dd> -TimeZone <validator_timezone_id> -StatusRoot <runtime.status.root>
 ```
 
 validator 未 PASS，不得发送。
@@ -106,7 +118,7 @@ validator 未 PASS，不得发送。
 
 ```powershell
 $date = "<yyyy-MM-dd>"
-$statusRoot = "<status.root>"
+$statusRoot = "<runtime.status.root>"
 $patchFile = Join-Path $statusRoot ".patch-$date.json"
 
 $patchJson = @'
@@ -117,7 +129,7 @@ $patchJson = @'
 '@
 [System.IO.File]::WriteAllText($patchFile, $patchJson, [System.Text.UTF8Encoding]::new($false))
 
-pwsh -File <status_update_script> `
+pwsh -File <runtime.status.update_script> `
   -Date $date `
   -StatusRoot $statusRoot `
   -PatchJsonFile $patchFile

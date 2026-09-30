@@ -13,7 +13,7 @@ v1 (2026-06-26)
 ```json
 {
   "title": "📋 本周简报回顾已生成",
-  "body": "2026-W26 本周回顾.md 已保存至 <output.root>/2026-06/",
+  "body": "2026-W26 本周回顾.md 已保存至 <runtime.output.root>/2026-06/",
   "audience": "owner",
   "channels": ["bridge-owner-wechat", "desktop", "console"]
 }

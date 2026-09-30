@@ -5,6 +5,18 @@
 > 当 evidence 存在**局部缺陷**时，执行一次有界局部修复（bounded local repair）。
 > Stage 2 不承担完整采集职责；evidence 系统性不可信时停止扩大工作，交 Stage 3。
 
+## 运行时路径（本机 runtime contract）
+
+- 本阶段开始时先执行一次（`<skill_root>` = 本 skill 目录，即 `SKILL.md` 所在目录）：
+  ```powershell
+  pwsh -NoProfile -File "<skill_root>/scripts/resolve-runtime.ps1" -Stage writer
+  ```
+  执行环境不可靠回传 stdout 时，追加 `-OutFile "<唯一临时 JSON 路径>"`，再用 Read 读取该文件。
+- 输出 JSON 就是本机路径。下文 `<runtime.xxx>` 均指该 JSON 字段（如 `<runtime.output.root>`、`<runtime.status.root>`、`<runtime.evidence.root>`、`<runtime.validator.path>`）。config 文件只提供设置，不提供任何路径。
+- 文中相对写法 `evidence/YYYY-MM-DD/` 指 `<runtime.evidence.root>/YYYY-MM-DD/`；`YYYY-MM/...` 简报路径指 `<runtime.output.root>/YYYY-MM/...`。
+- 本阶段不需要邮件工具：发送由 `send-if-ready.ps1` 负责，它在发送时自行检查 `runtime.email.command`，缺失即 fail closed（内容已批准的状态保留，留给后续阶段）。故障邮件（唯一允许直连的例外）使用 `<runtime.email.command>`；该字段为 null（`runtime.email.available=false`）时不发送故障邮件，只保留故障报告并在状态 `error` 中注明，不得改用其他邮件命令。
+- 退出码非 0 或输出 `RUNTIME_CONFIG_ERROR`：立即停止本阶段并报告错误原文；不得猜测路径、不得回退到任何历史路径、不得自行创建替代目录。
+
 ## 规则
 
 - 使用 config 中的 timezone 日期，所有日期字段统一。
@@ -15,7 +27,7 @@
 
 ## 输入
 
-从 `evidence/YYYY-MM-DD/` 目录读取 JSON 证据文件（由 Collector 写入）：
+从 `<runtime.evidence.root>/YYYY-MM-DD/` 目录读取 JSON 证据文件（由 Collector 写入）：
 
 ```text
 weather.json      → 天气数据
@@ -31,16 +43,15 @@ sources.json      → 来源汇总
    - 天气栏目按 `weather.json` 的 `locations[]` 逐地点渲染为 `### <display_area>` block（顺序同 `weather.locations[]`，数量 1..N 与 locations 条目数一致，每个地点一个 block）：把 `templates/daily-brief.md` 中唯一的 `<display_area>` block 原型按该顺序重复 1..N 次，block 标题用各条目 `display_area`，每个 block 至少保留一条命名 Markdown 来源链接；新闻和 Deep Reading 的来源链接嵌入各自正文条目。
    - 新闻先说明发生了什么，再用一句自然中文点出为什么值得今天关注；不堆砌证据中所有数字或重复标题。
    - 最终文件不得写入 `## 🔍 自检`、逐条核验表、裸 URL、`YES` 标记或其他内部证据记录；完整证据保留在 evidence JSON。
-3. 写入 `YYYY-MM/YYYY-MM-DD-早间简报.md`。
+3. 写入 `<runtime.output.root>/YYYY-MM/YYYY-MM-DD-早间简报.md`。
 4. **Brief-vs-Evidence 轻量核对（写入后）**：evidence 中已选新闻条目原则上应全部出现在正文（替换/移除只能基于核验失败、明显重复、时效过期等明确理由，不允许无理由丢条）；evidence 中 Deep Reading `item` 有效则正文必须包含该推荐，只有 `item=null` 时正文才可写"今日暂无合适的深度阅读推荐"。用条数与来源 URL 集合轻量核对，不做逐字比较。
 5. 运行 post-write check：
    ```powershell
-   & '<config.post_write_check.script>' -FilePath '<output_file>' -ExpectedDate '<YYYY-MM-DD>'
+   & '<runtime.post_write_check.script>' -FilePath '<output_file>' -ExpectedDate '<YYYY-MM-DD>'
    ```
-   （若运行环境无法解析该配置路径，回退到 `scripts/test-brief-written.ps1`。）
 6. 运行 validator：
    ```powershell
-   & '<config.validator.path>' -FilePath '<output_file>' -ExpectedDate '<YYYY-MM-DD>' -TimeZone '<config.validator_timezone_id>'
+   & '<runtime.validator.path>' -FilePath '<output_file>' -ExpectedDate '<YYYY-MM-DD>' -TimeZone '<config.validator_timezone_id>'
    ```
 7. 如果 validator FAIL：
    - 只修复同一个文件；
@@ -56,9 +67,9 @@ sources.json      → 来源汇总
     - **PASS** → 不直接发邮件。先按第 11 步持久化完整 `SENDABLE` 状态，再调用统一发送入口 `send-if-ready.ps1`。
     - **FAIL（存在 P0/P1）** → 生成故障报告，不发送。
 11. 持久化 SENDABLE 状态（P0/P1 自检 PASS 后、调用发送入口前执行）：
-    先将以下 JSON 写入 `evidence/YYYY-MM-DD/writer-patch.json`（使用 PowerShell here-string 避免引号转义问题）：
+    先将以下 JSON 写入 `<runtime.evidence.root>/YYYY-MM-DD/writer-patch.json`（使用 PowerShell here-string 避免引号转义问题）：
     ```powershell
-    $patchFile = "<evidence.root>/<YYYY-MM-DD>/writer-patch.json"
+    $patchFile = "<runtime.evidence.root>/<YYYY-MM-DD>/writer-patch.json"
     $patchJson = @'
     {
       "writer_status": "PASS",
@@ -77,13 +88,13 @@ sources.json      → 来源汇总
     ```
     然后调用 update-daily-brief-status.ps1 合并到状态文件：
     ```powershell
-    & '<config.status.update_script>' -Date '<YYYY-MM-DD>' -StatusRoot '<config.status.root>' -PatchJsonFile $patchFile
+    & '<runtime.status.update_script>' -Date '<YYYY-MM-DD>' -StatusRoot '<runtime.status.root>' -PatchJsonFile $patchFile
     ```
-    状态更新完成后，调用统一发送入口（**不得**直接执行 `config.email.command` / `notify_email.ps1`）：
+    状态更新完成后，调用统一发送入口（**不得**直接执行 `runtime.email.command` / `notify_email.ps1`）：
     ```powershell
-    & '<config.send_if_ready.command>' -Date '<YYYY-MM-DD>'
+    & '<runtime.send_if_ready.command>' -Date '<YYYY-MM-DD>'
     ```
-    - send-if-ready 会重新验证全部门禁、重跑 validator，再通过 `config.email.command` 发送；发送成功后自行写入 `email_sent=true` / `sent_at`。
+    - send-if-ready 会重新验证全部门禁、重跑 validator，再通过 `runtime.email.command` 发送；发送成功后自行写入 `email_sent=true` / `sent_at`。
     - 如果发送层失败（脚本执行失败、OpenHanako tool approval 被拒、SMTP/network 失败），send-if-ready 保持 `gate_status=SENDABLE`、`delivery_allowed=true`、`email_sent=false` 并记录 `error`；本阶段不重试，留给 Stage 3 / Stage 4 补发。不要把 `delivery_allowed` 改回 `false`。
     失败路径（validator FAIL 或自检 FAIL 导致未进入 SENDABLE）不执行本步，生成故障报告。
     - 调用方式：如果你已经处于 PowerShell session，直接用 `& '<script.ps1>' -Param ...`；只有在独立 shell / cron 环境中才需要 `pwsh -File '<script.ps1>' -Param ...` 启动嵌套 PowerShell。
@@ -158,6 +169,6 @@ sources.json      → 来源汇总
 - 不绕过 validator 或自检发送。
 - 不在成功路径上创建额外报告。
 - 不跳过 Mandatory Chinese Polish Pass。
-- **不直接调用 `config.email.command` / `notify_email.ps1` 发送正式简报**；发送只通过 `send-if-ready.ps1`。
+- **不直接调用 `runtime.email.command` / `notify_email.ps1` 发送正式简报**；发送只通过 `send-if-ready.ps1`。
 - 不因为"发送层失败"把 `delivery_allowed` 改回 `false`（发送层失败只记录 `error`，保持 SENDABLE，留给后续阶段补发）。
 - 系统性不可信时不勉强发送：停止修复，交 Stage 3。

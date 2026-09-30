@@ -33,8 +33,14 @@
 .PARAMETER Date
   Date in yyyy-MM-dd format. Defaults to today in JST.
 
+  Paths (status root, validator, email tool) come from the machine-local
+  runtime contract (scripts/lib/runtime-paths.ps1). If runtime.local.json is
+  missing or invalid the script exits 2 with RUNTIME_CONFIG_ERROR and does
+  not touch status; the email tool is only required at the moment of sending.
+
 .PARAMETER ConfigPath
-  Path to daily-brief.config.json. Default: skill's config.
+  Path to daily-brief.config.json (settings only, no paths). Default: the
+  skill's own config/daily-brief.config.json.
 
 .PARAMETER Force
   Re-send even if email_sent=true (for testing).
@@ -59,11 +65,20 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+. (Join-Path (Join-Path $PSScriptRoot "lib") "runtime-paths.ps1")
+
+# Resolve machine-local runtime paths (fail closed; never guess paths)
+try {
+    $runtime = Resolve-DailyBriefRuntime -Stage "core"
+}
+catch {
+    Write-Output $_.Exception.Message
+    exit 2
+}
+
 # Resolve config path
 if ([string]::IsNullOrWhiteSpace($ConfigPath)) {
-    $scriptRoot = Split-Path -Parent $PSCommandPath
-    $skillRoot = Split-Path -Parent $scriptRoot
-    $ConfigPath = Join-Path $skillRoot "config\daily-brief.config.json"
+    $ConfigPath = $runtime.config.brief
 }
 
 if (-not (Test-Path -LiteralPath $ConfigPath)) {
@@ -86,7 +101,7 @@ if ([string]::IsNullOrWhiteSpace($Date)) {
 }
 
 # Build paths
-$statusDir = $config.status.root
+$statusDir = $runtime.status.root
 if (-not (Test-Path -LiteralPath $statusDir)) {
     New-Item -ItemType Directory -Path $statusDir -Force | Out-Null
 }
@@ -149,7 +164,7 @@ if ($briefItem.Length -eq 0) {
 }
 
 # --- Re-run validator before send ---
-$validatorPath = $config.validator.path
+$validatorPath = $runtime.validator.path
 if (-not (Test-Path -LiteralPath $validatorPath)) {
     Write-Error "Validator not found: $validatorPath"
     exit 2
@@ -204,11 +219,16 @@ Write-Output "All conditions met. Sending email for $Date..."
 $dateObj = [datetime]::ParseExact($Date, "yyyy-MM-dd", $null)
 $subject = $dateObj.ToString($config.email.subject_format)
 
-$emailCommand = $config.email.command
-if (-not (Test-Path -LiteralPath $emailCommand)) {
-    Write-Error "Email command not found: $emailCommand"
+# The email tool is the only sender-specific dependency; check it here so
+# gate results above stay accurate on machines without email.
+try {
+    $senderRuntime = Resolve-DailyBriefRuntime -Stage "sender"
+}
+catch {
+    Write-Output $_.Exception.Message
     exit 2
 }
+$emailCommand = $senderRuntime.email.command
 
 try {
     & $emailCommand --subject $subject --body-file $briefPath --markdown 2>&1

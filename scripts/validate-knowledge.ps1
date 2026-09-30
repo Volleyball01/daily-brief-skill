@@ -11,7 +11,7 @@
 #   Knowledge directory containing the target .jsonl files.
 #
 # .EXAMPLE
-#   .\validate-knowledge.ps1 -Dir "<data_root>\knowledge"
+#   .\validate-knowledge.ps1 -Dir "<runtime.knowledge.root>"
 
 param(
     [Parameter(Mandatory = $true)]

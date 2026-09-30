@@ -11,7 +11,7 @@ Produce a concise Chinese Markdown brief using the configured local date, locati
 
 ## Workflow
 
-1. **Initialize**: read config and template; get system time; convert it to the configured timezone; derive every date-bearing value from that one local date.
+1. **Initialize**: resolve this machine's runtime paths (see "Local Runtime Contract"); read config and template; get system time; convert it to the configured timezone; derive every date-bearing value from that one local date.
 2. **Research and write**: collect weather, news, and Deep Reading with progressive search and compact verification records; save one output file.
 3. **Validate, polish, and self-check**: run the deterministic validator hard gate, execute Mandatory Chinese Polish Pass, then perform the controller P0/P1 self-check; write status file.
 4. **Deliver**: persist the full `SENDABLE` status, then call `scripts/send-if-ready.ps1` — the single formal email delivery entry shared by Stage 2 (Writer/Sender), Stage 3 (GPT Supervisor), and Stage 4 (Recovery). It sends only the existing, non-empty file that passed the validator hard gate, completed Mandatory Chinese Polish Pass, and has no P0/P1 self-check findings.
@@ -23,6 +23,30 @@ Runtime note: this repository is not the live HanaAgent runtime database. `设�
 **Multi-platform trial status (2026-08, temporary snapshot — will change):** Stages 1, 2, 4 now run on WorkBuddy, an external platform that executes locally but stores its logs in the cloud — do not expect local session logs for these stages. Only Stage 3 (GPT Supervisor) runs on this HanaAgent instance: WorkBuddy is locked to its own model roster, while the GPT subscription used here is only reachable through this platform's own provider connection, hence the split. The trial exists because recent provider error rates (429/400) were too high and WorkBuddy proved stable. Stages still hand off via the local filesystem (evidence/status/brief), so the design itself remains platform-agnostic.
 
 Run records: local cron run logs live under `~/.hanako/studios/*/desk/cron-runs/` and `agents/<id>/activity/`; external-platform logs are cloud-side, with any local copies under `run-reports/multi-platform-logs/`. The authoritative artifacts are the produced files: `evidence/YYYY-MM-DD/`, `status/`, and the brief itself. This paragraph is a point-in-time snapshot and will change as the experiment evolves.
+
+## Local Runtime Contract
+
+Shared files (this skill, `config/`, profiles, prompts) contain **no machine paths**. Where things live on the current machine is resolved at run time, in this fixed order:
+
+| What | Source | Configured? |
+|------|--------|-------------|
+| Skill resources: `scripts/`, `templates/`, `prompt/`, `config/` | self-discovery (`<skill_root>` = the directory containing this `SKILL.md`) | never |
+| Run data: output, `status/`, `evidence/`, `knowledge/`, `archive/` | derived from the single `data_root` | `data_root` only |
+| External tools: email command | `tools.email_command` | yes |
+| Anything missing or invalid | — | **fail closed** |
+
+- **Resolver (agents)**: at the start of every stage run once
+  `pwsh -NoProfile -File "<skill_root>/scripts/resolve-runtime.ps1" -Stage <collector|writer|supervisor|sender|recovery|weekly|monthly|archive>`
+  (add `-OutFile "<unique temp .json>"` when the shell does not relay stdout reliably). Its JSON is the only source of paths; prompts refer to its fields as `<runtime.output.root>`, `<runtime.status.root>`, `<runtime.evidence.root>`, `<runtime.knowledge.*>`, `<runtime.validator.path>`, `<runtime.send_if_ready.command>`, `<runtime.email.command>`, etc.
+- **Scripts** (`send-if-ready.ps1`, `recover-daily-brief.ps1`) resolve the same contract internally via `scripts/lib/runtime-paths.ps1`.
+- **Fail closed**: exit code 2 / output starting with `RUNTIME_CONFIG_ERROR` means stop the stage and report the message. Never guess a path, never fall back to a historical path, never create a substitute directory, never edit `runtime.local.json` during a run.
+- **Stage-scoped checks**: only the formal sender needs the email tool. Collector / Writer / Supervisor / Recovery / recaps run without it; `send-if-ready.ps1` checks the email tool at the moment of sending and fails closed (content-approved status is kept for a later stage).
+- **Machine-local file** `runtime.local.json` (never in Git; template: `runtime.local.example.json`):
+  - location: `$env:DAILY_BRIEF_RUNTIME_CONFIG` when set (absolute file path; no fallback if that file is missing), otherwise `%APPDATA%\daily-brief\runtime.local.json` (Linux/macOS: `~/.config/daily-brief/runtime.local.json`);
+  - allowed keys: `schema_version` (1), `machine_id`, `data_root`, `tools.email_command`, `created_at`, `updated_at`, and `_`-prefixed comments. `skill_root`, derived data directories, unknown keys, and secrets are rejected;
+  - `data_root` must exist and must be outside the skill directory.
+- **Lifecycle**: created once per machine by a human with `pwsh -File <skill_root>/scripts/init-runtime.ps1` (idempotent; re-run after moving data or tools). Daily runs do not repeat a full preflight; they only resolve and fail closed.
+- Location Profiles (`config/profiles/`) answer "where is the person"; `runtime.local.json` answers "where are the data and tools on this machine". Never put machine paths into a profile.
 
 ## Core Rules
 
@@ -46,7 +70,7 @@ The production workflow remains a logical four-stage pipeline:
 - GPT Supervisor is **not** a second default main task. It first judges whether the day already succeeded: `email_sent=true` → exit with no action; `SENDABLE` + `delivery_allowed=true` + `email_sent=false` → content is approved, call `send-if-ready.ps1` once (not a no-op). Only unfinished, failed, or untrusted artifacts enter rescue.
 - In rescue, GPT Supervisor holds **full content authority**: re-verify, fix / delete / replace / rebuild evidence, re-collect weather / news / Deep Reading, override Stage 1/2 judgments, rewrite the unsent brief, and restore recoverable PENDING / BLOCKED states through the full gate. It does not bypass validator or self-check.
 - Full rebuild (temporarily assuming both Collector and Writer/Sender duties) is an **ordinary rescue scope** when evidence is missing or broadly untrusted — a **full-quality run, never degraded**, following the normal quality rules in `prompt/collector-runtime.md` and `prompt/writer-sender-runtime.md`. There is no separate "emergency" permission model.
-- All three content stages (Stage 2, Stage 3, and, for resend, Stage 4) deliver through `scripts/send-if-ready.ps1`; they must not call `config.email.command` / `notify_email.ps1` directly for the formal brief.
+- All three content stages (Stage 2, Stage 3, and, for resend, Stage 4) deliver through `scripts/send-if-ready.ps1`; they must not call `runtime.email.command` / `notify_email.ps1` directly for the formal brief.
 
 ### Gate Rules
 
@@ -181,20 +205,20 @@ Routine 08:00 delivery must not start reviewer subagents. If a future workflow e
 ### File and Delivery
 
 - Save before running a validator that expects a file path.
-- Run the validator with: `pwsh -File <validator.path> -FilePath <output_file> -ExpectedDate <yyyy-MM-dd> -TimeZone <validator_timezone_id>`.
+- Run the validator with: `pwsh -File <runtime.validator.path> -FilePath <output_file> -ExpectedDate <yyyy-MM-dd> -TimeZone <validator_timezone_id>`.
 - Repair the same file; do not create uncontrolled copies.
 - Never deliver a missing, empty, or failed file.
-- Deliver through the single formal entry `scripts/send-if-ready.ps1`: `pwsh -File <send_if_ready.command> -Date <yyyy-MM-dd>`. Stage 2 / Stage 3 / Stage 4 must not call `config.email.command` / `notify_email.ps1` directly for the formal brief. `send-if-ready` re-verifies the full gate, re-runs the validator, sends via `config.email.command`, and sets `email_sent=true` / `sent_at` on success.
+- Deliver through the single formal entry `scripts/send-if-ready.ps1`: `pwsh -File <runtime.send_if_ready.command> -Date <yyyy-MM-dd>`. Stage 2 / Stage 3 / Stage 4 must not call `runtime.email.command` / `notify_email.ps1` directly for the formal brief. `send-if-ready` re-verifies the full gate, re-runs the validator, sends via `runtime.email.command`, and sets `email_sent=true` / `sent_at` on success.
 - The failure email is the sole documented direct-email exception (subject `[故障] 早间简报未发送 - YYYY-MM-DD`, failure report md as body-file). The formal brief itself never bypasses `send-if-ready`.
 - Preserve the file after delivery failure and do not retry unless configured; keep `gate_status=SENDABLE`, `delivery_allowed=true`, `email_sent=false`, and record the transport `error` so a later stage can resend.
 - For the current run/date, create exactly one final artifact:
   - success: `YYYY-MM-DD-早间简报.md`
   - failure: `YYYY-MM-DD-早间简报-故障报告.md`
-- The **status JSON file** under `status.root` is the sole run-state metadata artifact.
+- The **status JSON file** under `<runtime.status.root>` is the sole run-state metadata artifact.
 - Evidence JSON files under `evidence/YYYY-MM-DD/` are the approved same-day intermediate artifacts between Collector, Writer/Sender, and GPT Supervisor.
 - Do not create any other metadata files.
 - Do not delete, archive, rename, or modify briefs or reports from other dates.
-- After each run, write a status file to `status.root/YYYY-MM-DD.json` with the full status schema (see below).
+- After each run, write a status file to `<runtime.status.root>/YYYY-MM-DD.json` with the full status schema (see below).
 - Recovery (08:30) and recovery sub-actions are documented in `prompt/recovery-policy.md`.
 
 ### Evidence
@@ -296,7 +320,7 @@ In addition to the daily morning brief, this skill supports two periodic review 
 - **Maintenance design file**: `prompt/weekly-recap.md`
 - **Path resolver**: `scripts/list-weekly-brief-paths.ps1`
 - **Input**: reads Mon-Sun daily briefs for the current week; cross-month days are located by each day's own YYYY-MM directory; output is saved to the Sunday's month
-- **Output**: `YYYY-Wxx-本周回顾.md`, saved to `<output.root>/YYYY-MM/`
+- **Output**: `YYYY-Wxx-本周回顾.md`, saved to `<runtime.output.root>/YYYY-MM/`
 - **Constraint**: no web search; skip if fewer than 2 daily briefs exist
 
 ### Monthly Recap
@@ -305,7 +329,7 @@ In addition to the daily morning brief, this skill supports two periodic review 
 - **Instruction file**: `prompt/monthly-recap.md`
 - **Design doc**: `docs/monthly-recap-design.md`
 - **Input**: all daily briefs + weekly recaps from the previous month
-- **Output**: `YYYY-MM-月度回顾.md`, saved to `<output.root>/YYYY-MM/`
+- **Output**: `YYYY-MM-月度回顾.md`, saved to `<runtime.output.root>/YYYY-MM/`
 - **Time constraint**: must complete by 00:50 in the active config timezone; abort on timeout, no partial output, no retry
 - **Archive**: auto-archived at 01:00 in the active config timezone by `studio_job_58`
 
@@ -315,8 +339,8 @@ All weekly/monthly date and time decisions use the `timezone` field of the activ
 
 - **Trigger**: 1st of each month 01:00 in the active config timezone (independent cron job)
 - **Instruction file**: `prompt/monthly-archive.md`
-- **Input**: previous month's `<output.root>/YYYY-MM/` directory (contains daily briefs, weekly recaps, monthly recaps)
-- **Output**: entire directory moved to `<archive.root>/YYYY-MM/`; INDEX.md generated
+- **Input**: previous month's `<runtime.output.root>/YYYY-MM/` directory (contains daily briefs, weekly recaps, monthly recaps)
+- **Output**: entire directory moved to `<runtime.output.archive_root>/YYYY-MM/`; INDEX.md generated
 - **Constraint**: source pre-scan (zero-byte detection); three-way target conflict handling; three-step post-move verification
 
 ### Knowledge Index
@@ -524,4 +548,4 @@ When a summary is needed, it may include:
 
 ## Out of Scope
 
-Unless explicitly requested, do not create or modify schedules, change absolute project paths or delivery channels, archive/delete/rename old briefs, rewrite config/templates during a run, or add idempotency flags.
+Unless explicitly requested, do not create or modify schedules, change `runtime.local.json` / machine paths or delivery channels, archive/delete/rename old briefs, rewrite config/templates during a run, or add idempotency flags.

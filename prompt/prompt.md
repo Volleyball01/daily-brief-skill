@@ -11,19 +11,21 @@
 <skill_root>\config\daily-brief.config.json
 ```
 
-配置是路径、来源、数量、搜索预算、validator、发送方式和状态字段的唯一依据。正常运行中不得修改 skill、config 或 template。
+`<skill_root>` = 本 skill 目录（`SKILL.md` 所在目录）。本机路径（输出目录、状态目录、validator、邮件工具）不在 config 中，开始时执行一次 `pwsh -NoProfile -File "<skill_root>\scripts\resolve-runtime.ps1" -Stage writer`，下文 `<runtime.xxx>` 均指其输出 JSON 字段；退出码非 0 或输出 `RUNTIME_CONFIG_ERROR` 即停止运行，不得猜测或替换路径。
+
+配置是来源、数量、搜索预算、validator 调用契约、发送方式和状态字段的唯一依据。正常运行中不得修改 skill、config 或 template。
 
 ## A. 初始化
 
 1. 获取系统时间并转换为配置中的 `timezone`。
 2. 由同一个本地日期生成标题、星期、天气与新闻日期、目录、文件名和邮件标题。
-3. 读取配置指定的模板，确认输出路径、validator 和邮件命令。
+3. 读取模板（`<runtime.template.path>`），确认输出路径（`<runtime.output.root>`）、validator（`<runtime.validator.path>`）和邮件命令（`<runtime.email.command>`）。
 4. 记录本次运行身份：
    - 主控 controller：Agent A（agent-a）— **08:00 主任务，当前主控**
    - 日常 reviewer：不启动；`reviewer_status` 仅作兼容字段，完成自检后写 `SKIPPED`
    - 08:30 recovery cron job 由 `scripts/recover-daily-brief.ps1` 独立执行，详见 `prompt/recovery-policy.md`，与本主任务 session 无关。
 5. 记录 `run_started_at`（当前 config 时区时间），用于标题日期、文件名日期、邮件标题和后续粗略耗时判断。`run_started_at` 只用于本次运行上下文，不新增 status JSON 字段。不允许为了计时频繁调用 Get-Date 或其他时间工具。
-6. 读取 `status` 配置，在 `status.root/yyyy-MM-dd.json` 创建初始状态文件，`run_started=true`，`validator_status=PENDING`，`reviewer_status=PENDING`，`self_check_status=SKIPPED`，`gate_status=PENDING`，`throttle_triggered=false`，`degraded_mode=false`，`rate_limit_events=0`，`sources_attempted=0`，`sources_verified=0`，`run_type="main"`。
+6. 读取 `status` 配置，在 `<runtime.status.root>/yyyy-MM-dd.json` 创建初始状态文件，`run_started=true`，`validator_status=PENDING`，`reviewer_status=PENDING`，`self_check_status=SKIPPED`，`gate_status=PENDING`，`throttle_triggered=false`，`degraded_mode=false`，`rate_limit_events=0`，`sources_attempted=0`，`sources_verified=0`，`run_type="main"`。
 
 ## B. 采集与写作
 
@@ -181,7 +183,7 @@ Writer subagent 契约详见 `docs/writer-worker-contract.md`。pipeline 模式�
 1. 对已保存文件运行配置指定的 validator。必须使用：
 
 ```text
-pwsh -File <validator.path> -FilePath <output_file> -ExpectedDate <yyyy-MM-dd> -TimeZone <validator_timezone_id>
+pwsh -File <runtime.validator.path> -FilePath <output_file> -ExpectedDate <yyyy-MM-dd> -TimeZone <validator_timezone_id>
 ```
 
 2. validator 未 `PASS` 时，修复同一个文件并重跑一次。仍未 `PASS` 则停止，进入故障报告流程。
@@ -250,7 +252,7 @@ pwsh -File <validator.path> -FilePath <output_file> -ExpectedDate <yyyy-MM-dd> -
 6. 可以发送故障邮件。故障邮件标题使用：`[故障] 早间简报未发送 - YYYY-MM-DD`。以故障报告 md 作为 body-file。
 7. 故障邮件正文必须明确包含：`正式简报未通过自动发送门禁（validator / 审查门禁），因此未发送。`
 8. 故障邮件也必须使用配置中的邮件命令和 `--subject --body-file --markdown`。
-9. 无论成功或失败，最后写入状态文件到 `status.root/yyyy-MM-dd.json`。
+9. 无论成功或失败，最后写入状态文件到 `<runtime.status.root>/yyyy-MM-dd.json`。
 
 ## E. 发送
 
@@ -259,14 +261,14 @@ pwsh -File <validator.path> -FilePath <output_file> -ExpectedDate <yyyy-MM-dd> -
 正式邮件必须使用：
 
 ```text
-<email.command> --subject <subject> --body-file <output_file> --markdown
+<runtime.email.command> --subject <subject> --body-file <output_file> --markdown
 ```
 
 不要使用 Python 端不识别的 PowerShell 风格短参数或大写参数形式。
 
 发送前再次确认通过检查的 Markdown 文件存在且非空。失败时保留文件并报告，不重试、不改用其他渠道。
 
-正常成功路径：只发送正式早间简报邮件；当天本次运行最终只产生一个正式简报文件 `YYYY-MM-DD-早间简报.md`；额外生成状态文件到 `status.root/yyyy-MM-dd.json`；不得额外生成运行报告 md、审查报告 md 或其他本次运行非必须产物；不得删除、归档、重命名或修改其他日期的旧简报；不得把工具日志、搜索过程、reviewer 输出、运行摘要或内部推理写入简报正文。
+正常成功路径：只发送正式早间简报邮件；当天本次运行最终只产生一个正式简报文件 `YYYY-MM-DD-早间简报.md`；额外生成状态文件到 `<runtime.status.root>/yyyy-MM-dd.json`；不得额外生成运行报告 md、审查报告 md 或其他本次运行非必须产物；不得删除、归档、重命名或修改其他日期的旧简报；不得把工具日志、搜索过程、reviewer 输出、运行摘要或内部推理写入简报正文。
 
 ## F. 运行摘要
 

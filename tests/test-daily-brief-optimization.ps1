@@ -99,7 +99,7 @@ try {
     Assert-True ($config.reviewer.routine_status -eq "SKIPPED") "Routine reviewer status must be SKIPPED (not SELF_CHECK)."
     Assert-True ($config.reviewer.pass_required_for_delivery -eq $false) "Reviewer PASS must not be required for delivery."
     Assert-True ($config.reviewer.unavailable_policy -eq "not_invoked_in_routine_flow") "Reviewer unavailable_policy must show reviewer is not invoked."
-    Assert-True ($config.reviewer.checklist_path -match "reviewer-checklist\.md$") "Reviewer checklist path must point to reviewer-checklist.md."
+    Assert-True (-not ($config.reviewer.PSObject.Properties.Name -contains "checklist_path")) "Reviewer checklist path must be self-discovered (runtime.reviewer.checklist_path), not configured."
     Assert-True ($config.reviewer.polling.forbid_continuous_polling -eq $true) "Reviewer polling must forbid continuous polling."
     Assert-True ($config.reviewer.polling.future_fallback_only -eq $true) "Reviewer polling must be marked future-fallback only."
     Assert-True ($config.reviewer.polling.max_checks -eq 3) "Reviewer polling max_checks must be 3."
@@ -115,7 +115,7 @@ try {
 
     # New: status config assertions
     Assert-True ($config.status.enabled -eq $true) "Status tracking must be enabled."
-    Assert-True (-not [string]::IsNullOrWhiteSpace($config.status.root)) "Status root must be configured."
+    Assert-True (-not ($config.status.PSObject.Properties.Name -contains "root")) "Status root must be derived from data_root (runtime.status.root), not configured."
     Assert-True ($config.status.fields -contains "gate_status") "Status fields must include gate_status."
     Assert-True ($config.status.fields -contains "delivery_allowed") "Status fields must include delivery_allowed."
     Assert-True ($config.status.fields -contains "delivery_reason") "Status fields must include delivery_reason."
@@ -128,7 +128,8 @@ try {
     Assert-True ($config.send_if_ready.enabled -eq $true) "send-if-ready must be enabled."
     Assert-True ($config.send_if_ready.is_sub_action_of_recovery -eq $true) "send-if-ready must remain a sub-action of recovery."
     Assert-True ($config.send_if_ready.shared_delivery_entry -eq $true) "send-if-ready must be the shared delivery entry for Stage 2/3/4."
-    Assert-True ($config.send_if_ready.command -match "send-if-ready\.ps1") "send-if-ready command must reference send-if-ready.ps1."
+    Assert-True (-not ($config.send_if_ready.PSObject.Properties.Name -contains "command")) "send-if-ready path must be self-discovered, not configured."
+    Assert-True ($config.send_if_ready.command_contract -match "<runtime\.send_if_ready\.command>") "send-if-ready command contract must reference the resolved runtime path."
 
     # New: recovery config assertions
     Assert-True ($config.recovery.enabled -eq $true) "Recovery must be enabled."
@@ -990,17 +991,21 @@ try {
     Assert-True $recoverNoStatusWithBrief "Recovery: no status + brief exists = notify, no auto-send."
 
     # Recovery integration: validator FAIL/PENDING -> mechanical fix passes, reviewer not approved -> keep PENDING and do not send
-    $recoveryIntegrationRoot = Join-Path $PSScriptRoot ".tmp\recovery-integration"
-    $recoveryIntegrationOutput = Join-Path $recoveryIntegrationRoot "output"
-    $recoveryIntegrationStatus = Join-Path $recoveryIntegrationRoot "status"
+    # Paths come from the machine-local runtime contract. data_root must live
+    # outside the skill directory, so the integration data uses the system temp dir.
+    $recoveryIntegrationRoot = Join-Path ([System.IO.Path]::GetTempPath()) "daily-brief-recovery-integration-$PID"
+    $recoveryIntegrationOutput = Join-Path $recoveryIntegrationRoot "data"
+    $recoveryIntegrationStatus = Join-Path $recoveryIntegrationOutput "status"
     $recoveryIntegrationConfig = Join-Path $recoveryIntegrationRoot "config.json"
+    $recoveryIntegrationRuntime = Join-Path $recoveryIntegrationRoot "runtime.local.json"
     New-Item -ItemType Directory -Path (Join-Path $recoveryIntegrationOutput "2026-06") -Force | Out-Null
     New-Item -ItemType Directory -Path $recoveryIntegrationStatus -Force | Out-Null
     $tempConfig = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    $tempConfig.output.root = $recoveryIntegrationOutput
-    $tempConfig.status.root = $recoveryIntegrationStatus
-    $tempConfig.validator.path = $validatorPath
     [System.IO.File]::WriteAllText($recoveryIntegrationConfig, ($tempConfig | ConvertTo-Json -Depth 20), [System.Text.UTF8Encoding]::new($false))
+    $tempRuntime = [ordered]@{ schema_version = 1; machine_id = "test-recovery-integration"; data_root = $recoveryIntegrationOutput; tools = [ordered]@{ email_command = $null } }
+    [System.IO.File]::WriteAllText($recoveryIntegrationRuntime, ($tempRuntime | ConvertTo-Json -Depth 5), [System.Text.UTF8Encoding]::new($false))
+    $previousRuntimeEnv = $env:DAILY_BRIEF_RUNTIME_CONFIG
+    $env:DAILY_BRIEF_RUNTIME_CONFIG = $recoveryIntegrationRuntime
 
     $recoveryFixDate = "2026-06-05"
     $recoveryFixBrief = Join-Path $recoveryIntegrationOutput "2026-06\$recoveryFixDate-早间简报.md"
@@ -1058,7 +1063,7 @@ try {
     # New: Evidence Config, Four-Stage Prompts, and Scripts
     # ============================================================
     Assert-True ($config.evidence.enabled -eq $true) "evidence.enabled must be true."
-    Assert-True (-not [string]::IsNullOrWhiteSpace($config.evidence.root)) "evidence.root must be non-empty."
+    Assert-True (-not ($config.evidence.PSObject.Properties.Name -contains "root")) "evidence.root must be derived from data_root (runtime.evidence.root), not configured."
     Assert-True (-not [string]::IsNullOrWhiteSpace($config.evidence.files.weather)) "evidence.files.weather must exist."
     Assert-True (-not [string]::IsNullOrWhiteSpace($config.evidence.files.news)) "evidence.files.news must exist."
     Assert-True (-not [string]::IsNullOrWhiteSpace($config.evidence.files.deep_reading)) "evidence.files.deep_reading must exist."
@@ -1342,11 +1347,12 @@ try {
     Assert-True (Test-Path -LiteralPath $runtimeConfigPath) "daily-runtime.config.json must exist."
     $runtimeConfig = Get-Content -LiteralPath $runtimeConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
     Assert-True ($runtimeConfig.timezone -eq "Asia/Tokyo") "Runtime config timezone must be Asia/Tokyo."
-    Assert-True (-not [string]::IsNullOrWhiteSpace($runtimeConfig.output.root)) "Runtime config output.root must be set."
-    Assert-True (-not [string]::IsNullOrWhiteSpace($runtimeConfig.output.archive_root)) "Runtime config output.archive_root must be set."
-    Assert-True (-not [string]::IsNullOrWhiteSpace($runtimeConfig.validator.path)) "Runtime config validator.path must be set."
-    Assert-True (-not [string]::IsNullOrWhiteSpace($runtimeConfig.status.root)) "Runtime config status.root must be set."
-    Assert-True (-not [string]::IsNullOrWhiteSpace($runtimeConfig.status.update_script)) "Runtime config status.update_script must be set."
+    foreach ($pathKey in @("output.root", "output.archive_root", "validator", "status", "template", "email.command", "send_if_ready.command", "deep_reading.index_path", "evidence.root", "evidence.update_script", "post_write_check.script")) {
+        $parts = $pathKey.Split(".")
+        $holder = if ($parts.Count -eq 1) { $runtimeConfig } else { $runtimeConfig.($parts[0]) }
+        Assert-True (-not ($holder.PSObject.Properties.Name -contains $parts[-1])) "Runtime config must not carry machine path '$pathKey' (resolved via scripts/resolve-runtime.ps1)."
+    }
+    Assert-True ($runtimeConfig.runtime_paths.resolver -eq "scripts/resolve-runtime.ps1") "Runtime config must point agents to the runtime resolver."
     Assert-True ($runtimeConfig.news.count_target -eq 4) "Runtime config news.count_target must be 4."
     Assert-True ($runtimeConfig.deep_reading.count_target -eq 1) "Runtime config deep_reading.count_target must be 1."
     Assert-True ($runtimeConfig.deep_reading.failure_is_nonfatal -eq $true) "Runtime config deep_reading.failure_is_nonfatal must be true."
@@ -1355,8 +1361,6 @@ try {
     Assert-True ($runtimeConfig.self_check.status_on_pass -eq "PASS") "Runtime config self-check pass status must be PASS."
     Assert-True ($runtimeConfig.self_check.reviewer_status_on_pass -eq "SKIPPED") "Runtime config routine reviewer status must be SKIPPED."
     Assert-True ($runtimeConfig.self_check.delivery_reason_on_pass -eq "validator_pass_controller_self_check_pass") "Runtime config must preserve send-if-ready delivery_reason whitelist."
-    Assert-True ($runtimeConfig.output.root -notmatch '<.*>') "Runtime config must not contain placeholders."
-    Assert-True ($runtimeConfig.validator.path -notmatch '<.*>') "Runtime config paths must be real, not placeholders."
 
     # update-daily-brief-status.ps1 existence and syntax
     $updateDailyStatusScript = Join-Path (Split-Path -Parent $validatorPath) "update-daily-brief-status.ps1"
@@ -1488,6 +1492,12 @@ try {
     Write-Output "PASS"
 }
 finally {
+    if ($null -ne (Get-Variable -Name previousRuntimeEnv -ErrorAction SilentlyContinue)) {
+        $env:DAILY_BRIEF_RUNTIME_CONFIG = $previousRuntimeEnv
+    }
+    if ($recoveryIntegrationRoot -and (Test-Path -LiteralPath $recoveryIntegrationRoot)) {
+        Remove-Item -LiteralPath $recoveryIntegrationRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
     if (Test-Path -LiteralPath (Join-Path $PSScriptRoot ".tmp")) {
         Remove-Item -LiteralPath (Join-Path $PSScriptRoot ".tmp") -Recurse -Force -ErrorAction SilentlyContinue
     }

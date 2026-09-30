@@ -3,6 +3,17 @@
 > 用途：08:00（config 时区）每日早间简报数据采集阶段（Stage 1/4）。
 > 本文件供 Collector cron job 使用。采集后由 Writer/Sender 在 08:10 消费。
 
+## 运行时路径（本机 runtime contract）
+
+- 本阶段开始时先执行一次（`<skill_root>` = 本 skill 目录，即 `SKILL.md` 所在目录）：
+  ```powershell
+  pwsh -NoProfile -File "<skill_root>/scripts/resolve-runtime.ps1" -Stage collector
+  ```
+  执行环境不可靠回传 stdout 时，追加 `-OutFile "<唯一临时 JSON 路径>"`，再用 Read 读取该文件。
+- 输出 JSON 就是本机路径。下文 `<runtime.xxx>` 均指该 JSON 字段（如 `<runtime.output.root>`、`<runtime.status.root>`、`<runtime.evidence.root>`、`<runtime.validator.path>`）。config 文件只提供设置，不提供任何路径。
+- 文中相对写法 `evidence/YYYY-MM-DD/` 指 `<runtime.evidence.root>/YYYY-MM-DD/`；`YYYY-MM/...` 简报路径指 `<runtime.output.root>/YYYY-MM/...`。
+- 退出码非 0 或输出 `RUNTIME_CONFIG_ERROR`：立即停止本阶段并报告错误原文；不得猜测路径、不得回退到任何历史路径、不得自行创建替代目录。
+
 ## 规则
 
 - 使用 config 中的 timezone 日期，所有日期字段统一。

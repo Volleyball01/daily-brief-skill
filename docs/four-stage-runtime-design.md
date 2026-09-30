@@ -193,7 +193,7 @@ untrustworthy.
 - Re-fetch sources unless the item is judged a local defect
 - Start reviewer subagent
 - Send when validator or self-check fails
-- Call `config.email.command` / `notify_email.ps1` directly for the formal brief
+- Call `runtime.email.command` / `notify_email.ps1` directly for the formal brief
 - Create extra reports on success
 - Keep repairing when evidence looks systematically untrusted (stop and escalate)
 
@@ -309,7 +309,7 @@ permission is needed.
   `supervisor_status=PASS`, `supervisor_action` updated; `blocked_reason` /
   `error` cleared as current-state diagnostics, `blocked_at` kept as history.
 - `manual_review_required=true` → send-if-ready refuses to send.
-- Never `config.email.command` / `notify_email.ps1` directly.
+- Never `runtime.email.command` / `notify_email.ps1` directly.
 
 ### Artifact protection
 
@@ -328,7 +328,7 @@ permission is needed.
 - Convert itself into the primary daily workflow
 - Reduce news, skip Deep Reading, skip the tri-lingual first round, or stop
   early because of "rescue" / time pressure
-- Call `config.email.command` / `notify_email.ps1` directly for the formal
+- Call `runtime.email.command` / `notify_email.ps1` directly for the formal
   brief
 - Reset `delivery_allowed` to `false` on transport/tool failure (keep
   SENDABLE and record `error` instead)
@@ -587,5 +587,5 @@ Recovery → mechanical checks → notify or send-if-ready.ps1 (resend path)
 
 The validator remains the **hard gate**. No email is sent without
 validator PASS. Stages 2/3/4 deliver exclusively through
-`send-if-ready.ps1`; no stage calls `config.email.command` directly for
+`send-if-ready.ps1`; no stage calls `runtime.email.command` directly for
 the formal brief.

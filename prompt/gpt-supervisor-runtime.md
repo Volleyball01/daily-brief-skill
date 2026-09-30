@@ -5,6 +5,17 @@
 > 只有存在未完成、失败或不可信产物时才进入 rescue，并在不降低事实可靠性与
 > 交付安全性的前提下尽最大努力恢复当天任务。
 
+## 运行时路径（本机 runtime contract）
+
+- 本阶段开始时先执行一次（`<skill_root>` = 本 skill 目录，即 `SKILL.md` 所在目录）：
+  ```powershell
+  pwsh -NoProfile -File "<skill_root>/scripts/resolve-runtime.ps1" -Stage supervisor
+  ```
+  执行环境不可靠回传 stdout 时，追加 `-OutFile "<唯一临时 JSON 路径>"`，再用 Read 读取该文件。
+- 输出 JSON 就是本机路径。下文 `<runtime.xxx>` 均指该 JSON 字段（如 `<runtime.output.root>`、`<runtime.status.root>`、`<runtime.evidence.root>`、`<runtime.validator.path>`）。config 文件只提供设置，不提供任何路径。
+- 文中相对写法 `evidence/YYYY-MM-DD/` 指 `<runtime.evidence.root>/YYYY-MM-DD/`；`YYYY-MM/...` 简报路径指 `<runtime.output.root>/YYYY-MM/...`。
+- 退出码非 0 或输出 `RUNTIME_CONFIG_ERROR`：立即停止本阶段并报告错误原文；不得猜测路径、不得回退到任何历史路径、不得自行创建替代目录。
+
 ## 1. Mission
 
 首先判断当天流程是否已经成功完成：
@@ -88,7 +99,7 @@ post-write check → validator → Mandatory Chinese Polish Pass → P0/P1 self-
 
 ## 7. Delivery
 
-`scripts/send-if-ready.ps1` 是正式简报的唯一发送入口，Stage 2 / 3 / 4 共用。本阶段**不得**自行执行 `config.email.command` / `notify_email.ps1`。
+`scripts/send-if-ready.ps1` 是正式简报的唯一发送入口，Stage 2 / 3 / 4 共用。本阶段**不得**自行执行 `runtime.email.command` / `notify_email.ps1`。
 
 内容 Gate 全过后，**必须先把此前失败状态恢复为干净的 SENDABLE**，再调用发送入口：
 
@@ -118,10 +129,10 @@ post-write check → validator → Mandatory Chinese Polish Pass → P0/P1 self-
 2. 调用统一发送入口：
 
 ```powershell
-& '<config.send_if_ready.command>' -Date '<YYYY-MM-DD>'
+& '<runtime.send_if_ready.command>' -Date '<YYYY-MM-DD>'
 ```
 
-（已处于 PowerShell session 时用 `&` 调用；独立 shell / cron 中才用 `pwsh -File '<config.send_if_ready.command>' -Date '<YYYY-MM-DD>'`。）
+（已处于 PowerShell session 时用 `&` 调用；独立 shell / cron 中才用 `pwsh -File '<runtime.send_if_ready.command>' -Date '<YYYY-MM-DD>'`。）
 
 send-if-ready 重新验证门禁、重跑 validator 后发送，成功后写入 `email_sent=true` / `sent_at`。
 
@@ -132,7 +143,7 @@ send-if-ready 重新验证门禁、重跑 validator 后发送，成功后写入 
 - 不重复发送；`email_sent=true` 后任何阶段都不再动作。
 - 不绕过 validator；不绕过 P0/P1 self-check。
 - 无法可靠核验的事实不发送。
-- 正式简报只通过 `send-if-ready.ps1` 发送；不直接调用 `config.email.command` / `notify_email.ps1`。
+- 正式简报只通过 `send-if-ready.ps1` 发送；不直接调用 `runtime.email.command` / `notify_email.ps1`。
 - 不启动 reviewer / writer subagent。
 - 不覆盖已发送 brief；不把自己变成每天默认第二主任务。
 - 不得自行推断配置中不存在的 emergency / rescue 时间预算；"已经 08:20"或"正在救援"本身不构成时间 cutoff，不因时间紧减少新闻、跳过 Deep Reading、跳过三语首轮或提前收尾。

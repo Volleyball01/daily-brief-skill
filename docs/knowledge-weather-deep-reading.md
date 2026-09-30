@@ -77,8 +77,8 @@
 
 | 内容 | 路径 |
 |------|------|
-| 天气日志（live） | `<output.root>/knowledge/weather.jsonl` |
-| 深度阅读日志（live） | `<output.root>/knowledge/deep_reading.jsonl` |
+| 天气日志（live） | `<runtime.output.root>/knowledge/weather.jsonl` |
+| 深度阅读日志（live） | `<runtime.output.root>/knowledge/deep_reading.jsonl` |
 | Schema 定义（本文件） | `docs/knowledge-weather-deep-reading.md` |
 | 示例数据 | `examples/weather.example.jsonl` |
 | 示例数据 | `examples/deep_reading.example.jsonl` |

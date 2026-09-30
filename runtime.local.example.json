@@ -1,0 +1,11 @@
+{
+  "_comment": "Template only. The real file is machine-local state and never enters Git: default %APPDATA%\\daily-brief\\runtime.local.json (Linux/macOS: ~/.config/daily-brief/runtime.local.json), overridable with the DAILY_BRIEF_RUNTIME_CONFIG environment variable. Create it with scripts/init-runtime.ps1 instead of copying this file. Do not add skill_root, status/evidence/knowledge/archive paths (derived from data_root), or any secret.",
+  "schema_version": 1,
+  "machine_id": "<machine label, e.g. laptop / desktop>",
+  "data_root": "<absolute path of the Daily Brief data folder that holds YYYY-MM/, status/, evidence/, knowledge/, archive/>",
+  "tools": {
+    "email_command": "<absolute path of notify_email.ps1, or null when this machine does not send email>"
+  },
+  "created_at": "<written by init-runtime.ps1>",
+  "updated_at": "<written by init-runtime.ps1>"
+}

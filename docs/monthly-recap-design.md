@@ -24,7 +24,7 @@
 
 | 文件 | 路径 |
 |------|------|
-| `YYYY-MM-月度回顾.md` | `<output.root>/YYYY-MM/` |
+| `YYYY-MM-月度回顾.md` | `<runtime.output.root>/YYYY-MM/` |
 
 ## 通知
 
