@@ -1,0 +1,1356 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daily Brief 配置面板</title>
+<!--
+  Issue #18 — 交互式配置面板（自包含，零依赖，双击用 Edge / Chrome 打开）。
+
+  - 读写 config/ 下的两份 canonical 配置，并按 SKILL.md「Profile Switching」规则
+    同步 config/profiles/<id>/ 快照：共享字段写入全部 Profile，Profile 字段
+    （profilePaths）只写入当前 Profile。
+  - 保存前先把将被覆盖的每个文件备份到
+    config/.backup/<YYYY-MM-DD-HHmmss>/<相对路径>.<YYYY-MM-DD-HHmmss>.bak（已 gitignore）。
+  - 只替换被修改值在原文中的字节区间，保留原有缩进、行尾与内联数组格式。
+  - 校验规则是下方 <script id="config-rules"> 中的 JSON；scripts/validate-config.ps1
+    读取同一份规则，作为命令行 / 测试入口。修改规则时两边同时生效。
+  - 不读写 output/、status/、evidence/、knowledge/ 等运行产物，也不读 runtime.local.json。
+-->
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #5d6676; --border: #d9dde4;
+  --accent: #2459d6; --accent-weak: #e7eefc; --err: #c62828; --err-weak: #fdecec;
+  --warn: #9a6200; --warn-weak: #fff4dc; --ok: #1f7a3a; --ok-weak: #e5f5ea; --code: #f0f2f5;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14171c; --panel: #1c2027; --text: #e4e7ec; --muted: #9aa3b2; --border: #333a45;
+    --accent: #7aa2ff; --accent-weak: #22304d; --err: #ff8a80; --err-weak: #3a1f1f;
+    --warn: #ffcc66; --warn-weak: #3a3020; --ok: #7bd88f; --ok-weak: #1e3326; --code: #262b33;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+header { position: sticky; top: 0; z-index: 5; background: var(--panel); border-bottom: 1px solid var(--border); padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+header h1 { font-size: 16px; margin: 0 12px 0 0; }
+button, select { font: inherit; }
+button { border: 1px solid var(--border); background: var(--panel); color: var(--text); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: not-allowed; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.small { padding: 1px 7px; font-size: 12px; }
+.spacer { flex: 1; }
+.pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; background: var(--code); color: var(--muted); white-space: nowrap; }
+.pill.err { background: var(--err-weak); color: var(--err); }
+.pill.warn { background: var(--warn-weak); color: var(--warn); }
+.pill.ok { background: var(--ok-weak); color: var(--ok); }
+.pill.profile { background: var(--accent-weak); color: var(--accent); }
+main { display: grid; grid-template-columns: 220px minmax(0, 1fr) 360px; gap: 16px; padding: 16px; max-width: 1600px; margin: 0 auto; }
+@media (max-width: 1100px) { main { grid-template-columns: minmax(0, 1fr); } nav.sections { display: none; } }
+nav.sections { position: sticky; top: 64px; align-self: start; max-height: calc(100vh - 80px); overflow: auto; }
+nav.sections a { display: block; padding: 3px 8px; border-radius: 4px; color: var(--text); text-decoration: none; font-size: 13px; }
+nav.sections a:hover { background: var(--accent-weak); }
+nav.sections a.has-err { color: var(--err); }
+aside { position: sticky; top: 64px; align-self: start; max-height: calc(100vh - 80px); overflow: auto; display: flex; flex-direction: column; gap: 12px; }
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+.card h2 { font-size: 14px; margin: 0 0 8px; }
+.tabs { display: flex; gap: 4px; margin-bottom: 12px; flex-wrap: wrap; }
+.tabs button.active { background: var(--accent-weak); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+details.section { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; margin-bottom: 10px; }
+details.section > summary { padding: 10px 14px; cursor: pointer; font-weight: 600; display: flex; gap: 8px; align-items: center; }
+details.section > summary .key { font-family: ui-monospace, Consolas, monospace; font-weight: 400; color: var(--muted); font-size: 12px; }
+details.section > .body { padding: 4px 14px 14px; }
+.field { display: grid; grid-template-columns: minmax(140px, 260px) minmax(0, 1fr); gap: 4px 12px; padding: 5px 0; border-top: 1px dashed var(--border); align-items: start; }
+.field:first-child { border-top: none; }
+@media (max-width: 700px) { .field { grid-template-columns: minmax(0, 1fr); } header { position: static; } aside, nav.sections { position: static; max-height: none; } main { padding: 12px 16px; } }
+.field > label { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; padding-top: 5px; word-break: break-all; }
+.field > label .lock { color: var(--muted); font-family: system-ui, sans-serif; font-size: 11px; margin-left: 4px; }
+.field.changed > label { color: var(--accent); font-weight: 600; }
+.field.invalid > label { color: var(--err); }
+input[type=text], select.val { width: 100%; padding: 4px 8px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg); color: var(--text); font: 13px ui-monospace, Consolas, monospace; }
+input[type=text]:focus, select.val:focus { outline: 2px solid var(--accent-weak); border-color: var(--accent); }
+.invalid > div > input[type=text], .invalid > div > select.val, input.invalid { border-color: var(--err); background: var(--err-weak); }
+input[readonly] { color: var(--muted); background: var(--code); }
+.fieldmsg { color: var(--err); font-size: 12px; margin-top: 2px; }
+.fieldmsg.warn { color: var(--warn); }
+.help { color: var(--muted); font-size: 12px; background: var(--code); border-radius: 5px; padding: 6px 8px; margin: 4px 0; white-space: pre-wrap; }
+.help b { font-family: ui-monospace, Consolas, monospace; font-weight: 500; }
+fieldset { border: 1px solid var(--border); border-radius: 6px; margin: 4px 0; padding: 4px 10px 8px; min-width: 0; }
+fieldset > legend { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--muted); padding: 0 4px; }
+fieldset.active-profile { border: 2px solid var(--accent); background: var(--accent-weak); }
+.arr-item { display: flex; gap: 4px; align-items: flex-start; margin-bottom: 4px; }
+.arr-item > .grow { flex: 1; min-width: 0; }
+.arr-tools { display: flex; gap: 2px; flex-shrink: 0; padding-top: 3px; }
+.summary-box { border-left: 4px solid var(--accent); background: var(--accent-weak); padding: 8px 12px; border-radius: 4px; margin: 6px 0 10px; }
+ul.issues { list-style: none; margin: 0; padding: 0; font-size: 12.5px; }
+ul.issues li { padding: 5px 0; border-top: 1px solid var(--border); }
+ul.issues li:first-child { border-top: none; }
+ul.issues a { color: inherit; font-family: ui-monospace, Consolas, monospace; }
+.mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word-break: break-all; }
+.banner { padding: 8px 12px; border-radius: 6px; margin-bottom: 10px; }
+.banner.err { background: var(--err-weak); color: var(--err); }
+.banner.warn { background: var(--warn-weak); color: var(--warn); }
+.banner.ok { background: var(--ok-weak); color: var(--ok); }
+.banner.info { background: var(--accent-weak); color: var(--text); }
+.empty { max-width: 760px; margin: 40px auto; }
+.empty ol { padding-left: 20px; }
+code { background: var(--code); border-radius: 4px; padding: 0 4px; font-size: 12.5px; }
+dialog { border: 1px solid var(--border); border-radius: 10px; background: var(--panel); color: var(--text); max-width: 720px; width: calc(100% - 32px); }
+dialog::backdrop { background: rgba(0, 0, 0, .4); }
+.diff-old { color: var(--err); text-decoration: line-through; }
+.diff-new { color: var(--ok); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Daily Brief 配置面板</h1>
+  <button id="btn-open-dir" class="primary">打开 config 文件夹</button>
+  <button id="btn-open-file">打开单个文件</button>
+  <input id="file-input" type="file" accept=".json,application/json" hidden>
+  <span id="ws-info" class="pill">未打开</span>
+  <span class="spacer"></span>
+  <button id="btn-reload" disabled>从磁盘重新加载</button>
+  <button id="btn-revert" disabled>撤销全部修改</button>
+  <button id="btn-save" class="primary" disabled>保存…</button>
+</header>
+
+<div id="app"></div>
+
+<dialog id="save-dialog">
+  <h2 style="margin-top:0">确认保存</h2>
+  <div id="save-dialog-body"></div>
+  <p style="display:flex;gap:8px;justify-content:flex-end;margin-bottom:0">
+    <button id="save-cancel">取消</button>
+    <button id="save-confirm" class="primary">备份并保存</button>
+  </p>
+</dialog>
+
+<script type="application/json" id="config-rules">
+{
+  "schema_version": 1,
+  "_note": "Single source of validation rules for scripts/config-panel.html and scripts/validate-config.ps1. Path syntax: dot keys, [] = every array item, [n] = item n, * = every object member.",
+  "profile_paths": ["profile", "timezone", "validator_timezone_id", "weather.locations"],
+  "cross_file_paths": ["profile", "timezone", "validator_timezone_id", "weather.locations"],
+  "files": {
+    "daily-brief.config.json": { "required_marker": "main_controller", "rule_sets": ["common", "brief"] },
+    "daily-runtime.config.json": { "required_marker": "post_write_check", "rule_sets": ["common", "runtime"] }
+  },
+  "machine_path_patterns": [
+    { "pattern": "(?<![A-Za-z0-9])[A-Za-z]:[\\\\/]", "flags": "", "label": "Windows 盘符绝对路径" },
+    { "pattern": "^\\\\\\\\[^\\\\\\s]+\\\\", "flags": "", "label": "UNC 网络路径" },
+    { "pattern": "(?:^|[\\s\"'(=])/(?:home|Users|root|mnt)/", "flags": "", "label": "Unix 用户目录绝对路径" }
+  ],
+  "forbidden_key_pattern": { "pattern": "password|passwd|secret|token|api[_-]?key|credential", "flags": "i" },
+  "rule_sets": {
+    "common": [
+      { "id": "no-machine-paths", "kind": "noMachinePaths" },
+      { "id": "no-secret-keys", "kind": "noSecretKeys" },
+      { "id": "timezone", "kind": "type", "path": "timezone", "type": "string", "nonBlank": true, "timezone": "iana" },
+      { "id": "validator-timezone", "kind": "type", "path": "validator_timezone_id", "type": "string", "nonBlank": true, "timezone": "system" },
+      { "id": "profile", "kind": "type", "path": "profile", "type": "object" },
+      { "id": "profile-id", "kind": "type", "path": "profile.id", "type": "string", "nonBlank": true, "pattern": "^[a-z0-9][a-z0-9-]*$" },
+      { "id": "profile-display-name", "kind": "type", "path": "profile.display_name", "type": "string", "nonBlank": true },
+      { "id": "output-month-folder", "kind": "type", "path": "output.month_folder_format", "type": "string", "nonBlank": true },
+      { "id": "output-file-name", "kind": "type", "path": "output.file_name_format", "type": "string", "nonBlank": true },
+      { "id": "email-subject", "kind": "type", "path": "email.subject_format", "type": "string", "nonBlank": true },
+      { "id": "email-command-contract", "kind": "type", "path": "email.command_contract", "type": "string", "nonBlank": true },
+      { "id": "send-if-ready-enabled", "kind": "type", "path": "send_if_ready.enabled", "type": "boolean" },
+
+      { "id": "weather-locations", "kind": "type", "path": "weather.locations", "type": "array", "minItems": 1 },
+      { "id": "weather-location-id", "kind": "type", "path": "weather.locations[].id", "type": "string", "nonBlank": true },
+      { "id": "weather-location-role", "kind": "type", "path": "weather.locations[].role", "type": "string", "nonBlank": true },
+      { "id": "weather-location-location", "kind": "type", "path": "weather.locations[].location", "type": "string", "nonBlank": true },
+      { "id": "weather-location-display-area", "kind": "type", "path": "weather.locations[].display_area", "type": "string", "nonBlank": true },
+      { "id": "weather-location-nearby", "kind": "type", "path": "weather.locations[].nearby_reference", "type": "array", "optional": true },
+      { "id": "weather-location-nearby-item", "kind": "type", "path": "weather.locations[].nearby_reference[]", "type": "string", "nonBlank": true },
+      { "id": "weather-location-preferred-source", "kind": "type", "path": "weather.locations[].preferred_source", "type": "string", "nonBlank": true, "optional": true },
+      { "id": "weather-location-warning-source", "kind": "type", "path": "weather.locations[].warning_source", "type": "string", "nonBlank": true, "optional": true },
+      { "id": "weather-location-source-priority", "kind": "type", "path": "weather.locations[].source_priority", "type": "array", "optional": true },
+      { "id": "weather-location-source-priority-item", "kind": "type", "path": "weather.locations[].source_priority[]", "type": "string", "nonBlank": true },
+      { "id": "weather-location-queries", "kind": "type", "path": "weather.locations[].search_queries", "type": "array", "minItems": 1 },
+      { "id": "weather-location-queries-item", "kind": "type", "path": "weather.locations[].search_queries[]", "type": "string", "nonBlank": true },
+      { "id": "weather-location-id-unique", "kind": "unique", "path": "weather.locations[].id" },
+      { "id": "weather-location-display-area-unique", "kind": "unique", "path": "weather.locations[].display_area" },
+      { "id": "weather-require-warning-check", "kind": "type", "path": "weather.require_warning_check", "type": "boolean" },
+      { "id": "weather-required-fields", "kind": "type", "path": "weather.required_fields", "type": "array", "minItems": 1 },
+      { "id": "weather-required-fields-item", "kind": "type", "path": "weather.required_fields[]", "type": "string", "nonBlank": true },
+
+      { "id": "news-count-min", "kind": "type", "path": "news.count_min", "type": "integer", "min": 0, "optional": true },
+      { "id": "news-count-target", "kind": "type", "path": "news.count_target", "type": "integer", "min": 0 },
+      { "id": "news-count-max", "kind": "type", "path": "news.count_max", "type": "integer", "min": 0 },
+      { "id": "news-count-order-min", "kind": "compare", "left": "news.count_min", "op": "<=", "right": "news.count_target", "message": "news.count_min 不能大于 news.count_target。" },
+      { "id": "news-count-order-max", "kind": "compare", "left": "news.count_target", "op": "<=", "right": "news.count_max", "message": "news.count_target 不能大于 news.count_max。" },
+      { "id": "news-allow-fewer", "kind": "type", "path": "news.allow_fewer_if_unverified", "type": "boolean" },
+      { "id": "news-initial-query-limit", "kind": "type", "path": "news.initial_query_limit", "type": "integer", "min": 1 },
+      { "id": "news-query-limit", "kind": "type", "path": "news.query_limit", "type": "integer", "min": 1 },
+      { "id": "news-candidate-limit", "kind": "type", "path": "news.candidate_limit", "type": "integer", "min": 1 },
+      { "id": "news-initial-le-query-limit", "kind": "compare", "left": "news.initial_query_limit", "op": "<=", "right": "news.query_limit", "message": "news.initial_query_limit 不能大于 news.query_limit。" },
+      { "id": "news-query-budget-safety", "kind": "compare", "left": { "sum": ["news.initial_query_limit", "news.supplement_queries.max_queries", 2] }, "op": "<=", "right": "news.query_limit", "message": "搜索预算安全线：news.initial_query_limit + news.supplement_queries.max_queries 必须 ≤ news.query_limit − 2（见 tests/test-daily-brief-optimization.ps1）。" },
+      { "id": "news-region-order", "kind": "type", "path": "news.region_order", "type": "array", "minItems": 1 },
+      { "id": "news-region-order-item", "kind": "type", "path": "news.region_order[]", "type": "string", "nonBlank": true },
+      { "id": "news-region-order-unique", "kind": "unique", "path": "news.region_order[]" },
+      { "id": "news-discovery-ja", "kind": "type", "path": "news.discovery_queries.ja", "type": "array", "minItems": 1 },
+      { "id": "news-discovery-zh", "kind": "type", "path": "news.discovery_queries.zh", "type": "array", "minItems": 1 },
+      { "id": "news-discovery-en", "kind": "type", "path": "news.discovery_queries.en", "type": "array", "minItems": 1 },
+      { "id": "news-discovery-item", "kind": "type", "path": "news.discovery_queries.*[]", "type": "string", "nonBlank": true },
+      { "id": "news-supplement-enabled", "kind": "type", "path": "news.supplement_queries.enabled", "type": "boolean" },
+      { "id": "news-supplement-max", "kind": "type", "path": "news.supplement_queries.max_queries", "type": "integer", "min": 0 },
+      { "id": "news-supplement-triggers", "kind": "type", "path": "news.supplement_queries.triggers", "type": "array", "minItems": 1 },
+      { "id": "news-supplement-trigger-item", "kind": "type", "path": "news.supplement_queries.triggers[]", "type": "string", "nonBlank": true },
+      { "id": "news-supplement-queries", "kind": "type", "path": "news.supplement_queries.queries", "type": "array", "minItems": 1 },
+      { "id": "news-supplement-query-lang", "kind": "type", "path": "news.supplement_queries.queries[].lang", "type": "string", "enum": ["ja", "zh", "en"] },
+      { "id": "news-supplement-query-text", "kind": "type", "path": "news.supplement_queries.queries[].query", "type": "string", "nonBlank": true },
+      { "id": "news-preverify-sort", "kind": "type", "path": "news.selection_policy.preverify_sort", "type": "boolean" },
+      { "id": "news-postverify-rerank", "kind": "type", "path": "news.selection_policy.postverify_rerank", "type": "boolean" },
+      { "id": "news-lookahead", "kind": "type", "path": "news.selection_policy.post_target_lookahead_limit", "type": "integer", "min": 0 },
+      { "id": "news-better-candidate-action", "kind": "type", "path": "news.selection_policy.better_candidate_action", "type": "string", "nonBlank": true },
+      { "id": "news-expansion-enabled", "kind": "type", "path": "news.selection_policy.expansion.enabled", "type": "boolean" },
+      { "id": "news-expansion-max", "kind": "type", "path": "news.selection_policy.expansion.max_count", "type": "integer", "min": 0 },
+      { "id": "news-expansion-eq-count-max", "kind": "compare", "left": "news.selection_policy.expansion.max_count", "op": "==", "right": "news.count_max", "message": "news.selection_policy.expansion.max_count 必须等于 news.count_max。" },
+      { "id": "news-timeliness-current", "kind": "type", "path": "news.timeliness.current_hours", "type": "integer", "min": 1 },
+      { "id": "news-timeliness-recent", "kind": "type", "path": "news.timeliness.recent_hours", "type": "integer", "min": 1 },
+      { "id": "news-timeliness-expiry", "kind": "type", "path": "news.timeliness.hard_expiry_days", "type": "integer", "min": 1 },
+      { "id": "news-timeliness-current-le-recent", "kind": "compare", "left": "news.timeliness.current_hours", "op": "<=", "right": "news.timeliness.recent_hours", "message": "news.timeliness.current_hours 不能大于 recent_hours。" },
+      { "id": "news-timeliness-recent-lt-expiry", "kind": "compare", "left": "news.timeliness.recent_hours", "op": "<", "right": { "mul": ["news.timeliness.hard_expiry_days", 24] }, "message": "news.timeliness.recent_hours 必须小于 hard_expiry_days × 24。" },
+      { "id": "news-latest-update", "kind": "type", "path": "news.timeliness.use_latest_substantive_update", "type": "boolean" },
+      { "id": "news-preferred-sources", "kind": "type", "path": "news.preferred_sources", "type": "array", "optional": true },
+      { "id": "news-preferred-sources-item", "kind": "type", "path": "news.preferred_sources[]", "type": "string", "nonBlank": true },
+
+      { "id": "deep-count-min", "kind": "type", "path": "deep_reading.count_min", "type": "integer", "min": 0, "optional": true },
+      { "id": "deep-count-target", "kind": "type", "path": "deep_reading.count_target", "type": "integer", "min": 0 },
+      { "id": "deep-count-max", "kind": "type", "path": "deep_reading.count_max", "type": "integer", "min": 0, "optional": true },
+      { "id": "deep-count-order-min", "kind": "compare", "left": "deep_reading.count_min", "op": "<=", "right": "deep_reading.count_target", "message": "deep_reading.count_min 不能大于 count_target。" },
+      { "id": "deep-count-order-max", "kind": "compare", "left": "deep_reading.count_target", "op": "<=", "right": "deep_reading.count_max", "message": "deep_reading.count_target 不能大于 count_max。" },
+      { "id": "deep-dedupe-days", "kind": "type", "path": "deep_reading.dedupe_days", "type": "integer", "min": 0 },
+      { "id": "deep-freshness-days", "kind": "type", "path": "deep_reading.freshness_days", "type": "integer", "min": 1, "optional": true },
+      { "id": "deep-initial-query-limit", "kind": "type", "path": "deep_reading.initial_query_limit", "type": "integer", "min": 1, "optional": true },
+      { "id": "deep-query-limit", "kind": "type", "path": "deep_reading.query_limit", "type": "integer", "min": 1, "optional": true },
+      { "id": "deep-candidate-limit", "kind": "type", "path": "deep_reading.candidate_limit", "type": "integer", "min": 1, "optional": true },
+      { "id": "deep-initial-le-query-limit", "kind": "compare", "left": "deep_reading.initial_query_limit", "op": "<=", "right": "deep_reading.query_limit", "message": "deep_reading.initial_query_limit 不能大于 query_limit。" },
+      { "id": "deep-topic-queries", "kind": "type", "path": "deep_reading.topic_queries", "type": "array", "minItems": 1 },
+      { "id": "deep-topic-name", "kind": "type", "path": "deep_reading.topic_queries[].topic", "type": "string", "nonBlank": true },
+      { "id": "deep-topic-query-list", "kind": "type", "path": "deep_reading.topic_queries[].queries", "type": "array", "minItems": 1 },
+      { "id": "deep-topic-query-item", "kind": "type", "path": "deep_reading.topic_queries[].queries[]", "type": "string", "nonBlank": true },
+      { "id": "deep-topic-unique", "kind": "unique", "path": "deep_reading.topic_queries[].topic" },
+      { "id": "deep-selection-priority", "kind": "type", "path": "deep_reading.selection_priority", "type": "array", "optional": true },
+      { "id": "deep-selection-priority-in-topics", "kind": "subsetOf", "path": "deep_reading.selection_priority[]", "of": "deep_reading.topic_queries[].topic", "message": "deep_reading.selection_priority 中的每个主题都必须在 deep_reading.topic_queries[].topic 中有对应查询。" },
+
+      { "id": "evidence-enabled", "kind": "type", "path": "evidence.enabled", "type": "boolean" },
+      { "id": "evidence-date-folder", "kind": "type", "path": "evidence.date_folder_format", "type": "string", "nonBlank": true },
+      { "id": "evidence-file-weather", "kind": "type", "path": "evidence.files.weather", "type": "string", "nonBlank": true },
+      { "id": "evidence-file-news", "kind": "type", "path": "evidence.files.news", "type": "string", "nonBlank": true },
+      { "id": "evidence-file-deep", "kind": "type", "path": "evidence.files.deep_reading", "type": "string", "nonBlank": true },
+      { "id": "evidence-file-sources", "kind": "type", "path": "evidence.files.sources", "type": "string", "nonBlank": true },
+      { "id": "evidence-file-collector", "kind": "type", "path": "evidence.files.collector_status", "type": "string", "nonBlank": true },
+
+      { "id": "cleanup-flags", "kind": "type", "path": "cleanup.success_cleanup.*", "type": "boolean" },
+
+      { "id": "throttle-enabled", "kind": "type", "path": "throttle.enabled", "type": "boolean" },
+      { "id": "throttle-batch-delay", "kind": "type", "path": "throttle.search_batch_delay_ms", "type": "array", "minItems": 2, "maxItems": 2 },
+      { "id": "throttle-batch-delay-item", "kind": "type", "path": "throttle.search_batch_delay_ms[]", "type": "integer", "min": 0 },
+      { "id": "throttle-batch-delay-order", "kind": "compare", "left": "throttle.search_batch_delay_ms[0]", "op": "<=", "right": "throttle.search_batch_delay_ms[1]", "message": "throttle.search_batch_delay_ms 必须是 [最小值, 最大值]。" },
+      { "id": "throttle-open-interval", "kind": "type", "path": "throttle.source_open_interval_ms", "type": "integer", "min": 0 },
+      { "id": "throttle-cooldown", "kind": "type", "path": "throttle.first_429_cooldown_ms", "type": "array", "minItems": 2, "maxItems": 2 },
+      { "id": "throttle-cooldown-item", "kind": "type", "path": "throttle.first_429_cooldown_ms[]", "type": "integer", "min": 0 },
+      { "id": "throttle-cooldown-order", "kind": "compare", "left": "throttle.first_429_cooldown_ms[0]", "op": "<=", "right": "throttle.first_429_cooldown_ms[1]", "message": "throttle.first_429_cooldown_ms 必须是 [最小值, 最大值]。" },
+      { "id": "throttle-max-429", "kind": "type", "path": "throttle.max_429_before_stop", "type": "integer", "min": 1 },
+      { "id": "throttle-degraded-factor", "kind": "type", "path": "throttle.degraded_source_budget_factor", "type": "number", "min": 0, "max": 1, "exclusiveMin": true }
+    ],
+    "brief": [
+      { "id": "validator-command-contract", "kind": "type", "path": "validator.command_contract", "type": "string", "nonBlank": true },
+      { "id": "email-failure-subject", "kind": "type", "path": "email.failure_subject_format", "type": "string", "nonBlank": true },
+      { "id": "email-send-markdown", "kind": "type", "path": "email.send_markdown", "type": "boolean" },
+      { "id": "controller-agent-id", "kind": "type", "path": "main_controller.agent_id", "type": "string", "nonBlank": true },
+      { "id": "controller-agent-name", "kind": "type", "path": "main_controller.agent_name", "type": "string", "nonBlank": true },
+      { "id": "controller-self-check", "kind": "type", "path": "main_controller.self_check_required", "type": "boolean" },
+      { "id": "controller-delivery-reason", "kind": "type", "path": "main_controller.delivery_reason_on_pass", "type": "string", "nonBlank": true },
+      { "id": "writer-mode", "kind": "type", "path": "writer_pipeline.mode", "type": "string", "enum": ["inline", "pipeline"] },
+      { "id": "writer-primary-agent", "kind": "type", "path": "writer_pipeline.primary_writer.agent_id", "type": "string", "nonBlank": true },
+      { "id": "writer-fallback-agent", "kind": "type", "path": "writer_pipeline.fallback_writer.agent_id", "type": "string", "nonBlank": true },
+      { "id": "writer-self-writing", "kind": "type", "path": "writer_pipeline.controller_self_writing.enabled", "type": "boolean" },
+      { "id": "reviewer-required", "kind": "type", "path": "reviewer.required", "type": "boolean" },
+      { "id": "reviewer-soft-gate", "kind": "type", "path": "reviewer.soft_gate", "type": "boolean" },
+      { "id": "reviewer-pass-required", "kind": "type", "path": "reviewer.pass_required_for_delivery", "type": "boolean" },
+      { "id": "reviewer-max-fix-rounds", "kind": "type", "path": "reviewer.max_fix_rounds", "type": "integer", "min": 0 },
+      { "id": "reviewer-polling-numbers", "kind": "type", "path": "reviewer.polling.*", "type": "integer|boolean", "min": 0 },
+      { "id": "self-check-agent", "kind": "type", "path": "self_check.agent_id", "type": "string", "nonBlank": true },
+      { "id": "self-check-forbid-search", "kind": "type", "path": "self_check.forbid_new_search", "type": "boolean" },
+      { "id": "self-check-forbid-subagents", "kind": "type", "path": "self_check.forbid_subagents", "type": "boolean" },
+      { "id": "self-check-forbid-rewrite", "kind": "type", "path": "self_check.forbid_full_rewrite", "type": "boolean" },
+      { "id": "self-check-checklist", "kind": "type", "path": "self_check.checklist", "type": "array", "minItems": 1 },
+      { "id": "self-check-checklist-item", "kind": "type", "path": "self_check.checklist[]", "type": "string", "nonBlank": true },
+      { "id": "status-enabled", "kind": "type", "path": "status.enabled", "type": "boolean" },
+      { "id": "status-fields", "kind": "type", "path": "status.fields", "type": "array", "minItems": 1 },
+      { "id": "status-fields-unique", "kind": "unique", "path": "status.fields[]" },
+      { "id": "status-initial", "kind": "type", "path": "status.initial", "type": "object" },
+      { "id": "send-if-ready-contract", "kind": "type", "path": "send_if_ready.command_contract", "type": "string", "nonBlank": true },
+      { "id": "recovery-enabled", "kind": "type", "path": "recovery.enabled", "type": "boolean" },
+      { "id": "recovery-time", "kind": "type", "path": "recovery.time", "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+      { "id": "recovery-agent", "kind": "type", "path": "recovery.agent_id", "type": "string", "nonBlank": true },
+      { "id": "recovery-command-contract", "kind": "type", "path": "recovery.command_contract", "type": "string", "nonBlank": true },
+      { "id": "weather-icon-policy", "kind": "type", "path": "weather.icon_policy", "type": "string", "nonBlank": true },
+      { "id": "weather-icon-map", "kind": "type", "path": "weather.icon_map.*", "type": "string", "nonBlank": true },
+      { "id": "weather-icon-aliases", "kind": "type", "path": "weather.icon_allowed_aliases.*", "type": "array", "minItems": 1 },
+      { "id": "weather-icon-alias-item", "kind": "type", "path": "weather.icon_allowed_aliases.*[]", "type": "string", "nonBlank": true },
+      { "id": "deep-enabled", "kind": "type", "path": "deep_reading.enabled", "type": "boolean" },
+      { "id": "time-budget-profiles", "kind": "type", "path": "time_budget.profiles", "type": "object" },
+      { "id": "time-budget-active", "kind": "type", "path": "time_budget.active_profile", "type": "string", "nonBlank": true },
+      { "id": "time-budget-active-exists", "kind": "keyOf", "path": "time_budget.active_profile", "object": "time_budget.profiles", "requireTrue": "enabled", "message": "time_budget.active_profile 必须是 time_budget.profiles 中一个 enabled=true 的 profile。" },
+      { "id": "time-budget-profile-enabled", "kind": "type", "path": "time_budget.profiles.*.enabled", "type": "boolean" },
+      { "id": "time-budget-max-checks", "kind": "type", "path": "time_budget.profiles.*.max_time_checks", "type": "integer", "min": 1, "optional": true },
+      { "id": "time-budget-no-new-search", "kind": "type", "path": "time_budget.profiles.*.after_weather_news.no_new_deep_reading_search_after_seconds", "type": "integer", "min": 1, "optional": true },
+      { "id": "time-budget-skip-deep", "kind": "type", "path": "time_budget.profiles.*.after_weather_news.skip_deep_reading_after_seconds", "type": "integer", "min": 1, "optional": true },
+      { "id": "time-budget-strict-order", "kind": "compare", "left": "time_budget.profiles.strict.after_weather_news.no_new_deep_reading_search_after_seconds", "op": "<", "right": "time_budget.profiles.strict.after_weather_news.skip_deep_reading_after_seconds", "message": "strict：no_new_deep_reading_search_after_seconds 必须小于 skip_deep_reading_after_seconds。" }
+    ],
+    "runtime": [
+      { "id": "runtime-self-check-required", "kind": "type", "path": "self_check.required", "type": "boolean" },
+      { "id": "runtime-self-check-scope", "kind": "type", "path": "self_check.scope", "type": "string", "nonBlank": true },
+      { "id": "runtime-self-check-delivery-reason", "kind": "type", "path": "self_check.delivery_reason_on_pass", "type": "string", "nonBlank": true },
+      { "id": "runtime-self-check-forbid", "kind": "type", "path": "self_check.forbid_new_search", "type": "boolean" },
+      { "id": "runtime-email-enabled", "kind": "type", "path": "email.enabled", "type": "boolean" },
+      { "id": "runtime-send-if-ready-usage", "kind": "type", "path": "send_if_ready.usage", "type": "string", "nonBlank": true },
+      { "id": "runtime-deep-nonfatal", "kind": "type", "path": "deep_reading.failure_is_nonfatal", "type": "boolean" },
+      { "id": "runtime-post-write-min-bytes", "kind": "type", "path": "post_write_check.min_bytes", "type": "integer", "min": 1 }
+    ]
+  }
+}
+</script>
+
+<script>
+"use strict";
+(function () {
+
+// ===================================================================
+// 1. Pure helpers: JSON text with value spans, minimal-diff edits
+// ===================================================================
+
+const RULES = JSON.parse(document.getElementById("config-rules").textContent);
+const CANONICAL_FILES = Object.keys(RULES.files);
+
+function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
+function clone(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); }
+function deepEqual(a, b) {
+  if (a === b) return true;
+  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((x, i) => deepEqual(x, b[i]));
+  if (isObj(a)) {
+    if (!isObj(b)) return false;
+    const ka = Object.keys(a), kb = Object.keys(b);
+    return ka.length === kb.length && ka.every(k => Object.prototype.hasOwnProperty.call(b, k) && deepEqual(a[k], b[k]));
+  }
+  return false;
+}
+function pathKey(path) { return JSON.stringify(path); }
+function pathLabel(path) {
+  let s = "";
+  for (const p of path) s += typeof p === "number" ? "[" + p + "]" : (s ? "." : "") + p;
+  return s || "(根)";
+}
+function hasPath(obj, path) {
+  let cur = obj;
+  for (const p of path) {
+    if (typeof p === "number") { if (!Array.isArray(cur) || p >= cur.length) return false; cur = cur[p]; }
+    else { if (!isObj(cur) || !Object.prototype.hasOwnProperty.call(cur, p)) return false; cur = cur[p]; }
+  }
+  return true;
+}
+function getPath(obj, path) { let cur = obj; for (const p of path) cur = cur == null ? undefined : cur[p]; return cur; }
+function setPath(obj, path, value) {
+  if (!path.length) return value;
+  let cur = obj;
+  for (let i = 0; i < path.length - 1; i++) cur = cur[path[i]];
+  cur[path[path.length - 1]] = value;
+  return obj;
+}
+function isPrefix(prefix, path) { return prefix.length <= path.length && prefix.every((p, i) => p === path[i]); }
+
+// Recursive-descent JSON parser that records the [start, end) text span of
+// every value, keyed by pathKey(path). JSON.parse stays the authority for the
+// value itself; this parser only locates spans.
+function parseSpans(text) {
+  const spans = new Map();
+  let i = 0;
+  const ws = () => { while (i < text.length && " \t\r\n".includes(text[i])) i++; };
+  const fail = (msg) => {
+    const before = text.slice(0, i);
+    const line = before.split("\n").length, col = i - before.lastIndexOf("\n");
+    throw new Error(msg + "（第 " + line + " 行第 " + col + " 列）");
+  };
+  function str() {
+    const start = i; i++;
+    while (i < text.length && text[i] !== '"') { if (text[i] === "\\") i++; i++; }
+    if (i >= text.length) fail("字符串未闭合");
+    i++;
+    return JSON.parse(text.slice(start, i));
+  }
+  function value(path) {
+    ws();
+    const start = i, c = text[i];
+    if (c === "{") {
+      i++; ws();
+      if (text[i] === "}") i++;
+      else for (;;) {
+        ws(); if (text[i] !== '"') fail("这里应为属性名");
+        const key = str(); ws();
+        if (text[i] !== ":") fail("这里应为冒号");
+        i++; value(path.concat([key])); ws();
+        if (text[i] === ",") { i++; continue; }
+        if (text[i] === "}") { i++; break; }
+        fail("这里应为逗号或 }");
+      }
+    } else if (c === "[") {
+      i++; ws();
+      if (text[i] === "]") i++;
+      else for (let n = 0; ; n++) {
+        value(path.concat([n])); ws();
+        if (text[i] === ",") { i++; continue; }
+        if (text[i] === "]") { i++; break; }
+        fail("这里应为逗号或 ]");
+      }
+    } else if (c === '"') str();
+    else {
+      const m = /^(?:-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)/.exec(text.slice(i, i + 64));
+      if (!m) fail("无法识别的值");
+      i += m[0].length;
+    }
+    spans.set(pathKey(path), { start, end: i });
+  }
+  value([]); ws();
+  if (i !== text.length) fail("JSON 结束后还有多余内容");
+  return spans;
+}
+
+// Parse with a precise, user-facing error message. Never returns a partial value.
+function parseJsonStrict(text, fileLabel) {
+  let value;
+  try { value = JSON.parse(text); }
+  catch (e) {
+    try { parseSpans(text); } catch (e2) { throw new Error(fileLabel + " 不是合法 JSON：" + e2.message); }
+    throw new Error(fileLabel + " 不是合法 JSON：" + e.message);
+  }
+  return value;
+}
+
+function detectFormat(text) {
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const m = /\n([ \t]+)\S/.exec(text);
+  return { eol, indent: m ? m[1] : "  " };
+}
+function serializeInline(v) {
+  if (Array.isArray(v)) return "[" + v.map(serializeInline).join(", ") + "]";
+  if (isObj(v)) return "{" + Object.keys(v).map(k => JSON.stringify(k) + ": " + serializeInline(v[k])).join(", ") + "}";
+  return JSON.stringify(v);
+}
+// Serialize a replacement value so it blends into the surrounding text: a
+// value that was on one line stays inline; a multi-line value is indented
+// relative to the line it starts on, with the file's indent unit and EOL.
+function serializeAt(text, span, value) {
+  if (!isObj(value) && !Array.isArray(value)) return JSON.stringify(value);
+  const original = text.slice(span.start, span.end);
+  if (!/[\r\n]/.test(original)) return serializeInline(value);
+  const fmt = detectFormat(text);
+  const lineStart = text.lastIndexOf("\n", span.start - 1) + 1;
+  const base = /^[ \t]*/.exec(text.slice(lineStart))[0];
+  return JSON.stringify(value, null, fmt.indent).split("\n").join(fmt.eol + base);
+}
+function applyEdit(text, path, value) {
+  const span = parseSpans(text).get(pathKey(path));
+  if (!span) throw new Error("找不到字段 " + pathLabel(path));
+  return text.slice(0, span.start) + serializeAt(text, span, value) + text.slice(span.end);
+}
+
+// Minimal set of edits turning `a` into `b`: recurse while the shape (object
+// key set / array length) is unchanged, otherwise replace the whole subtree.
+function diffValues(a, b, path, out) {
+  path = path || []; out = out || [];
+  if (isObj(a) && isObj(b)) {
+    const ka = Object.keys(a), kb = Object.keys(b);
+    if (ka.length === kb.length && ka.every(k => Object.prototype.hasOwnProperty.call(b, k))) {
+      for (const k of ka) diffValues(a[k], b[k], path.concat([k]), out);
+      return out;
+    }
+  } else if (Array.isArray(a) && Array.isArray(b) && a.length === b.length) {
+    a.forEach((x, n) => diffValues(x, b[n], path.concat([n]), out));
+    return out;
+  }
+  if (!deepEqual(a, b)) out.push({ path, value: clone(b), old: clone(a) });
+  return out;
+}
+
+const PROFILE_PATHS = RULES.profile_paths.map(p => p.split("."));
+function isProfilePath(path) { return PROFILE_PATHS.some(p => isPrefix(p, path)); }
+function containsProfilePath(path) { return PROFILE_PATHS.some(p => isPrefix(path, p) && p.length > path.length); }
+
+// ===================================================================
+// 2. Rule engine (mirrored by scripts/validate-config.ps1)
+// ===================================================================
+
+function tokenize(pathStr) {
+  const tokens = [];
+  for (const part of pathStr.split(".")) {
+    const m = /^([^\[]*)((?:\[\d*\])*)$/.exec(part);
+    if (m[1]) tokens.push(m[1]);
+    for (const b of m[2].match(/\[\d*\]/g) || []) tokens.push(b === "[]" ? "[]" : Number(b.slice(1, -1)));
+  }
+  return tokens;
+}
+// Resolve a rule path to concrete matches. A missing *named* member yields a
+// match with exists=false (so "required" can report it); wildcards over
+// missing containers yield nothing (the container's own rule reports it).
+function resolve(root, pathStr) {
+  let cur = [{ path: [], value: root, exists: true }];
+  for (const t of tokenize(pathStr)) {
+    const next = [];
+    for (const m of cur) {
+      if (!m.exists) continue;
+      if (t === "[]") { if (Array.isArray(m.value)) m.value.forEach((v, n) => next.push({ path: m.path.concat([n]), value: v, exists: true })); }
+      else if (t === "*") { if (isObj(m.value)) for (const k of Object.keys(m.value)) next.push({ path: m.path.concat([k]), value: m.value[k], exists: true }); }
+      else if (typeof t === "number") {
+        if (Array.isArray(m.value)) next.push(t < m.value.length ? { path: m.path.concat([t]), value: m.value[t], exists: true } : { path: m.path.concat([t]), exists: false });
+      } else if (isObj(m.value)) {
+        next.push(Object.prototype.hasOwnProperty.call(m.value, t) ? { path: m.path.concat([t]), value: m.value[t], exists: true } : { path: m.path.concat([t]), exists: false });
+      } else if (m.value === undefined || m.value === null) {
+        next.push({ path: m.path.concat([t]), exists: false });
+      }
+    }
+    cur = next;
+  }
+  return cur;
+}
+function typeName(v) {
+  if (v === null) return "null";
+  if (Array.isArray(v)) return "array";
+  if (typeof v === "number") return Number.isInteger(v) ? "integer" : "number";
+  return typeof v;
+}
+const TYPE_LABEL = { string: "字符串", integer: "整数", number: "数字", boolean: "布尔值 true/false", array: "数组", object: "对象", null: "null" };
+function typeOk(v, t) {
+  const actual = typeName(v);
+  return t.split("|").some(x => x === actual || (x === "number" && actual === "integer"));
+}
+function fmtVal(v) { const s = JSON.stringify(v); return s && s.length > 60 ? s.slice(0, 57) + "…" : s; }
+function isValidIanaZone(z) { try { new Intl.DateTimeFormat("en-US", { timeZone: z }); return true; } catch (e) { return false; } }
+
+function evalExpr(root, expr) {
+  if (typeof expr === "number") return expr;
+  if (typeof expr === "string") {
+    const m = resolve(root, expr);
+    return m.length === 1 && m[0].exists && typeof m[0].value === "number" ? m[0].value : undefined;
+  }
+  const op = expr.sum ? "sum" : "mul";
+  const parts = expr[op].map(e => evalExpr(root, e));
+  if (parts.some(p => p === undefined)) return undefined;
+  return parts.reduce((acc, x) => op === "sum" ? acc + x : acc * x, op === "sum" ? 0 : 1);
+}
+function exprLabel(expr) {
+  if (typeof expr !== "object") return String(expr);
+  return expr.sum ? expr.sum.map(exprLabel).join(" + ") : expr.mul.map(exprLabel).join(" × ");
+}
+function exprPath(expr) {
+  if (typeof expr === "string") return tokenize(expr).filter(t => t !== "[]" && t !== "*");
+  if (typeof expr === "object") { for (const e of (expr.sum || expr.mul)) { const p = exprPath(e); if (p) return p; } }
+  return null;
+}
+
+function regexFrom(spec) { return new RegExp(spec.pattern, spec.flags || ""); }
+
+function walkStrings(v, path, cb) {
+  if (typeof v === "string") cb(path, v);
+  else if (Array.isArray(v)) v.forEach((x, n) => walkStrings(x, path.concat([n]), cb));
+  else if (isObj(v)) for (const k of Object.keys(v)) { cb(path.concat([k]), k, true); walkStrings(v[k], path.concat([k]), cb); }
+}
+
+function ruleSetsFor(fileName) {
+  const f = RULES.files[fileName];
+  return f ? f.rule_sets : null;
+}
+
+// Returns [{severity, rule, path:[...], message}]
+function validateConfig(root, fileName) {
+  const issues = [];
+  const add = (rule, path, message, severity) => issues.push({ severity: severity || rule.severity || "error", rule: rule.id, path, message });
+  if (!isObj(root)) { issues.push({ severity: "error", rule: "root-object", path: [], message: "配置文件顶层必须是 JSON 对象。" }); return issues; }
+  const sets = ruleSetsFor(fileName);
+  if (!sets) { issues.push({ severity: "error", rule: "unknown-file", path: [], message: "未知的配置文件名：" + fileName }); return issues; }
+  for (const setName of sets) for (const rule of RULES.rule_sets[setName]) {
+    if (rule.kind === "type") {
+      for (const m of resolve(root, rule.path)) {
+        if (!m.exists) { if (!rule.optional) add(rule, m.path, "缺少必填字段 " + pathLabel(m.path) + "。"); continue; }
+        const v = m.value, where = pathLabel(m.path);
+        if (!typeOk(v, rule.type)) { add(rule, m.path, where + " 必须是" + rule.type.split("|").map(t => TYPE_LABEL[t]).join(" 或 ") + "（当前是" + TYPE_LABEL[typeName(v)] + " " + fmtVal(v) + "）。"); continue; }
+        if (typeof v === "string") {
+          if (rule.nonBlank && v.trim() === "") add(rule, m.path, where + " 不能为空或只含空白。");
+          else if (rule.enum && !rule.enum.includes(v)) add(rule, m.path, where + " 只能是 " + rule.enum.join(" / ") + "（当前 " + fmtVal(v) + "）。");
+          else if (rule.pattern && !new RegExp(rule.pattern).test(v)) add(rule, m.path, where + " 格式不正确（当前 " + fmtVal(v) + "，要求匹配 " + rule.pattern + "）。");
+          else if (rule.timezone === "iana" && !isValidIanaZone(v)) add(rule, m.path, where + " 不是有效的 IANA 时区（如 Asia/Tokyo）：" + fmtVal(v) + "。");
+        }
+        if (typeof v === "number") {
+          if (rule.min !== undefined && (rule.exclusiveMin ? v <= rule.min : v < rule.min)) add(rule, m.path, where + " 必须" + (rule.exclusiveMin ? "大于 " : "≥ ") + rule.min + "（当前 " + v + "）。");
+          if (rule.max !== undefined && v > rule.max) add(rule, m.path, where + " 必须 ≤ " + rule.max + "（当前 " + v + "）。");
+        }
+        if (Array.isArray(v)) {
+          if (rule.minItems !== undefined && v.length < rule.minItems) add(rule, m.path, where + " 至少需要 " + rule.minItems + " 项（当前 " + v.length + " 项）。");
+          if (rule.maxItems !== undefined && v.length > rule.maxItems) add(rule, m.path, where + " 最多 " + rule.maxItems + " 项（当前 " + v.length + " 项）。");
+        }
+      }
+    } else if (rule.kind === "compare") {
+      const l = evalExpr(root, rule.left), r = evalExpr(root, rule.right);
+      if (l === undefined || r === undefined) continue;
+      const ok = { "<": l < r, "<=": l <= r, "==": l === r, ">=": l >= r, ">": l > r }[rule.op];
+      if (!ok) add(rule, exprPath(rule.left) || [], (rule.message || (exprLabel(rule.left) + " " + rule.op + " " + exprLabel(rule.right) + " 不成立。")) + "（当前 " + l + " vs " + r + "）");
+    } else if (rule.kind === "unique") {
+      const seen = new Map();
+      for (const m of resolve(root, rule.path)) {
+        if (!m.exists || typeof m.value !== "string") continue;
+        if (seen.has(m.value)) add(rule, m.path, pathLabel(m.path) + " 与 " + pathLabel(seen.get(m.value)) + " 重复：" + fmtVal(m.value) + "。");
+        else seen.set(m.value, m.path);
+      }
+    } else if (rule.kind === "subsetOf") {
+      const allowed = new Set(resolve(root, rule.of).filter(m => m.exists).map(m => m.value));
+      for (const m of resolve(root, rule.path)) if (m.exists && !allowed.has(m.value)) add(rule, m.path, (rule.message || pathLabel(m.path) + " 不在允许的集合中。") + "（" + fmtVal(m.value) + "）");
+    } else if (rule.kind === "keyOf") {
+      const ms = resolve(root, rule.path), objs = resolve(root, rule.object);
+      if (ms.length !== 1 || !ms[0].exists || typeof ms[0].value !== "string" || objs.length !== 1 || !isObj(objs[0].value)) continue;
+      const target = objs[0].value[ms[0].value];
+      if (!Object.prototype.hasOwnProperty.call(objs[0].value, ms[0].value) || (rule.requireTrue && !(isObj(target) && target[rule.requireTrue] === true)))
+        add(rule, ms[0].path, (rule.message || pathLabel(ms[0].path) + " 必须是 " + rule.object + " 的键。") + "（当前 " + fmtVal(ms[0].value) + "，可选：" + Object.keys(objs[0].value).join(" / ") + "）");
+    } else if (rule.kind === "noMachinePaths") {
+      const pats = RULES.machine_path_patterns.map(p => ({ re: regexFrom(p), label: p.label }));
+      walkStrings(root, [], (path, s, isKey) => {
+        if (isKey) return;
+        for (const p of pats) if (p.re.test(s)) { add(rule, path, pathLabel(path) + " 含有" + p.label + "（" + fmtVal(s) + "）。共享配置不得包含机器路径；机器路径只属于 runtime.local.json（scripts/init-runtime.ps1）。"); break; }
+      });
+    } else if (rule.kind === "noSecretKeys") {
+      const re = regexFrom(RULES.forbidden_key_pattern);
+      walkStrings(root, [], (path, s, isKey) => {
+        if (isKey && re.test(s)) add(rule, path, "字段名 " + pathLabel(path) + " 看起来像密钥 / 凭据。配置文件不得保存 secret；请使用环境变量或凭据管理器。");
+      });
+    }
+  }
+  return issues;
+}
+
+// Cross-file + profile-snapshot checks over a loaded workspace.
+// ws.files[name] = { canonical: {value, bytes}, snapshots: {id: {value, bytes}} }
+function stripProfileFields(v) {
+  const c = clone(v);
+  for (const p of PROFILE_PATHS) {
+    let cur = c;
+    for (let n = 0; n < p.length - 1 && isObj(cur); n++) cur = cur[p[n]];
+    if (isObj(cur)) delete cur[p[p.length - 1]];
+  }
+  return c;
+}
+function bytesEqual(a, b) { if (a.length !== b.length) return false; for (let n = 0; n < a.length; n++) if (a[n] !== b[n]) return false; return true; }
+function workspaceIssues(ws, values) {
+  // values[name] = current (possibly edited) canonical value
+  const issues = [];
+  const names = CANONICAL_FILES.filter(n => ws.files[n]);
+  for (const p of RULES.cross_file_paths) {
+    const path = p.split(".");
+    if (names.length < 2) break;
+    const [a, b] = names;
+    if (!deepEqual(getPath(values[a], path), getPath(values[b], path)))
+      issues.push({ severity: "error", rule: "cross-file", file: b, path, message: "两份 canonical 配置的 " + p + " 不一致。" + a + " 与 " + b + " 必须同时修改为相同的值（两个标签页都要改）。" });
+  }
+  for (const n of names) {
+    const f = ws.files[n];
+    const ids = Object.keys(f.snapshots);
+    const activeId = getPath(f.canonical.value, ["profile", "id"]);
+    if (!ids.length) continue;
+    if (!f.snapshots[activeId]) {
+      issues.push({ severity: "error", rule: "active-snapshot-missing", file: n, path: ["profile", "id"], message: n + " 的 profile.id = " + fmtVal(activeId) + "，但 config/profiles/ 下没有同名快照目录；保存会使 canonical 与快照脱节，已阻止。" });
+      continue;
+    }
+    if (!bytesEqual(f.canonical.bytes, f.snapshots[activeId].bytes))
+      issues.push({ severity: "error", rule: "canonical-snapshot-drift", file: n, path: [], message: "磁盘上的 config/" + n + " 与 config/profiles/" + activeId + "/" + n + " 不是逐字节一致（SKILL.md 要求切换后二者一致）。请先用 git 或 switch-profile.ps1 恢复一致，再用面板保存。" });
+    const base = JSON.stringify(stripProfileFields(f.canonical.value));
+    for (const id of ids) if (JSON.stringify(stripProfileFields(f.snapshots[id].value)) !== base)
+      issues.push({ severity: "error", rule: "profile-shared-drift", file: n, path: [], message: "config/profiles/" + id + "/" + n + " 的共享字段与 canonical 不一致（SKILL.md：Profile 之间只允许 profile.*、timezone、validator_timezone_id、weather.locations[] 不同）。请先修复漂移再保存。" });
+  }
+  return issues;
+}
+
+// Plan which files each canonical edit is written to.
+function planWrites(ws, edits) {
+  // edits[name] = [{path, value, old}]
+  const plan = [];
+  for (const name of Object.keys(edits)) {
+    const list = edits[name];
+    if (!list.length) continue;
+    const f = ws.files[name];
+    const activeId = getPath(f.canonical.value, ["profile", "id"]);
+    const targets = [{ rel: name, entry: f.canonical, edits: [] }];
+    for (const id of Object.keys(f.snapshots).sort()) targets.push({ rel: "profiles/" + id + "/" + name, entry: f.snapshots[id], edits: [], profileId: id });
+    for (const e of list) {
+      if (containsProfilePath(e.path)) throw new Error("修改 " + pathLabel(e.path) + " 会同时涉及共享字段与 Profile 字段，无法安全写入。");
+      const profileOnly = isProfilePath(e.path);
+      for (const t of targets) {
+        if (t.profileId && profileOnly && t.profileId !== activeId) continue;
+        if (t.profileId && (!hasPath(t.entry.value, e.path) || !deepEqual(getPath(t.entry.value, e.path), e.old)))
+          throw new Error("config/" + t.rel + " 中 " + pathLabel(e.path) + " 的当前值与 canonical 不同，为避免覆盖他人修改，已停止保存。");
+        t.edits.push(e);
+      }
+    }
+    for (const t of targets) {
+      if (!t.edits.length) continue;
+      let text = t.entry.text;
+      for (const e of t.edits) text = applyEdit(text, e.path, e.value);
+      const expected = clone(t.entry.value);
+      for (const e of t.edits) setPath(expected, e.path, clone(e.value));
+      const reparsed = parseJsonStrict(text, "config/" + t.rel + "（待写入）");
+      if (!deepEqual(reparsed, expected)) throw new Error("内部校验失败：config/" + t.rel + " 的生成结果与预期不一致，已停止保存。");
+      plan.push({ rel: t.rel, entry: t.entry, newText: text, edits: t.edits, scope: t.profileId ? "profile:" + t.profileId : "canonical" });
+    }
+  }
+  return plan;
+}
+
+function backupStamp(d) {
+  const p = n => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "-" + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
+}
+
+// Expose pure functions for automated browser checks (no side effects).
+window.ConfigPanel = { RULES, parseSpans, parseJsonStrict, applyEdit, diffValues, validateConfig, workspaceIssues, planWrites, isProfilePath, backupStamp, stripProfileFields };
+
+// ===================================================================
+// 3. File system layer (File System Access API; download fallback)
+// ===================================================================
+
+const BOM = [0xef, 0xbb, 0xbf];
+const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+function decode(bytes, label) {
+  let text;
+  try { text = decoder.decode(bytes); } catch (e) { throw new Error(label + " 不是合法 UTF-8 文本。"); }
+  const bom = text.charCodeAt(0) === 0xfeff;
+  return { text: bom ? text.slice(1) : text, bom };
+}
+function encode(text, bom) {
+  const body = new TextEncoder().encode(text);
+  if (!bom) return body;
+  const out = new Uint8Array(body.length + 3); out.set(BOM); out.set(body, 3); return out;
+}
+async function readBytes(fileHandle) { return new Uint8Array(await (await fileHandle.getFile()).arrayBuffer()); }
+async function writeBytes(fileHandle, bytes) {
+  const w = await fileHandle.createWritable();
+  try { await w.write(bytes); await w.close(); }
+  catch (e) { try { await w.abort(); } catch (_) { /* ignore */ } throw e; }
+}
+async function tryGet(dir, name, kind) {
+  try { return kind === "dir" ? await dir.getDirectoryHandle(name) : await dir.getFileHandle(name); }
+  catch (e) { if (e && e.name === "NotFoundError") return null; throw e; }
+}
+async function loadEntry(handle, label) {
+  const bytes = await readBytes(handle);
+  const { text, bom } = decode(bytes, label);
+  const value = parseJsonStrict(text, label);
+  return { handle, bytes, text, bom, value, label };
+}
+
+async function loadWorkspace(dir) {
+  let configDir = dir;
+  if (!(await tryGet(dir, CANONICAL_FILES[0], "file"))) {
+    const sub = await tryGet(dir, "config", "dir");
+    if (sub && await tryGet(sub, CANONICAL_FILES[0], "file")) configDir = sub;
+    else throw new Error("所选文件夹里没有 " + CANONICAL_FILES[0] + "。请选择 skill 根目录或其中的 config 文件夹。");
+  }
+  const ws = { mode: "dir", configDir, files: {}, errors: [] };
+  const profilesDir = await tryGet(configDir, "profiles", "dir");
+  const profileIds = [];
+  if (profilesDir) for await (const [name, h] of profilesDir.entries()) if (h.kind === "directory" && !name.startsWith(".")) profileIds.push(name);
+  profileIds.sort();
+  for (const name of CANONICAL_FILES) {
+    const h = await tryGet(configDir, name, "file");
+    if (!h) { ws.errors.push("缺少 config/" + name); continue; }
+    const f = { canonical: await loadEntry(h, "config/" + name), snapshots: {} };
+    for (const id of profileIds) {
+      const pdir = await profilesDir.getDirectoryHandle(id);
+      const ph = await tryGet(pdir, name, "file");
+      if (!ph) { ws.errors.push("Profile 快照缺少 config/profiles/" + id + "/" + name); continue; }
+      f.snapshots[id] = await loadEntry(ph, "config/profiles/" + id + "/" + name);
+    }
+    ws.files[name] = f;
+  }
+  if (!ws.files[CANONICAL_FILES[0]]) throw new Error(ws.errors.join("；"));
+  return ws;
+}
+
+async function ensureWritePermission(dir) {
+  if (!dir.queryPermission) return;
+  const opts = { mode: "readwrite" };
+  if ((await dir.queryPermission(opts)) === "granted") return;
+  if ((await dir.requestPermission(opts)) !== "granted") throw new Error("没有获得写入权限，未做任何修改。");
+}
+
+async function getPathHandle(root, rel, create) {
+  const parts = rel.split("/");
+  let dir = root;
+  for (const p of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(p, { create });
+  return dir.getFileHandle(parts[parts.length - 1], { create });
+}
+
+// Backup → write → verify, with rollback on any write failure.
+async function executePlan(ws, plan, now) {
+  await ensureWritePermission(ws.configDir);
+  // 1. Refuse if anything changed on disk since it was loaded.
+  for (const item of plan) {
+    const current = await readBytes(item.entry.handle);
+    if (!bytesEqual(current, item.entry.bytes)) throw new Error("config/" + item.rel + " 在面板加载后被其他程序修改过。为避免覆盖，已停止保存；请先「从磁盘重新加载」。");
+  }
+  // 2. Backups first (config/.backup/<stamp>/<rel>.<stamp>.bak), verified by read-back.
+  const backupRoot = await ws.configDir.getDirectoryHandle(".backup", { create: true });
+  let stamp = backupStamp(now), suffix = 1;
+  while (await tryGet(backupRoot, stamp + (suffix > 1 ? "-" + suffix : ""), "dir")) suffix++;
+  const folder = stamp + (suffix > 1 ? "-" + suffix : "");
+  const stampDir = await backupRoot.getDirectoryHandle(folder, { create: true });
+  const backups = [];
+  for (const item of plan) {
+    const rel = item.rel + "." + stamp + ".bak";
+    const h = await getPathHandle(stampDir, rel, true);
+    await writeBytes(h, item.entry.bytes);
+    if (!bytesEqual(await readBytes(h), item.entry.bytes)) throw new Error("备份 " + rel + " 回读不一致，未写入任何配置。");
+    backups.push("config/.backup/" + folder + "/" + rel);
+  }
+  // 3. Write targets; verify each by read-back; roll back everything on failure.
+  const written = [];
+  try {
+    for (const item of plan) {
+      const bytes = encode(item.newText, item.entry.bom);
+      await writeBytes(item.entry.handle, bytes);
+      written.push(item);
+      if (!bytesEqual(await readBytes(item.entry.handle), bytes)) throw new Error("config/" + item.rel + " 写入后回读不一致。");
+    }
+  } catch (e) {
+    const failedRestore = [];
+    for (const item of written) {
+      try { await writeBytes(item.entry.handle, item.entry.bytes); }
+      catch (e2) { failedRestore.push(item.rel); }
+    }
+    const tail = failedRestore.length
+      ? "以下文件回滚失败，请从备份手动恢复：" + failedRestore.join("、") + "（备份目录 config/.backup/" + folder + "/）"
+      : "已把已写入的文件恢复为保存前内容。备份仍保留在 config/.backup/" + folder + "/。";
+    throw new Error("保存失败：" + e.message + " " + tail);
+  }
+  return { backups, folder };
+}
+
+function downloadText(name, text, bom) {
+  const blob = new Blob([encode(text, bom)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// ===================================================================
+// 4. UI
+// ===================================================================
+
+const SECTION_LABELS = {
+  profile: "Profile（只读）", timezone: "时区", validator_timezone_id: "Validator 时区 ID",
+  main_controller: "主控 Agent", writer_pipeline: "写作链路", time_budget: "时间预算", weather: "天气",
+  news: "新闻", deep_reading: "深度阅读", reviewer: "Reviewer（兼容字段）", self_check: "自检",
+  status: "状态文件", send_if_ready: "发送入口", recovery: "08:30 恢复", cleanup: "成功清理",
+  evidence: "证据文件", throttle: "限流", output: "输出文件名", validator: "Validator 契约",
+  email: "邮件", runtime_paths: "本机路径契约（只读）", post_write_check: "写后检查"
+};
+const SECTION_ORDER = ["profile", "timezone", "validator_timezone_id", "main_controller", "writer_pipeline", "time_budget", "weather", "news", "deep_reading", "self_check", "email", "send_if_ready", "recovery", "throttle", "evidence", "cleanup", "output", "post_write_check", "status", "reviewer", "validator", "runtime_paths"];
+
+// Read-only: Profile metadata (SKILL.md: do not hand-edit), resolver contract,
+// and script invocation contracts / status schema that scripts depend on.
+const READONLY = ["profile", "runtime_paths", "validator", "status.fields", "status.initial", "evidence.files"];
+const READONLY_KEYS = ["command_contract", "usage"];
+function isReadonly(path) {
+  const label = pathLabel(path.filter(p => typeof p !== "number"));
+  if (READONLY.some(r => label === r || label.startsWith(r + "."))) return true;
+  return READONLY_KEYS.includes(path[path.length - 1]);
+}
+function isHelpKey(key) { return key === "note" || (typeof key === "string" && key.startsWith("_")); }
+const ENUMS = {
+  "writer_pipeline.mode": () => ["inline", "pipeline"],
+  "news.supplement_queries.queries[].lang": () => ["ja", "zh", "en"],
+  "time_budget.active_profile": (root) => isObj(getPath(root, ["time_budget", "profiles"])) ? Object.keys(root.time_budget.profiles) : []
+};
+function enumKey(path) { return path.map(p => typeof p === "number" ? "[]" : p).join(".").replace(/\.\[\]/g, "[]"); }
+
+const state = { ws: null, active: CANONICAL_FILES[0], values: {}, single: null, fieldEls: new Map(), lastResult: null, issues: [], openSections: new Set(), seenSections: new Set() };
+const app = document.getElementById("app");
+const $ = (id) => document.getElementById(id);
+function el(tag, attrs, ...children) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") n.className = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null && v !== false) n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) n.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return n;
+}
+
+function originalValue(name) {
+  if (state.single) return state.single.entry.value;
+  return state.ws.files[name].canonical.value;
+}
+function fileNames() {
+  if (state.single) return [state.single.name];
+  return state.ws ? CANONICAL_FILES.filter(n => state.ws.files[n]) : [];
+}
+function editsFor(name) { return diffValues(originalValue(name), state.values[name]); }
+function hasEdits() { return fileNames().some(n => editsFor(n).length > 0); }
+
+function computeIssues() {
+  const all = [];
+  for (const n of fileNames()) {
+    const orig = originalValue(n), cur = state.values[n];
+    for (const i of validateConfig(cur, state.single ? state.single.kind : n)) all.push(Object.assign({ file: n }, i));
+    // Panel-only guard: an edited leaf must keep its original JSON type.
+    for (const e of diffValues(orig, cur)) {
+      if (!isObj(e.old) && !Array.isArray(e.old) && e.old !== undefined && typeName(e.value) !== typeName(e.old)
+          && !(typeName(e.old) === "integer" && typeName(e.value) === "number")) {
+        if (!all.some(x => x.file === n && pathKey(x.path) === pathKey(e.path)))
+          all.push({ file: n, severity: "error", rule: "type-preserved", path: e.path, message: pathLabel(e.path) + " 原来是" + TYPE_LABEL[typeName(e.old)] + "，现在输入的是" + TYPE_LABEL[typeName(e.value)] + " " + fmtVal(e.value) + "。请输入正确类型的值。" });
+      }
+    }
+  }
+  if (state.ws) for (const i of workspaceIssues(state.ws, state.values)) all.push(i);
+  if (state.ws) for (const e of state.ws.errors) all.push({ file: "", severity: "error", rule: "workspace", path: [], message: e });
+  return all;
+}
+
+const DEFAULT_OPEN = ["__top", "main_controller", "writer_pipeline", "time_budget"];
+function render() {
+  const scrollY = window.scrollY;
+  renderInner();
+  window.scrollTo(0, scrollY);
+}
+function renderInner() {
+  state.fieldEls = new Map();
+  app.textContent = "";
+  if (!state.ws && !state.single) { renderEmpty(); updateChrome(); return; }
+  const names = fileNames();
+  const root = state.values[state.active];
+  const nav = el("nav", { class: "sections" });
+  const center = el("div");
+  const aside = el("aside");
+  if (state.single) center.append(el("div", { class: "banner warn" }, "单文件模式（浏览器不支持直接写入，或你选择了打开单个文件）：保存会下载修改后的 ", el("code", {}, state.single.name), "，不会自动备份、不会同步 Profile 快照。请手动备份原文件后替换，并运行 ", el("code", {}, "pwsh -File scripts/validate-config.ps1"), "。完整流程请用 Edge / Chrome 的「打开 config 文件夹」。"));
+  if (state.lastResult) center.append(state.lastResult);
+  if (names.length > 1) {
+    const tabs = el("div", { class: "tabs" });
+    for (const n of names) {
+      const cnt = editsFor(n).length;
+      tabs.append(el("button", { class: n === state.active ? "active" : "", onclick: () => { state.active = n; render(); } }, n, cnt ? " · " + cnt + " 处修改" : ""));
+    }
+    center.append(tabs);
+  }
+  const keys = Object.keys(root);
+  keys.sort((a, b) => (SECTION_ORDER.indexOf(a) + 1 || 99) - (SECTION_ORDER.indexOf(b) + 1 || 99));
+  const scalarTop = keys.filter(k => !isObj(root[k]) && !Array.isArray(root[k]));
+  const groups = [];
+  if (scalarTop.length) groups.push({ id: "__top", title: "基本信息", keys: scalarTop });
+  for (const k of keys) if (!scalarTop.includes(k)) groups.push({ id: k, title: SECTION_LABELS[k] || k, keys: [k], section: true });
+  for (const g of groups) {
+    const body = el("div", { class: "body" });
+    if (g.section) {
+      if (g.id === "time_budget") body.append(timeBudgetSummary(root));
+      if (g.id === "weather") body.append(el("div", { class: "help" }, "weather.locations[] 是 Profile 字段：只写入 canonical 与当前 Profile 快照；两份 canonical（两个标签页）里的 locations 必须保持一致。其他天气字段为共享字段，写入所有 Profile。"));
+      renderObjectBody(body, root[g.id], [g.id], root);
+    } else {
+      for (const k of g.keys) if (!isHelpKey(k)) body.append(renderField([k], root[k], root));
+    }
+    const isProfile = g.section ? isProfilePath([g.id]) : false;
+    if (!state.openSections.has(g.id) && !state.seenSections.has(g.id) && DEFAULT_OPEN.includes(g.id)) state.openSections.add(g.id);
+    state.seenSections.add(g.id);
+    const det = el("details", { class: "section", id: "sec-" + g.id, open: state.openSections.has(g.id), ontoggle: (ev) => { if (ev.target.open) state.openSections.add(g.id); else state.openSections.delete(g.id); } },
+      el("summary", {}, g.title, el("span", { class: "key" }, g.section ? g.id : ""), isProfile ? el("span", { class: "pill profile" }, "仅当前 Profile") : null),
+      body);
+    center.append(det);
+    nav.append(el("a", { href: "#sec-" + g.id, "data-sec": g.id, onclick: () => { det.open = true; state.openSections.add(g.id); } }, g.title));
+  }
+  aside.append(renderIssuesCard(), renderChangesCard(), renderHelpCard());
+  app.append(el("main", {}, nav, center, aside));
+  refreshValidation();
+}
+
+function timeBudgetSummary(root) {
+  const tb = root.time_budget || {};
+  const prof = isObj(tb.profiles) ? tb.profiles[tb.active_profile] : null;
+  const box = el("div", { class: "summary-box" });
+  if (!prof) { box.append("当前 active_profile = ", el("code", {}, fmtVal(tb.active_profile)), "，在 profiles 中不存在。"); return box; }
+  const cut = prof.after_weather_news || {};
+  const hasCut = cut.no_new_deep_reading_search_after_seconds !== undefined || cut.skip_deep_reading_after_seconds !== undefined;
+  box.append(el("div", {}, el("b", {}, "当前生效："), el("code", {}, tb.active_profile), prof.enabled === true ? "" : "（未 enabled，不可选择）"));
+  if (prof.description) box.append(el("div", {}, prof.description));
+  box.append(el("div", {}, hasCut
+    ? "截止规则：" + (cut.no_new_deep_reading_search_after_seconds ?? "—") + " 秒后不再新搜深度阅读，" + (cut.skip_deep_reading_after_seconds ?? "—") + " 秒后跳过深度阅读进入写作。"
+    : "未定义截止字段 → 按 SKILL.md 视为不限时，完整采集。"));
+  box.append(el("div", { class: "help" }, "主控模型由 agent 自身配置决定（main_controller.model = null），不再自动映射 time_budget；请按稳定性手动选择 profile。"));
+  return box;
+}
+
+function renderObjectBody(container, obj, path, root) {
+  for (const k of Object.keys(obj)) {
+    if (isHelpKey(k)) { container.append(el("div", { class: "help" }, el("b", {}, k + "："), String(obj[k]))); continue; }
+    container.append(renderField(path.concat([k]), obj[k], root));
+  }
+}
+
+function registerField(path, node) {
+  const key = pathKey(path);
+  if (!state.fieldEls.has(key)) state.fieldEls.set(key, []);
+  state.fieldEls.get(key).push(node);
+}
+
+function onEdit(path, value) {
+  setPath(state.values[state.active], path, value);
+  state.lastResult = null;
+  refreshValidation();
+}
+function onStructureEdit(path, value) {
+  onEdit(path, value);
+  render();
+}
+
+function parseScalarInput(text, original) {
+  if (typeof original === "number") {
+    const t = text.trim();
+    // Invalid numbers are kept as text so validation reports them (never silently dropped).
+    return /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(t) ? Number(t) : text;
+  }
+  return text;
+}
+
+function renderLeafInput(path, value, root) {
+  const ro = isReadonly(path);
+  const ek = enumKey(path);
+  if (value === null) return el("input", { type: "text", value: "null", readonly: true, title: "null 值不在面板中编辑（例如 model = null 表示使用 agent 默认模型）" });
+  if (typeof value === "boolean") {
+    const text = document.createTextNode(value ? " true" : " false");
+    const cb = el("input", { type: "checkbox", disabled: ro, onchange: (ev) => { text.nodeValue = ev.target.checked ? " true" : " false"; onEdit(path, ev.target.checked); } });
+    cb.checked = value;
+    return el("label", {}, cb, text);
+  }
+  if (ENUMS[ek] && !ro) {
+    const opts = ENUMS[ek](root);
+    const sel = el("select", { class: "val", onchange: (ev) => { onEdit(path, ev.target.value); if (ek === "time_budget.active_profile") render(); } },
+      opts.includes(value) ? null : el("option", { value }, value + "（无效）"),
+      opts.map(o => el("option", { value: o }, o)));
+    sel.value = value;
+    return sel;
+  }
+  const input = el("input", { type: "text", readonly: ro, spellcheck: "false", inputmode: typeof getPath(originalValue(state.active), path) === "number" ? "decimal" : null });
+  input.value = typeof value === "string" ? value : String(value);
+  const orig = getPath(originalValue(state.active), path);
+  input.addEventListener("input", () => onEdit(path, parseScalarInput(input.value, orig !== undefined ? orig : value)));
+  return input;
+}
+
+function emptyLike(v) {
+  if (typeof v === "string") return "";
+  if (typeof v === "number") return 0;
+  if (typeof v === "boolean") return false;
+  if (Array.isArray(v)) return [];
+  if (isObj(v)) { const o = {}; for (const k of Object.keys(v)) o[k] = emptyLike(v[k]); return o; }
+  return "";
+}
+
+function renderArray(path, arr, root) {
+  const ro = isReadonly(path);
+  const wrap = el("div");
+  arr.forEach((item, n) => {
+    const p = path.concat([n]);
+    const tools = ro ? null : el("div", { class: "arr-tools" },
+      el("button", { class: "small", title: "上移", disabled: n === 0, onclick: () => { const a = arr.slice(); [a[n - 1], a[n]] = [a[n], a[n - 1]]; onStructureEdit(path, a); } }, "↑"),
+      el("button", { class: "small", title: "下移", disabled: n === arr.length - 1, onclick: () => { const a = arr.slice(); [a[n], a[n + 1]] = [a[n + 1], a[n]]; onStructureEdit(path, a); } }, "↓"),
+      el("button", { class: "small", title: "删除此项", onclick: () => { const a = arr.slice(); a.splice(n, 1); onStructureEdit(path, a); } }, "✕"));
+    let content;
+    if (isObj(item)) {
+      content = el("fieldset", {}, el("legend", {}, pathLabel(p)));
+      renderObjectBody(content, item, p, root);
+    } else if (Array.isArray(item)) {
+      content = renderArray(p, item, root);
+    } else {
+      content = renderLeafInput(p, item, root);
+      registerField(p, content);
+    }
+    wrap.append(el("div", { class: "arr-item" }, el("div", { class: "grow" }, content), tools));
+  });
+  if (!ro) wrap.append(el("button", { class: "small", onclick: () => {
+    const a = arr.slice();
+    a.push(arr.length ? emptyLike(arr[arr.length - 1]) : "");
+    onStructureEdit(path, a);
+  } }, "+ 添加一项"));
+  return wrap;
+}
+
+function renderField(path, value, root) {
+  const key = path[path.length - 1];
+  const ro = isReadonly(path);
+  const label = el("label", {}, String(key), ro ? el("span", { class: "lock", title: "脚本契约或 Profile 元数据，面板中只读；如需修改请走代码评审 / switch-profile.ps1" }, "🔒只读") : null,
+    isProfilePath(path) && path.length <= 2 ? el("span", { class: "pill profile", style: "margin-left:4px" }, "Profile") : null);
+  let control;
+  if (isObj(value)) {
+    const isActiveTb = path.length === 3 && path[0] === "time_budget" && path[1] === "profiles" && root.time_budget && root.time_budget.active_profile === path[2];
+    control = el("fieldset", { class: isActiveTb ? "active-profile" : "" }, el("legend", {}, pathLabel(path) + (isActiveTb ? " ← 当前生效" : "")));
+    renderObjectBody(control, value, path, root);
+    const row = el("div", {}, control);
+    registerField(path, row);
+    return row;
+  }
+  control = Array.isArray(value) ? renderArray(path, value, root) : renderLeafInput(path, value, root);
+  const row = el("div", { class: "field" }, label, el("div", {}, control));
+  registerField(path, row);
+  return row;
+}
+
+function renderIssuesCard() { return el("div", { class: "card", id: "issues-card" }); }
+function renderChangesCard() { return el("div", { class: "card", id: "changes-card" }); }
+function renderHelpCard() {
+  return el("div", { class: "card" }, el("h2", {}, "说明"),
+    el("div", { class: "help", style: "background:none;padding:0" },
+      "• 共享字段保存时写入 canonical 和全部 Profile 快照；标 Profile 的字段只写入 canonical 和当前 Profile。\n",
+      "• 保存前自动备份到 config/.backup/<时间戳>/（已 gitignore）。\n",
+      "• 面板校验覆盖类型、范围、必填与字段间约束；保存后建议再运行：\n",
+      el("code", {}, "pwsh -File scripts/validate-config.ps1"), "\n",
+      "以及 README「Validation」中的测试（部分测试锁定了当前生产值，改值后需同步更新测试）。\n",
+      "• 请勿在每日 08:00–08:30（配置时区）运行窗口内保存。"));
+}
+
+function refreshValidation() {
+  state.issues = computeIssues();
+  const curFile = state.active;
+  // field highlights
+  document.querySelectorAll(".fieldmsg").forEach(x => x.remove());
+  for (const nodes of state.fieldEls.values()) for (const n of nodes) n.classList.remove("invalid", "changed");
+  for (const e of editsFor(curFile)) {
+    const nodes = state.fieldEls.get(pathKey(e.path));
+    if (nodes) nodes.forEach(n => n.classList.add("changed"));
+  }
+  for (const i of state.issues) {
+    if (i.file !== curFile || !i.path.length) continue;
+    let p = i.path.slice(), nodes;
+    while (p.length && !(nodes = state.fieldEls.get(pathKey(p)))) p = p.slice(0, -1);
+    if (!nodes) continue;
+    for (const n of nodes) {
+      n.classList.add("invalid");
+      const msg = el("div", { class: "fieldmsg" + (i.severity === "warning" ? " warn" : "") }, i.message);
+      if (n.classList.contains("field")) n.lastElementChild.append(msg);
+      else if (n.tagName === "INPUT" || n.tagName === "SELECT" || n.tagName === "LABEL") n.after(msg);
+      else n.append(msg);
+    }
+  }
+  // issues card
+  const card = $("issues-card");
+  if (card) {
+    card.textContent = "";
+    const errs = state.issues.filter(i => i.severity === "error"), warns = state.issues.filter(i => i.severity !== "error");
+    card.append(el("h2", {}, "校验 ", errs.length ? el("span", { class: "pill err" }, errs.length + " 个错误") : el("span", { class: "pill ok" }, "通过"), " ", warns.length ? el("span", { class: "pill warn" }, warns.length + " 个提醒") : null));
+    const ul = el("ul", { class: "issues" });
+    for (const i of state.issues.slice(0, 200)) {
+      ul.append(el("li", {},
+        el("span", { class: "pill " + (i.severity === "error" ? "err" : "warn") }, i.severity === "error" ? "错误" : "提醒"), " ",
+        i.file ? el("span", { class: "mono" }, i.file + " ") : null,
+        i.path.length ? el("a", { href: "#", onclick: (ev) => { ev.preventDefault(); jumpTo(i); } }, pathLabel(i.path)) : null,
+        el("div", {}, i.message), el("div", { class: "mono", style: "color:var(--muted)" }, "rule: " + i.rule)));
+    }
+    if (!state.issues.length) ul.append(el("li", {}, "所有规则通过。"));
+    card.append(ul);
+  }
+  // section nav error marks
+  document.querySelectorAll("nav.sections a").forEach(a => {
+    const sec = a.getAttribute("data-sec");
+    a.classList.toggle("has-err", state.issues.some(i => i.file === curFile && i.path.length && (i.path[0] === sec || (sec === "__top" && i.path.length === 1 && !isObj(state.values[curFile][i.path[0]])))));
+  });
+  // changes card
+  const ch = $("changes-card");
+  if (ch) {
+    ch.textContent = "";
+    const total = fileNames().reduce((s, n) => s + editsFor(n).length, 0);
+    ch.append(el("h2", {}, "待保存修改 ", el("span", { class: "pill" }, String(total))));
+    const ul = el("ul", { class: "issues" });
+    for (const n of fileNames()) for (const e of editsFor(n)) {
+      ul.append(el("li", {}, el("span", { class: "mono" }, n + " "),
+        el("a", { href: "#", onclick: (ev) => { ev.preventDefault(); jumpTo({ file: n, path: e.path }); } }, pathLabel(e.path)), " ",
+        el("span", { class: "pill " + (isProfilePath(e.path) ? "profile" : "") }, isProfilePath(e.path) ? "仅当前 Profile" : "共享 → 全部 Profile"),
+        el("div", { class: "mono" }, el("span", { class: "diff-old" }, fmtVal(e.old)), " → ", el("span", { class: "diff-new" }, fmtVal(e.value)))));
+    }
+    if (!total) ul.append(el("li", {}, "暂无修改。"));
+    ch.append(ul);
+  }
+  updateChrome();
+}
+
+function jumpTo(issue) {
+  if (issue.file && issue.file !== state.active && state.values[issue.file]) { state.active = issue.file; render(); }
+  let p = issue.path.slice(), nodes;
+  while (p.length && !(nodes = state.fieldEls.get(pathKey(p)))) p = p.slice(0, -1);
+  if (!nodes) return;
+  let d = nodes[0].closest("details"); if (d) d.open = true;
+  nodes[0].scrollIntoView({ block: "center", behavior: "smooth" });
+  const input = nodes[0].querySelector("input,select"); if (input) input.focus({ preventScroll: true });
+}
+
+function updateChrome() {
+  const open = !!(state.ws || state.single);
+  $("btn-reload").disabled = !state.ws;
+  $("btn-revert").disabled = !open || !hasEdits();
+  const errs = (state.issues || []).filter(i => i.severity === "error").length;
+  $("btn-save").disabled = !open || !hasEdits() || errs > 0;
+  $("btn-save").title = !open ? "" : errs ? "存在校验错误，修复后才能保存" : !hasEdits() ? "没有修改" : "";
+  const info = $("ws-info");
+  if (state.ws) {
+    const v = state.ws.files[CANONICAL_FILES[0]].canonical.value;
+    info.className = "pill profile";
+    info.textContent = "当前 Profile：" + (v.profile ? v.profile.id + "（" + v.profile.display_name + "）" : "未知") + " · 快照 " + Object.keys(state.ws.files[CANONICAL_FILES[0]].snapshots).length + " 个";
+  } else if (state.single) { info.className = "pill warn"; info.textContent = "单文件：" + state.single.name; }
+  else { info.className = "pill"; info.textContent = "未打开"; }
+}
+
+function renderEmpty(errorMsg) {
+  const supported = "showDirectoryPicker" in window;
+  app.append(el("div", { class: "empty card" },
+    errorMsg ? el("div", { class: "banner err" }, errorMsg) : null,
+    el("h2", {}, "开始"),
+    el("ol", {},
+      el("li", {}, "点击「打开 config 文件夹」，选择 skill 根目录或其中的 ", el("code", {}, "config"), " 文件夹，并允许浏览器编辑。"),
+      el("li", {}, "按分组修改配置；右侧实时显示校验错误和待保存修改。"),
+      el("li", {}, "点击「保存…」，确认写入的文件清单后保存。保存前会自动备份到 ", el("code", {}, "config/.backup/"), "。"),
+      el("li", {}, "保存后可运行 ", el("code", {}, "pwsh -File scripts/validate-config.ps1"), " 做完整命令行校验，再用 git diff 查看改动。")),
+    supported ? null : el("div", { class: "banner warn" }, "当前浏览器不支持直接读写本地文件夹（File System Access API）。请用 Edge 或 Chrome 打开本文件；也可以用「打开单个文件」查看、校验并下载修改后的文件。"),
+    el("p", { class: "help" }, "面板只读写 config/ 下的配置文件与 config/.backup/，不读取 runtime.local.json，也不接触 output/、status/、evidence/、knowledge/ 等运行产物。")));
+}
+
+function showResult(kind, nodes) {
+  state.lastResult = el("div", { class: "banner " + kind }, nodes);
+}
+
+async function openDir() {
+  if (!("showDirectoryPicker" in window)) { alert("当前浏览器不支持直接读写文件夹，请使用 Edge 或 Chrome；或使用「打开单个文件」。"); return; }
+  let dir;
+  try { dir = await window.showDirectoryPicker({ id: "daily-brief-config", mode: "readwrite" }); }
+  catch (e) { if (e && e.name === "AbortError") return; throw e; }
+  await loadInto(dir);
+}
+async function loadInto(dir) {
+  try {
+    const ws = await loadWorkspace(dir);
+    state.ws = ws; state.single = null; state.lastResult = null;
+    state.values = {};
+    for (const n of Object.keys(ws.files)) state.values[n] = clone(ws.files[n].canonical.value);
+    if (!state.values[state.active]) state.active = Object.keys(ws.files)[0];
+    render();
+  } catch (e) {
+    state.ws = null; state.single = null;
+    app.textContent = ""; renderEmpty(e.message); updateChrome();
+  }
+}
+window.ConfigPanel.loadDirectoryHandle = loadInto;
+
+async function openSingle(file) {
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const { text, bom } = decode(bytes, file.name);
+    const value = parseJsonStrict(text, file.name);
+    let kind = RULES.files[file.name] ? file.name : CANONICAL_FILES.find(n => isObj(value) && Object.prototype.hasOwnProperty.call(value, RULES.files[n].required_marker));
+    if (!kind) throw new Error(file.name + " 不像 daily-brief.config.json 或 daily-runtime.config.json（找不到识别字段）。");
+    state.single = { name: file.name, kind, entry: { text, bom, value, bytes } };
+    state.ws = null; state.lastResult = null;
+    state.values = { [file.name]: clone(value) };
+    state.active = file.name;
+    render();
+  } catch (e) {
+    state.ws = null; state.single = null;
+    app.textContent = ""; renderEmpty(e.message); updateChrome();
+  }
+}
+
+function inRunWindow() {
+  try {
+    const tz = state.values[CANONICAL_FILES[0]] && state.values[CANONICAL_FILES[0]].timezone;
+    const parts = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date()).split(":");
+    const minutes = Number(parts[0]) * 60 + Number(parts[1]);
+    return minutes >= 7 * 60 + 55 && minutes <= 8 * 60 + 45 ? tz : null;
+  } catch (e) { return null; }
+}
+
+let pendingPlan = null;
+function startSave() {
+  refreshValidation();
+  if (state.issues.some(i => i.severity === "error")) { alert("存在校验错误，未保存。请先修复右侧列出的错误。"); return; }
+  const body = $("save-dialog-body");
+  body.textContent = "";
+  try {
+    if (state.single) {
+      const edits = editsFor(state.single.name);
+      let text = state.single.entry.text;
+      for (const e of edits) text = applyEdit(text, e.path, e.value);
+      const expected = state.values[state.single.name];
+      if (!deepEqual(parseJsonStrict(text, state.single.name), expected)) throw new Error("内部校验失败：生成结果与预期不一致。");
+      pendingPlan = { single: true, text };
+      body.append(el("p", {}, "将下载修改后的 ", el("code", {}, state.single.name), "（" + edits.length + " 处修改）。"),
+        el("div", { class: "banner warn" }, "单文件模式不会自动备份，也不会同步 Profile 快照。替换前请手动备份原文件。"));
+    } else {
+      const edits = {};
+      for (const n of fileNames()) edits[n] = editsFor(n);
+      const plan = planWrites(state.ws, edits);
+      pendingPlan = { plan };
+      const stamp = backupStamp(new Date());
+      body.append(el("p", {}, "将写入以下 " + plan.length + " 个文件（每个文件先备份）："),
+        el("ul", { class: "issues" }, plan.map(item => el("li", {}, el("span", { class: "mono" }, "config/" + item.rel), " ",
+          el("span", { class: "pill " + (item.scope === "canonical" ? "" : "profile") }, item.scope === "canonical" ? "canonical" : "Profile 快照"),
+          " · " + item.edits.length + " 处修改"))),
+        el("p", {}, "备份目录：", el("code", {}, "config/.backup/" + stamp + "/")));
+      const tz = inRunWindow();
+      if (tz) body.append(el("div", { class: "banner warn" }, "现在接近每日 08:00–08:30 运行窗口（" + tz + "）。运行中的阶段可能读到新旧混合配置，建议窗口结束后再保存。"));
+    }
+  } catch (e) {
+    pendingPlan = null;
+    body.append(el("div", { class: "banner err" }, e.message));
+  }
+  $("save-confirm").disabled = !pendingPlan;
+  $("save-dialog").showModal();
+}
+
+async function confirmSave() {
+  $("save-dialog").close();
+  if (!pendingPlan) return;
+  const p = pendingPlan; pendingPlan = null;
+  if (p.single) {
+    downloadText(state.single.name, p.text, state.single.entry.bom);
+    showResult("ok", ["已下载修改后的 ", el("code", {}, state.single.name), "。请手动备份原文件后替换，并运行 pwsh -File scripts/validate-config.ps1。"]);
+    render();
+    return;
+  }
+  try {
+    const result = await executePlan(state.ws, p.plan, new Date());
+    const dir = state.ws.configDir;
+    await loadInto(dir);
+    showResult("ok", [el("div", {}, el("b", {}, "已保存 " + p.plan.length + " 个文件。"), " 备份位于 ", el("code", {}, "config/.backup/" + result.folder + "/"), "。"),
+      el("div", { class: "mono" }, p.plan.map(i => "config/" + i.rel).join("\n")),
+      el("div", {}, "建议接着运行：", el("code", {}, "pwsh -File scripts/validate-config.ps1"), "，并用 git diff 确认改动。")]);
+    render();
+  } catch (e) {
+    showResult("err", e.message);
+    render();
+  }
+}
+
+$("btn-open-dir").addEventListener("click", () => { if (hasEdits() && !confirm("有未保存的修改，确定放弃并打开新的文件夹？")) return; openDir().catch(e => alert(e.message)); });
+$("btn-open-file").addEventListener("click", () => { if (hasEdits() && !confirm("有未保存的修改，确定放弃？")) return; $("file-input").click(); });
+$("file-input").addEventListener("change", (ev) => { const f = ev.target.files[0]; ev.target.value = ""; if (f) openSingle(f); });
+$("btn-reload").addEventListener("click", () => { if (hasEdits() && !confirm("重新加载会丢弃未保存的修改，确定？")) return; if (state.ws) loadInto(state.ws.configDir); });
+$("btn-revert").addEventListener("click", () => {
+  if (!confirm("撤销全部未保存的修改？")) return;
+  for (const n of fileNames()) state.values[n] = clone(originalValue(n));
+  state.lastResult = null; render();
+});
+$("btn-save").addEventListener("click", startSave);
+$("save-cancel").addEventListener("click", () => { pendingPlan = null; $("save-dialog").close(); });
+$("save-confirm").addEventListener("click", confirmSave);
+window.addEventListener("beforeunload", (ev) => { if (hasEdits()) { ev.preventDefault(); ev.returnValue = ""; } });
+
+render();
+})();
+</script>
+</body>
+</html>
