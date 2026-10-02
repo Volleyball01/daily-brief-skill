@@ -82,8 +82,15 @@ function Invoke-DailyBriefDoctor {
     }
 
     # ---- execution context ---------------------------------------------------
-    $facts = [ordered]@{ packaged = $context.Packaged; package_full_name = $context.PackageFullName; simulated_roots = [bool]$Roots.Simulated }
-    if ($Roots.Simulated) {
+    # Evidence beats identity: a process can report "unpackaged" and still see
+    # a packaged app's private AppData copy at the plain %APPDATA% path.
+    $views = @(Find-DailyBriefLegacyRuntimeConfigs -Roots $Roots | Where-Object { @($_.SeenAs).Count -gt 0 })
+    $facts = [ordered]@{ packaged = $context.Packaged; package_full_name = $context.PackageFullName; simulated_roots = [bool]$Roots.Simulated; redirected_appdata_view = @($views | ForEach-Object { [ordered]@{ seen_as = @($_.SeenAs); real_path = $_.Path; package = $_.Package } }) }
+    if ($views.Count) {
+        $v0 = $views[0]
+        & $add (New-DailyBriefDoctorCheck 'execution_context' 'machine' '运行环境' $true 'attention' 'redirected_appdata_view' "当前进程看到的 AppData 里有打包应用 $($v0.Package) 的私有副本（$(@($v0.SeenAs)[0]) 实际位于 $($v0.Path)）。这个进程看到的 AppData 文件不一定对其他程序可见；本机运行配置位于用户目录，不受影响。" $facts '需要确认其他进程看到的状态时，从普通终端或资源管理器再运行一次 Doctor。')
+    }
+    elseif ($Roots.Simulated) {
         & $add (New-DailyBriefDoctorCheck 'execution_context' 'machine' '运行环境' $true 'attention' 'simulated' "使用了测试用的模拟目录（$($script:DailyBriefTestRootsEnvVar)），结果不代表这台电脑。" $facts "正式运行前取消环境变量 $($script:DailyBriefTestRootsEnvVar)。")
     }
     else {

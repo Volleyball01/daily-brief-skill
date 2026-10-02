@@ -186,6 +186,21 @@ try {
     Assert-True ((Get-Check $r.Report 'config').status -eq 'error' -and $r.ExitCode -eq 1) "Case 10: drifted config must be error"
     Assert-True (((Get-Check $r.Report 'config').facts.issues -join ' ') -match 'canonical-snapshot-drift') "Case 10: the validator rule id must be in the facts"
 
+    Write-Output "[Case 12] redirected AppData view is reported from evidence, not package identity"
+    $m = New-Machine "view"
+    Write-Runtime $m.Authority $m.Data $m.Mail
+    $private = [System.IO.Path]::Combine($m.LocalAppData, "Packages", "ExampleAgent_1.0.0.0_x64__abcdefghijk", "LocalCache", "Roaming", "daily-brief", "runtime.local.json")
+    Write-Runtime $private $m.Data $m.Mail
+    New-Item -ItemType Directory -Path (Split-Path -Parent $m.Legacy) -Force | Out-Null
+    Copy-Item -LiteralPath $private -Destination $m.Legacy
+    $roots = Get-Content -LiteralPath $env:DAILY_BRIEF_TEST_ROOTS -Raw | ConvertFrom-Json
+    $roots | Add-Member -NotePropertyName redirects -NotePropertyValue ([pscustomobject]@{ $m.Legacy = $private })
+    [System.IO.File]::WriteAllText($env:DAILY_BRIEF_TEST_ROOTS, ($roots | ConvertTo-Json -Depth 4), $utf8NoBom)
+    $r = Invoke-Doctor
+    $ec = Get-Check $r.Report 'execution_context'
+    Assert-True ($ec.state -eq 'redirected_appdata_view' -and $ec.status -eq 'attention' -and $r.Report.context.packaged -eq 'unpackaged') "Case 12: an unpackaged process with a redirected AppData view must be flagged from evidence"
+    Assert-True ((Get-Check $r.Report 'runtime').status -eq 'ok' -and $r.ExitCode -eq 0) "Case 12: the home authority stays ok"
+
     Write-Output "[Case 11] -OutFile writes the report and refuses to overwrite"
     $m = New-Machine "outfile"
     Write-Runtime $m.Authority $m.Data $m.Mail

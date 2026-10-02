@@ -54,6 +54,7 @@ function Get-DailyBriefRuntimeMigrationPlan {
         [pscustomobject]@{
             Kind          = $l.Kind
             Package       = $l.Package
+            SeenAs        = @($l.SeenAs)
             Path          = $l.Path
             Sha256        = $fp.Sha256
             Fingerprint   = $fp.Fingerprint
@@ -162,12 +163,17 @@ function Invoke-DailyBriefRuntimeMigration {
         if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
     }
 
+    # Where it really landed comes first: a redirected copy must not be left
+    # behind looking like a success.
+    $vis = Test-DailyBriefRuntimeVisibility -Path $Plan.Target -Roots $Roots -Context $Context
+    if ($vis.Verdict -eq 'virtualized') {
+        Remove-Item -LiteralPath $Plan.Target -Force -ErrorAction SilentlyContinue
+        return (& $result 'failed' "the copy landed in a packaged app's private storage and was removed again: $($vis.Notes -join '; ')" $vis)
+    }
     $back = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.IO.File]::ReadAllBytes($Plan.Target))).ToLowerInvariant()
     if ($back -ne $sha) { return (& $result 'failed' "read-back of '$($Plan.Target)' does not match the source; inspect it by hand." $null) }
     try { $null = Read-DailyBriefLocalConfig -Path $Plan.Target -SkillRoot $SkillRoot }
     catch { return (& $result 'failed' "the copied file does not validate: $($_.Exception.Message)" $null) }
 
-    $vis = Test-DailyBriefRuntimeVisibility -Path $Plan.Target -Roots $Roots -Context $Context
-    if ($vis.Verdict -eq 'virtualized') { return (& $result 'failed' "the copy landed in a packaged app's private storage: $($vis.Notes -join '; ')" $vis) }
     return (& $result 'migrated' "copied byte-for-byte; the legacy file is unchanged." $vis)
 }

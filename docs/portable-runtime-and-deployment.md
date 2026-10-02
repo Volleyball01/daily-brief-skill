@@ -78,6 +78,23 @@ the path or in the resolution logic.
   (`GetFinalPathNameByHandle`); a path inside a package's `LocalCache` is a
   failure.
 
+Package identity is informational only. Verified on the Windows reference
+machine (2026-10-02): a `pwsh` started under the Claude desktop app reported
+`unpackaged`, yet saw that app's private copy at the plain
+`%APPDATA%\daily-brief\` path (final path inside
+`Packages\<package>\LocalCache\Roaming\`); an Explorer-launched process saw
+no file there at all; a child that broke away from the package wrote real,
+shared files. The final path of an existing file is therefore the signal
+that counts:
+
+- legacy copies are reported once per real file; an `%APPDATA%` path that
+  is really a package-private file is folded into that entry (`SeenAs`);
+- a write (init or migration) whose final path lands in a package's
+  `LocalCache` is removed again and fails (`VIRTUALIZED_WRITE`), so the
+  command can no longer "succeed" into one app's private storage;
+- the Doctor reports `redirected_appdata_view` from that evidence, even for
+  an unpackaged process.
+
 `init-runtime.ps1` prints `AUTHORITY_PATH`, the execution context and an
 `authority visibility` check, then resolves the full runtime. It is
 idempotent (`UNCHANGED`), never overwrites a file that appears while it runs,
@@ -91,7 +108,8 @@ data directory only after every check passed.
 
 `DAILY_BRIEF_TEST_ROOTS` names a JSON file replacing the OS folders
 (`user_home`, `app_data`, `local_app_data`) and, optionally, the packaged
-identity (`package_full_name`). Results built from it are marked simulated.
+identity (`package_full_name`) and redirected views (`redirects`: path as
+seen -> final path). Results built from it are marked simulated.
 Tests use it so they never read or write the real home or AppData; a real
 run should never have it set.
 

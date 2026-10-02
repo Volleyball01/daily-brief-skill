@@ -93,7 +93,7 @@ if ($Json.IsPresent) {
         applied          = [bool]$Apply.IsPresent
         execution_context = [ordered]@{ platform = $context.Platform; packaged = $context.Packaged; package = $context.PackageFullName; simulated = [bool]$roots.Simulated }
         target           = [ordered]@{ path = $plan.Target; source = $plan.TargetSource; state = $plan.TargetState; error = $plan.TargetError }
-        legacy           = @($plan.Legacy | ForEach-Object { [ordered]@{ kind = $_.Kind; package = $_.Package; path = $_.Path; sha256 = $_.Sha256; valid = $_.Valid; error = $_.Error; matches_target = $_.MatchesTarget } })
+        legacy           = @($plan.Legacy | ForEach-Object { [ordered]@{ kind = $_.Kind; package = $_.Package; path = $_.Path; seen_as = @($_.SeenAs); sha256 = $_.Sha256; valid = $_.Valid; error = $_.Error; matches_target = $_.MatchesTarget } })
         source           = $(if ($plan.Source) { $plan.Source.Path } else { $null })
         reasons          = $plan.Reasons
         result           = $(if ($applied) { [ordered]@{ state = $applied.State; message = $applied.Message; visibility = $(if ($applied.Visibility) { $applied.Visibility.Verdict } else { $null }) } } else { $null })
@@ -111,7 +111,7 @@ if ($plan.Legacy.Count -eq 0) {
 else {
     Write-Output "  legacy copies:"
     foreach ($l in $plan.Legacy) {
-        $tag = if ($l.Kind -eq 'package-private') { "private to packaged app $($l.Package)" } else { 'pre-#37 default' }
+        $tag = if ($l.Kind -eq 'package-private') { "private to packaged app $($l.Package)$(if (@($l.SeenAs).Count) { "; seen by that app as $(@($l.SeenAs) -join ', ')" })" } else { 'pre-#37 default' }
         $match = if ($null -eq $l.MatchesTarget) { '' } elseif ($l.MatchesTarget) { ', same settings as target' } else { ', DIFFERENT settings from target' }
         Write-Output "    - $($l.Path) [$tag] $(if ($l.Valid) { 'valid' } else { "invalid: $($l.Error)" })$match"
     }

@@ -127,7 +127,7 @@ if (-not $guard.Allowed) {
 if (-not $location.Overridden -and -not (Test-Path -LiteralPath $configPath) -and -not $IgnoreLegacy.IsPresent) {
     $legacy = @(Find-DailyBriefLegacyRuntimeConfigs -Roots $roots)
     if ($legacy.Count -gt 0) {
-        foreach ($l in $legacy) { Write-Output "  legacy runtime.local.json found: $($l.Path)$(if ($l.Package) { " (private to packaged app $($l.Package))" })" }
+        foreach ($l in $legacy) { Write-Output "  legacy runtime.local.json found: $(Format-DailyBriefLegacyEntry $l)" }
         Fail-Init "LEGACY_RUNTIME_FOUND: this machine already has a runtime config from before Issue #37. Run: pwsh -File `"$(Join-Path $PSScriptRoot 'migrate-runtime.ps1')`" (dry run), then -Apply. To start fresh instead, re-run init with -IgnoreLegacy."
     }
 }
@@ -356,6 +356,15 @@ function Add-Check {
 # Where did the file really land? (A packaged app must not have redirected it.)
 $visibility = Test-DailyBriefRuntimeVisibility -Path $configPath -Roots $roots -Context $context
 $visDetail = "$configPath$(if ($visibility.Notes.Count) { ' - ' + ($visibility.Notes -join '; ') })"
+if ($visibility.Verdict -eq 'virtualized') {
+    # The command must not "succeed" into one app's private storage (the
+    # Issue #37 incident). A file created by this run is removed again.
+    if ($writeState -eq 'CREATED') {
+        Remove-Item -LiteralPath $configPath -Force -ErrorAction SilentlyContinue
+        Fail-Init "VIRTUALIZED_WRITE: $visDetail. The file was removed again. Use the default location (user home) or run init from a normal terminal."
+    }
+    Fail-Init "VIRTUALIZED_WRITE: $visDetail. The previous file is kept as a .bak next to it; use the default location (user home) or run init from a normal terminal."
+}
 switch ($visibility.Verdict) {
     'shared' { Add-Check 'authority visibility' 'PASS' $visDetail }
     'virtualized' { Add-Check 'authority visibility' 'FAIL' $visDetail }

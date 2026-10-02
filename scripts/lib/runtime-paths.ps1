@@ -121,6 +121,9 @@ function Get-DailyBriefMachineRoots {
             AppData         = [string]$sim.app_data
             LocalAppData    = [string]$sim.local_app_data
             PackageFullName = $(if ($sim.PSObject.Properties['package_full_name']) { [string]$sim.package_full_name } else { $null })
+            # { "<path as seen>": "<final path>" }: reproduces a packaged app's
+            # redirected AppData view for tests.
+            Redirects       = $(if ($sim.PSObject.Properties['redirects']) { $sim.redirects } else { $null })
             Simulated       = $true
             Source          = "env:$($script:DailyBriefTestRootsEnvVar)"
         }
@@ -133,6 +136,7 @@ function Get-DailyBriefMachineRoots {
         AppData         = [System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::ApplicationData)
         LocalAppData    = [System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::LocalApplicationData)
         PackageFullName = $null
+        Redirects       = $null
         Simulated       = $false
         Source          = 'os'
     }
@@ -172,25 +176,42 @@ function Find-DailyBriefLegacyRuntimeConfigs {
         package-private  <LocalAppData>/Packages/<package>/LocalCache/Roaming/
                          daily-brief/runtime.local.json - a copy Windows kept
                          private to one packaged (MSIX) app.
+      Each real file is reported once. Inside a packaged app's view the
+      %APPDATA% path can be that app's private copy (same file, verified by its
+      final path); it is then folded into the package-private entry and listed
+      in SeenAs instead of being counted as a second, shared copy.
       Read-only.
     #>
     param([object]$Roots = (Get-DailyBriefMachineRoots))
     $found = New-Object System.Collections.Generic.List[object]
-    if (-not [string]::IsNullOrWhiteSpace($Roots.AppData)) {
-        $p = Join-Path (Join-Path $Roots.AppData $script:DailyBriefLegacyDirName) $script:DailyBriefRuntimeFileName
-        if (Test-Path -LiteralPath $p -PathType Leaf) { $found.Add([pscustomobject]@{ Kind = 'appdata'; Package = $null; Path = $p }) }
-    }
     if (($IsWindows -or $Roots.Simulated) -and -not [string]::IsNullOrWhiteSpace($Roots.LocalAppData)) {
         $packages = Join-Path $Roots.LocalAppData 'Packages'
         if (Test-Path -LiteralPath $packages -PathType Container) {
             foreach ($dir in @(Get-ChildItem -LiteralPath $packages -Directory -ErrorAction SilentlyContinue | Sort-Object Name)) {
                 $p = [System.IO.Path]::Combine($dir.FullName, 'LocalCache', 'Roaming', $script:DailyBriefLegacyDirName, $script:DailyBriefRuntimeFileName)
-                if (Test-Path -LiteralPath $p -PathType Leaf) { $found.Add([pscustomobject]@{ Kind = 'package-private'; Package = $dir.Name; Path = $p }) }
+                if (Test-Path -LiteralPath $p -PathType Leaf) { $found.Add([pscustomobject]@{ Kind = 'package-private'; Package = $dir.Name; Path = $p; SeenAs = @() }) }
             }
+        }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($Roots.AppData)) {
+        $p = Join-Path (Join-Path $Roots.AppData $script:DailyBriefLegacyDirName) $script:DailyBriefRuntimeFileName
+        if (Test-Path -LiteralPath $p -PathType Leaf) {
+            $info = Get-DailyBriefRedirectInfo -Path $p -Roots $Roots
+            $same = if ($info.Redirected) { @($found | Where-Object { [string]::Equals($_.Path, $info.FinalPath, [System.StringComparison]::OrdinalIgnoreCase) }) } else { @() }
+            if ($same.Count) { $same[0].SeenAs = @($same[0].SeenAs) + @($p) }
+            elseif ($info.Redirected) { $found.Add([pscustomobject]@{ Kind = 'package-private'; Package = $info.Package; Path = $info.FinalPath; SeenAs = @($p) }) }
+            else { $found.Insert(0, [pscustomobject]@{ Kind = 'appdata'; Package = $null; Path = $p; SeenAs = @() }) }
         }
     }
     # Unrolled on purpose: callers wrap with @(), so "none found" is an empty array.
     return $found.ToArray()
+}
+
+function Format-DailyBriefLegacyEntry {
+    param([Parameter(Mandatory = $true)][object]$Entry)
+    $s = $Entry.Path
+    if ($Entry.Package) { $s += " (private to packaged app $($Entry.Package)" + $(if (@($Entry.SeenAs).Count) { "; that app's processes see it as $(@($Entry.SeenAs) -join ', ')" } else { '' }) + ")" }
+    return $s
 }
 
 function Get-DailyBriefRuntimeFingerprint {
@@ -347,7 +368,7 @@ function Resolve-DailyBriefRuntime {
         # Explain, never read: a legacy copy may be private to one packaged app.
         $legacy = @(Find-DailyBriefLegacyRuntimeConfigs -Roots $roots)
         if ($legacy.Count -gt 0) {
-            $list = ($legacy | ForEach-Object { if ($_.Package) { "$($_.Path) (private to packaged app $($_.Package))" } else { $_.Path } }) -join '; '
+            $list = ($legacy | ForEach-Object { Format-DailyBriefLegacyEntry $_ }) -join '; '
             $migrate = Join-Path (Join-Path $skillRoot 'scripts') 'migrate-runtime.ps1'
             throw (New-DailyBriefRuntimeError "machine-local runtime config not found at the authority location '$($location.Path)'. Found runtime.local.json at a location used before Issue #37, which is not read any more: $list. Run: pwsh -File `"$migrate`" (dry run, explains what it would copy), then add -Apply.")
         }
@@ -435,3 +456,7 @@ function Resolve-DailyBriefRuntime {
         warnings         = @($warnings)
     }
 }
+
+# OS glue used by the legacy scan (final-path checks). Loading it defines
+# functions only; native helpers compile on first use.
+. (Join-Path $PSScriptRoot 'machine-context.ps1')

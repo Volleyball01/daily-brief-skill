@@ -16,6 +16,13 @@
     Get-DailyBriefExecutionContext   packaged / unpackaged / not-applicable /
                                      unknown, from the OS (GetCurrentPackage-
                                      FullName), not from guessing the vendor.
+                                     Informational only: verified on a real
+                                     machine, processes started by a packaged
+                                     app can report "unpackaged" yet still see
+                                     its private AppData copies.
+    Get-DailyBriefRedirectInfo       the reliable signal: the final path of an
+                                     existing file (inside a package's
+                                     LocalCache = private copy).
     Test-DailyBriefWriteTarget       refuse to write runtime state into a
                                      redirected folder from a packaged process.
     Test-DailyBriefRuntimeVisibility after writing: where did the bytes go
@@ -111,8 +118,21 @@ function Test-DailyBriefWriteTarget {
 }
 
 function Get-DailyBriefFinalPath {
-    # Where the OS says an open file really is (Windows); $null elsewhere.
-    param([Parameter(Mandatory = $true)][string]$Path)
+    <#
+      Where the OS says an open file really is (Windows); $null elsewhere.
+      This, not package identity, is the reliable signal: on a real machine a
+      process started by a packaged app can report "unpackaged" and still see
+      that app's private AppData copy at the plain %APPDATA% path. Simulated
+      roots may map paths to redirected final paths ("redirects") so tests
+      can reproduce that view.
+    #>
+    param([Parameter(Mandatory = $true)][string]$Path, [object]$Roots = $null)
+    if ($null -ne $Roots -and $Roots.Simulated -and $null -ne $Roots.Redirects) {
+        foreach ($p in $Roots.Redirects.PSObject.Properties) {
+            if ([string]::Equals($p.Name, $Path, [System.StringComparison]::OrdinalIgnoreCase)) { return [string]$p.Value }
+        }
+        return $Path
+    }
     if (-not (Initialize-DailyBriefNative)) { return $null }
     $fs = $null
     try {
@@ -131,6 +151,15 @@ function Get-DailyBriefFinalPath {
     finally {
         if ($fs) { $fs.Dispose() }
     }
+}
+
+function Get-DailyBriefRedirectInfo {
+    # { FinalPath, Redirected, Package }: is this path really a packaged
+    # app's private copy (final path inside Packages\<package>\LocalCache)?
+    param([Parameter(Mandatory = $true)][string]$Path, [object]$Roots = $null)
+    $final = Get-DailyBriefFinalPath -Path $Path -Roots $Roots
+    $m = if ($final) { [regex]::Match($final, '[\\/]Packages[\\/]([^\\/]+)[\\/]LocalCache[\\/]') } else { $null }
+    return [pscustomobject]@{ FinalPath = $final; Redirected = [bool]($m -and $m.Success); Package = $(if ($m -and $m.Success) { $m.Groups[1].Value } else { $null }) }
 }
 
 function Find-DailyBriefAppBrowser {
@@ -168,11 +197,11 @@ function Test-DailyBriefRuntimeVisibility {
         [object]$Roots = (Get-DailyBriefMachineRoots),
         [object]$Context = (Get-DailyBriefExecutionContext -Roots $Roots)
     )
-    $final = Get-DailyBriefFinalPath -Path $Path
+    $info = Get-DailyBriefRedirectInfo -Path $Path -Roots $Roots
+    $final = $info.FinalPath
     $notes = New-Object System.Collections.Generic.List[string]
-    $redirected = $false
+    $redirected = $info.Redirected
     if ($final) {
-        if ($final -match '[\\/]Packages[\\/][^\\/]+[\\/]LocalCache[\\/]') { $redirected = $true }
         $full = [System.IO.Path]::GetFullPath($Path)
         if (-not $redirected -and -not [string]::Equals($final, $full, [System.StringComparison]::OrdinalIgnoreCase)) {
             $notes.Add("the OS reports the file at '$final' (a link or junction in the path)")
@@ -180,7 +209,8 @@ function Test-DailyBriefRuntimeVisibility {
     }
     $guard = Test-DailyBriefWriteTarget -Path $Path -Roots $Roots -Context $Context
     if ($redirected -or -not $guard.Allowed) {
-        return [pscustomobject]@{ Verdict = 'virtualized'; FinalPath = $final; Packaged = $Context.Packaged; Notes = @($notes) + @("the file is private to a packaged app and not visible to other processes") }
+        $where = if ($redirected) { "the OS stored it at '$final', private to packaged app '$($info.Package)'" } else { "the file is private to a packaged app" }
+        return [pscustomobject]@{ Verdict = 'virtualized'; FinalPath = $final; Packaged = $Context.Packaged; Notes = @($notes) + @("$where and not visible to other processes") }
     }
     switch ($Context.Packaged) {
         'packaged' { $notes.Add("written from inside packaged app '$($Context.PackageFullName)'; the target is outside the folders Windows redirects, so other processes see the same file") }

@@ -269,9 +269,9 @@ function Get-Health {
         $code = $LASTEXITCODE
         $message = if ($code -eq 0) { "" } else { [string](@($out | Where-Object { $_ -match 'RUNTIME_CONFIG_ERROR' }) + $out + "")[0] }
         $status = if ($code -eq 0) { "ok" }
+            elseif ($stage -eq "sender" -and $runtime.core.status -ne "ok") { "unknown" }
             elseif ($message -match 'location used before Issue #37') { "attention" }
             elseif ($message -match 'runtime config not found|cannot determine the user home directory') { "unknown" }
-            elseif ($stage -eq "sender" -and $runtime.core.status -ne "ok") { "unknown" }
             else { "attention" }
         $runtime[$stage] = [ordered]@{ ok = ($code -eq 0); status = $status; message = $message }
     }
@@ -295,10 +295,19 @@ function Get-Health {
 # Structured Environment Doctor report (scripts/doctor.ps1, schema
 # daily-brief/doctor@1). Read-only; the Phase C environment page renders it.
 function Get-Doctor {
-    $out = @(& pwsh -NoProfile -File $Doctor -Json -ConfigRoot $ConfigRoot 2>&1 | ForEach-Object { [string]$_ })
-    try { $report = ($out -join "`n") | ConvertFrom-Json -AsHashtable -ErrorAction Stop }
-    catch { return (New-Result 500 ([ordered]@{ ok = $false; code = "doctor_failed"; message = "环境检查没有完成：$(($out | Select-Object -Last 1))" })) }
-    return (New-Result 200 ([ordered]@{ ok = $true; report = $report }))
+    # Through a UTF-8 file, not stdout: a child's console output is decoded
+    # with the console code page, which garbles the Chinese report when the
+    # server runs from the launcher (verified on Windows).
+    $file = Join-Path ([IO.Path]::GetTempPath()) ("daily-brief-doctor-" + [guid]::NewGuid().ToString("N") + ".json")
+    try {
+        $out = @(& pwsh -NoProfile -File $Doctor -OutFile $file -ConfigRoot $ConfigRoot 2>&1 | ForEach-Object { [string]$_ })
+        try { $report = [IO.File]::ReadAllText($file, $Utf8NoBom) | ConvertFrom-Json -AsHashtable -ErrorAction Stop }
+        catch { return (New-Result 500 ([ordered]@{ ok = $false; code = "doctor_failed"; message = "环境检查没有完成：$(($out | Select-Object -Last 1))" })) }
+        return (New-Result 200 ([ordered]@{ ok = $true; report = $report }))
+    }
+    finally {
+        Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+    }
 }
 
 function Invoke-Save {

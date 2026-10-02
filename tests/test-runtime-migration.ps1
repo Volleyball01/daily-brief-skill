@@ -244,6 +244,36 @@ New-Item -ItemType Directory -Force -Path (Split-Path -Parent `$plan.Target) | O
     Assert-True ($null -ne $j -and $j.machine_id -eq 'override' -and $j.local_config.authority -eq $m.Authority) "Case 14: the override must win and the authority must still be reported"
     $env:DAILY_BRIEF_RUNTIME_CONFIG = $null
 
+    Write-Output "[Case 16] redirected view (real-machine finding): %APPDATA% copy that is really a packaged app's private file counts once"
+    # On the reference machine an unpackaged process started by a packaged
+    # app saw that app's private copy at the plain %APPDATA% path (same file).
+    $m = New-Machine "c16"
+    $pkg = "ExampleAgent_1.0.0.0_x64__abcdefghijk"
+    $private = Get-PackagePrivatePath $m $pkg
+    Write-Runtime $private $m.Data -MachineId "private"
+    New-Item -ItemType Directory -Path (Split-Path -Parent $m.Legacy) -Force | Out-Null
+    Copy-Item -LiteralPath $private -Destination $m.Legacy
+    $roots = Get-Content -LiteralPath $env:DAILY_BRIEF_TEST_ROOTS -Raw | ConvertFrom-Json
+    $roots | Add-Member -NotePropertyName redirects -NotePropertyValue ([pscustomobject]@{ $m.Legacy = $private })
+    [System.IO.File]::WriteAllText($env:DAILY_BRIEF_TEST_ROOTS, ($roots | ConvertTo-Json -Depth 4), $utf8NoBom)
+    $j = (Invoke-Child $migrateScript @("-Json")).Text | ConvertFrom-Json
+    Assert-True (@($j.legacy).Count -eq 1 -and $j.legacy[0].kind -eq 'package-private' -and $j.legacy[0].path -eq $private -and @($j.legacy[0].seen_as) -contains $m.Legacy) "Case 16: the view and the private file must be one legacy entry. $($j | ConvertTo-Json -Depth 5 -Compress)"
+    $r = Invoke-Child $resolveScript
+    Assert-True ($r.Text -match "that app's processes see it as" -and $r.Text -match [regex]::Escape($m.Legacy)) "Case 16: the resolver must explain the view. $($r.Text)"
+
+    Write-Output "[Case 17] a write that the OS redirects into private storage is rolled back and fails"
+    $m = New-Machine "c17"
+    $roots = Get-Content -LiteralPath $env:DAILY_BRIEF_TEST_ROOTS -Raw | ConvertFrom-Json
+    $fakeFinal = Get-PackagePrivatePath $m "ExampleAgent_1.0.0.0_x64__abcdefghijk"
+    $roots | Add-Member -NotePropertyName redirects -NotePropertyValue ([pscustomobject]@{ $m.Authority = $fakeFinal })
+    [System.IO.File]::WriteAllText($env:DAILY_BRIEF_TEST_ROOTS, ($roots | ConvertTo-Json -Depth 4), $utf8NoBom)
+    $r = Invoke-Child $initScript @("-NonInteractive", "-DataRoot", $m.Data, "-NoEmail")
+    Assert-True ($r.ExitCode -eq 2 -and $r.Text -match 'VIRTUALIZED_WRITE' -and $r.Text -match 'removed again') "Case 17: a redirected write must fail as VIRTUALIZED_WRITE. $($r.Text)"
+    Assert-True (-not (Test-Path -LiteralPath $m.Authority)) "Case 17: the redirected file must be removed, not left looking like success"
+    Write-Runtime $m.Legacy $m.Data
+    $r = Invoke-Child $migrateScript @("-Apply")
+    Assert-True ($r.ExitCode -eq 1 -and $r.Text -match 'MIGRATION_STATE: failed' -and $r.Text -match 'removed again' -and -not (Test-Path -LiteralPath $m.Authority)) "Case 17: a redirected migration copy must be removed and reported failed. $($r.Text)"
+
     Write-Output "[Case 15] a broken test seam fails closed"
     $env:DAILY_BRIEF_TEST_ROOTS = "relative\roots.json"
     $r = Invoke-Child $resolveScript
