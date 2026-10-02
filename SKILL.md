@@ -321,7 +321,7 @@ In addition to the daily morning brief, this skill supports two periodic review 
 
 ### Weekly Recap
 
-- **Trigger**: every Sunday 21:00 in the active config timezone (independent cron job, active)
+- **Trigger**: desired schedule from `recap.weekly.schedule` in canonical config timezone; obey `recap.weekly.enabled` before any side effects. External scheduler state is unknown until inspected.
 - **Runtime instruction file**: `prompt/weekly-runtime.md`
 - **Maintenance design file**: `prompt/weekly-recap.md`
 - **Path resolver**: `scripts/list-weekly-brief-paths.ps1`
@@ -331,19 +331,19 @@ In addition to the daily morning brief, this skill supports two periodic review 
 
 ### Monthly Recap
 
-- **Trigger**: 1st of each month 00:05 in the active config timezone (independent cron job, active)
+- **Trigger**: desired schedule from `recap.monthly.schedule`; obey `recap.monthly.enabled`.
 - **Instruction file**: `prompt/monthly-recap.md`
 - **Design doc**: `docs/monthly-recap-design.md`
 - **Input**: all daily briefs + weekly recaps from the previous month
 - **Output**: `YYYY-MM-月度回顾.md`, saved to `<runtime.output.root>/YYYY-MM/`
-- **Time constraint**: must complete by 00:50 in the active config timezone; abort on timeout, no partial output, no retry
-- **Archive**: auto-archived at 01:00 in the active config timezone by the monthly archive task (`prompt/monthly-archive.md`)
+- **Time constraint**: derive the deadline from `recap.archive.schedule.time` minus 10 minutes in config timezone (also when archive is disabled); abort on timeout, no partial output, no retry. No separate deadline authority.
+- **Archive**: desired archive schedule and enabled flag come from `recap.archive`; configuration does not verify external task execution.
 
 All weekly/monthly date and time decisions use the `timezone` field of the active canonical `config/daily-brief.config.json`; no fixed JST assumption.
 
 ### Monthly Archive
 
-- **Trigger**: 1st of each month 01:00 in the active config timezone (independent cron job)
+- **Trigger**: desired schedule from `recap.archive.schedule`; obey `recap.archive.enabled` before resolving runtime or moving directories.
 - **Instruction file**: `prompt/monthly-archive.md`
 - **Input**: previous month's `<runtime.output.root>/YYYY-MM/` directory (contains daily briefs, weekly recaps, monthly recaps)
 - **Output**: entire directory moved to `<runtime.output.archive_root>/YYYY-MM/`; INDEX.md generated
@@ -367,13 +367,13 @@ All weekly/monthly date and time decisions use the `timezone` field of the activ
 ### Cron Job Reference
 
 - `设计参考/` holds historical point-in-time snapshots of platform task configurations (per-platform subfolders) and the earlier per-Agent assignments; reference only, not live data and not part of this contract — see `设计参考/README.md`.
-- Production daily entries are the four stage prompts (`prompt/collector-runtime.md`, `prompt/writer-sender-runtime.md`, `prompt/gpt-supervisor-runtime.md`, `prompt/recovery-policy.md`) + `config/daily-runtime.config.json`. The alternative "one full run" mode for a strong Agent is `prompt/full-run.md`: one session applies the Collector and Writer/Sender rules and writes the same evidence / status, so recovery (and Supervisor, if deployed) still apply; it has no config of its own (`docs/deployment-modes.md`). `prompt/daily-runtime.md` (single-stage) and `prompt/prompt.md` (full maintenance prompt) are legacy entries kept for single-run / debugging use; they read the same config keys.
+- Production daily entries are the four stage prompts (`prompt/collector-runtime.md`, `prompt/writer-sender-runtime.md`, `prompt/gpt-supervisor-runtime.md`, `prompt/recovery-policy.md`) + `config/daily-brief.config.json`. The alternative "one full run" mode for a strong Agent is `prompt/full-run.md`: one session applies the Collector and Writer/Sender rules and writes the same evidence / status, so recovery (and Supervisor, if deployed) still apply; it has no config of its own (`docs/deployment-modes.md`). `prompt/daily-runtime.md` (single-stage) and `prompt/prompt.md` (full maintenance prompt) are legacy entries kept for single-run / debugging use; they read the same config keys.
 - The intended weekly runtime entry is `prompt/weekly-runtime.md` + `scripts/list-weekly-brief-paths.ps1`.
 - Proposed weekly/monthly task specs and runtime sync notes: `docs/proposed-cron-jobs.md` (written in one platform's job format as an example; adapt to the platform you use)
 
 ## Profile Switching
 
-Daily Brief supports 3 switchable profiles (`japan-osaka` / `china-home` / `china-suzhou`). Each profile is a directory under `config/profiles/<id>/` holding complete snapshots of both canonical configs (`daily-brief.config.json` + `daily-runtime.config.json`); switching overwrites the canonicals with the snapshot, no merge logic.
+Daily Brief supports 3 switchable profiles (`japan-osaka` / `china-home` / `china-suzhou`). Each profile is a directory under `config/profiles/<id>/` holding one complete snapshot of the canonical config (`daily-brief.config.json`); switching overwrites the canonical with the snapshot, no merge logic.
 
 - Switch entry: `pwsh -File scripts/switch-profile.ps1 -Profile <id>` (validate → temp backup → replace both canonicals → verify `profile.id` + byte equality → rollback on failure). The backup is transaction-only and removed on success; git owns permanent history (`config/profiles/.backup/` is gitignored).
 - Canonicals after a switch are byte-identical to the profile snapshot; do not hand-edit profile metadata.

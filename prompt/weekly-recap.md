@@ -23,7 +23,7 @@
 ### 天气提取
 
 1. 遍历本周已读取的每份日报，从天气段落提取：日期、地点、天气状况、气温、降水摘要、警报、带伞建议。
-2. 先用 `scripts/resolve-display-area-map.ps1`（无参数）取得稳定映射：该脚本聚合 `config/profiles/*/daily-runtime.config.json` 全部 Profile 的 `weather.locations[]`，输出 `display_area -> location`（同一地点被多个 Profile 声明时仍为单条映射，`profiles[]` 列全）。Profile 可能在一周中切换，不能只用当前 canonical config 的 locations 映射。
+2. 先用 `scripts/resolve-display-area-map.ps1`（无参数）取得稳定映射：该脚本聚合 `config/profiles/*/daily-brief.config.json` 全部 Profile 的 `weather.locations[]`，输出 `display_area -> location`（同一地点被多个 Profile 声明时仍为单条映射，`profiles[]` 列全）。Profile 可能在一周中切换，不能只用当前 canonical config 的 locations 映射。
 3. 每份日报的 `## 今日天气` 下可能有 1..N 个 `### <display_area>` block，每个 block 提取一条记录；`location` 字段取映射中与该 block 标题一致的 `display_area` 对应的 `location` 值。映射的 `conflicts`（同一 display_area 被不同 Profile 映射到不同 location）不得猜测：跳过该 block 并在周报维护备注中标记冲突。无法对应时跳过该 block。
 4. 如果某日日报中的天气信息足够详细（至少包含天气状况和气温），直接使用日报内容，不重新搜索。
 5. 如果某日日报缺失或天气信息明显不足（如"数据暂无法获取"），跳过该日并在周报中标记缺失；不重新搜索天气。

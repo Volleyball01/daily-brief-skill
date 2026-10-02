@@ -16,7 +16,7 @@
    pwsh -NoProfile -File "<skill_root>/scripts/resolve-runtime.ps1" -Stage writer
    ```
    执行环境不可靠回传 stdout 时追加 `-OutFile "<唯一临时 JSON 路径>"` 再读取。退出码非 0 或输出 `RUNTIME_CONFIG_ERROR`：立即停止并报告原文；不得猜测路径、不得回退历史路径、不得自建替代目录。
-3. 读取 `config/daily-runtime.config.json`。用户偏好与运行参数只来自 config（登记在 `scripts/settings/config-rules.json` 的 `preferences`），按键名使用，不自行设定数值。
+3. 读取 `config/daily-brief.config.json`。用户偏好与运行参数只来自 config（登记在 `scripts/settings/config-rules.json` 的 `preferences`），按键名使用，不自行设定数值。
 4. 用 config 的 `timezone` 确定唯一本地日期；之后所有日期字段都用这一个日期。
 5. 如果当天状态已经是 `email_sent=true`：什么都不做，结束。
 
