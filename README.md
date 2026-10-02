@@ -70,6 +70,40 @@ pwsh -File .\scripts\switch-profile.ps1 -Profile china-home
 
 Run outside the daily 08:00–08:30 window (measured in the active config timezone). `switch-profile.ps1` is a manual, low-frequency operation: never run it concurrently (two simultaneous switches can overwrite each other mid-swap); run one switch at a time and let it finish. Only `profile.*`, `timezone`, `validator_timezone_id`, and `weather.locations[]` differ between profiles; the switch is verified byte-for-byte against the snapshot and rolls back on failure.
 
+## Daily Brief 设置（Issue #18）
+
+在 skill 根目录双击 **`Daily Brief 设置.cmd`**，会打开一个设置窗口（Chrome 应用窗口；没有 Chrome 时用 Edge），自动关联本项目的 `config/`，不需要选择文件夹。需要 PowerShell 7（`pwsh`），不需要 Node.js / Python / 安装。重复双击会打开同一个服务的新窗口（每个 config 只运行一个服务）；关闭其中一个窗口不影响其他窗口，最后一个窗口关闭几秒后后台服务自动退出，窗口异常消失时约 3 分钟后退出。
+
+窗口分三层：
+
+- **日常设置**：当前环境（`japan-osaka` / `china-home` / `china-suzhou`）一键切换；用人话列出每天会收到什么（天气地点、新闻条数、深度阅读、邮件发送、兜底检查）。
+- **偏好设置**：新闻地区优先顺序、优先参考的新闻来源、邮件标题（预览按当前环境时区的「今天」）、当前环境的天气附近参考地名。每项说明会影响什么，以及是「所有环境通用」还是「仅当前环境」。
+- **工程状态**：配置一致性、本机运行配置（runtime contract）、邮件发送工具、Agent 分工、发送门禁、设置备份、`config/` 的 Git 状态。只显示健康状态，分四级：正常 / 需要注意 / 无法确认 / 异常。「异常」只用于设置窗口自己负责的 `config/` 一致性；本机运行配置和邮件工具是从设置窗口这个进程检查的，读不到时显示「无法确认」，读到但有问题时显示「需要注意」，都不代表 Daily Brief 实际运行失败（例如在 Claude 打包环境里初始化的 `runtime.local.json`，普通 Windows 进程可能看不到，见 Issue #37）。需要修改时交给 Agent。
+
+窗口不提供 raw JSON 编辑。新闻条数、时效、深度阅读、自动发送等规则同时写在运行流程（`prompt/collector-runtime.md` 等）和 `tests/test-daily-brief-optimization.ps1` 里，在窗口中只展示、不直接修改。窗口里的「让 Agent 帮我调整」会说明原因，并生成一份修改请求（附当前设置），复制后粘贴到你自己的 Agent 对话里；不调用任何 API。
+
+### 保存与切换的安全规则
+
+- **只经本机服务写入**：`scripts/settings/settings-server.ps1` 只监听 `127.0.0.1` 随机端口，API 需要窗口 URL 里的一次性 token，并校验 `Host`；只能写入 `config/` 下已有的两份 canonical 和 `config/profiles/<id>/` 快照。
+- **Profile 同步**：共享字段写入 canonical 和全部 `config/profiles/*/` 快照；`profile.*`、`timezone`、`validator_timezone_id`、`weather.locations[]` 只写入 canonical 和当前 Profile 快照（与 `switch-profile.ps1` 的约定一致，切换后修改不会丢失）。
+- **外部修改保护**：窗口载入后若任何配置文件被别处改过（SHA-256 不一致），保存和切换都会被拒绝，提示重新载入；窗口重新获得焦点时会自动检查。
+- **先校验再写**：修改先写到临时副本并通过 `validate-config.ps1`（规则 + canonical/快照一致性），不通过则磁盘不变。
+- **备份 + 回滚**：写入前把每个将被覆盖的文件备份到 `config/.backup/<YYYY-MM-DD-HHmmss>/<相对路径>.<YYYY-MM-DD-HHmmss>.bak`；写入、逐字节回读、再次校验，任一步失败就从备份恢复全部文件。`config/.backup/` 已 gitignore，可随时清理。
+- **最小改动**：只替换被修改值在原文中的位置，保留缩进、换行符和内联数组写法，`git diff` 只出现真正改动的行。
+- **切换环境**：调用 `scripts/switch-profile.ps1`（校验 → 事务备份 → 替换 → 逐字节验证 → 失败回滚）。切换前先确认 canonical 与当前快照一致，避免切换覆盖掉未同步的修改；切换后再跑一次 `validate-config.ps1`。
+- **运行窗口**：每日 08:00–08:30（当前配置时区）内不允许保存或切换，包含 08:30 整分钟（08:30 兜底检查 `recover-daily-brief.ps1` 启动时读取配置），08:31 起恢复。
+
+### 校验规则与命令行
+
+校验规则只有一份：`scripts/settings/config-rules.json`（类型、范围、必填、枚举、字段间约束如 `count_min ≤ count_target ≤ count_max`、搜索预算安全线、`time_budget.active_profile` 必须是 enabled 的 profile、`selection_priority` ⊆ `topic_queries`、不得含机器绝对路径或疑似密钥字段等）。设置窗口用 `scripts/settings/engine.js` 即时提示，`scripts/validate-config.ps1` 在命令行和每次写入前后执行同一份规则：
+
+```powershell
+pwsh -File .\scripts\validate-config.ps1                       # 校验 config/：两份 canonical + 全部 Profile 快照 + 一致性
+pwsh -File .\scripts\validate-config.ps1 -ConfigPath <文件>      # 只校验单个文件
+```
+
+输出 `CONFIG_VALIDATION: PASS` / `FAIL`（exit 0 / 1；规则文件无法加载等用法错误 exit 2）。命令行另外检查 `validator_timezone_id` 是否为本机 .NET 可识别的时区 ID。
+
 Formal delivery requires:
 
 - validator `PASS` (hard gate)
@@ -161,6 +195,8 @@ See `docs/four-stage-runtime-design.md` for full design details.
 
 - `SKILL.md`: skill contract, delivery gate, review policy, and failure policy.
 - `config/daily-brief.config.json`: timezone, evidence, weather/news/deep-reading budgets, validator/email contracts, self-check settings, and compatible reviewer fields (no machine paths).
+- `Daily Brief 设置.cmd` + `scripts/settings/`: the settings window (Issue #18) — local-only server (`settings-server.ps1`), UI, config engine, and `config-rules.json` (the single copy of the config validation rules).
+- `scripts/validate-config.ps1`: command-line config validator using the panel's rules, plus canonical/profile-snapshot consistency.
 - `scripts/init-runtime.ps1`: one-time, repeatable machine initialization for `runtime.local.json`.
 - `scripts/resolve-runtime.ps1` / `scripts/lib/runtime-paths.ps1`: local runtime contract — resolves every machine path or fails closed.
 - `runtime.local.example.json`: template of the machine-local runtime file (the real file is never committed).
@@ -221,6 +257,10 @@ pwsh -File .\tests\test-knowledge-append.ps1
 pwsh -File .\tests\test-knowledge-validate.ps1
 pwsh -File .\tests\test-runtime-paths.ps1
 pwsh -File .\tests\test-no-machine-paths.ps1
+pwsh -File .\tests\test-config-panel.ps1
+pwsh -File .\tests\test-settings-server.ps1
+pwsh -File .\tests\test-settings-engine.ps1
+pwsh -File .\scripts\validate-config.ps1
 git diff --check
 ```
 
