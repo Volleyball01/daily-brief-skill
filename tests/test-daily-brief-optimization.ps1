@@ -72,7 +72,7 @@ try {
     Assert-True ($config.deep_reading.initial_query_limit -le $config.deep_reading.query_limit) "deep_reading.initial_query_limit must be <= query_limit."
     Assert-True ($config.deep_reading.candidate_limit -ge 1) "deep_reading.candidate_limit must be >= 1."
     # time_budget: active profile is relaxed (stable mode, no time limit)
-    Assert-True ($config.time_budget.active_profile -eq "relaxed") "time_budget.active_profile must be 'relaxed' for stable agent-a controller."
+    Assert-True ($config.time_budget.active_profile -eq "relaxed") "time_budget.active_profile must be 'relaxed' (stable default)."
     Assert-True ($config.time_budget.profiles.relaxed.enabled -eq $true) "time_budget profile 'relaxed' must be selectable."
     Assert-True (-not ($config.time_budget.profiles.relaxed.PSObject.Properties.Name -contains "after_weather_news")) "relaxed profile must not define cutoff rules."
     Assert-True (-not ($config.time_budget.profiles.relaxed.PSObject.Properties.Name -contains "after_deep_reading")) "relaxed profile must not define after_deep_reading rules."
@@ -81,18 +81,19 @@ try {
     Assert-True ($config.time_budget.profiles.strict.after_weather_news.no_new_deep_reading_search_after_seconds -eq 120) "strict no_new_deep_reading_search threshold must be 120."
     Assert-True ($config.time_budget.profiles.strict.after_weather_news.skip_deep_reading_after_seconds -eq 160) "strict skip_deep_reading threshold must be 160."
     Assert-True ($config.time_budget.profiles.strict.after_deep_reading.always_enter_writing -eq $true) "strict always_enter_writing must be true."
-    # main_controller: agent-a permanent controller, no model hardcode
-    Assert-True ($config.main_controller.agent_id -eq "agent-a") "Main controller agent_id must be agent-a."
-    Assert-True ($null -eq $config.main_controller.model) "Main controller model must be null (uses agent default)."
+    # main_controller: gate semantics only. Who runs the brief is decided by the
+    # user's Agent platform tasks (docs/deployment-modes.md), so config carries
+    # no executor metadata (removed in PR #41: it routed nothing and went stale).
+    foreach ($k in @("agent_id", "agent_name", "model", "role")) { Assert-True (-not ($config.main_controller.PSObject.Properties.Name -contains $k)) "main_controller.$k is stale executor metadata and must not be in config." }
     Assert-True ($config.main_controller.self_check_required -eq $true) "Controller self-check must be required."
     Assert-True ($config.main_controller.delivery_reason_on_pass -eq "validator_pass_controller_self_check_pass") "Self-check pass delivery reason must be controller-based."
     # writer_pipeline must exist and current production mode is inline
     Assert-True ($null -ne $config.writer_pipeline) "writer_pipeline config must exist."
     Assert-True ($config.writer_pipeline.mode -in @("inline", "pipeline")) "writer_pipeline.mode must be inline or pipeline."
     Assert-True ($config.writer_pipeline.mode -eq "inline") "Current production writer_pipeline.mode must be inline."
-    Assert-True ($config.writer_pipeline.primary_writer.agent_id -eq "agent-a") "Primary writer agent_id must be agent-a for pipeline fallback configuration."
+    Assert-True (-not [string]::IsNullOrWhiteSpace([string]$config.writer_pipeline.primary_writer.agent_id)) "Primary writer agent_id must be configured for the optional pipeline mode."
     Assert-True ($null -eq $config.writer_pipeline.primary_writer.model) "Primary writer model must be null (uses agent default)."
-    Assert-True ($config.writer_pipeline.fallback_writer.agent_id -eq "agent-c") "Fallback writer agent_id must be agent-c for pipeline fallback configuration."
+    Assert-True (-not [string]::IsNullOrWhiteSpace([string]$config.writer_pipeline.fallback_writer.agent_id)) "Fallback writer agent_id must be configured for the optional pipeline mode."
     Assert-True ($null -eq $config.writer_pipeline.fallback_writer.model) "Fallback writer model must be null (uses agent default)."
     Assert-True ($config.writer_pipeline.controller_self_writing.enabled -eq $true) "Controller self-writing mode must be enabled."
     Assert-True ($config.reviewer.required -eq $false) "Routine reviewer must not be required."
@@ -108,7 +109,7 @@ try {
     Assert-True ($config.reviewer.polling.total_timeout_seconds -eq 180) "Reviewer polling total_timeout_seconds must be 180."
     Assert-True (-not ($config.reviewer.PSObject.Properties.Name -contains "audit_skills")) "Routine reviewer audit_skills should be removed from active config."
     Assert-True ($config.reviewer.max_fix_rounds -eq 0) "Routine reviewer max_fix_rounds must be 0."
-    Assert-True ($config.self_check.agent_id -eq "agent-a") "Self-check agent must be agent-a (controller self-check)."
+    Assert-True (-not ($config.self_check.PSObject.Properties.Name -contains "agent_id")) "self_check.agent_id is stale executor metadata (the self-check is done by the Agent running the stage)."
     Assert-True ($config.self_check.forbid_new_search -eq $true) "Self-check must forbid new searches."
     Assert-True ($config.self_check.forbid_subagents -eq $true) "Self-check must forbid subagents."
     Assert-True ($config.self_check.forbid_full_rewrite -eq $true) "Self-check must forbid full rewrites."
@@ -137,7 +138,7 @@ try {
     Assert-True ($config.recovery.enabled -is [bool]) "recovery.enabled must be a boolean preference."
     Assert-True (-not ($config.recovery.PSObject.Properties.Name -contains "time")) "recovery.time moved to schedule.recovery (one source for the recovery time)."
     Assert-True ($config.schedule.recovery -match '^([01][0-9]|2[0-3]):[0-5][0-9]$') "schedule.recovery must be HH:mm."
-    Assert-True ($config.recovery.agent_id -eq "minimax") "Recovery agent must be minimax."
+    Assert-True (-not ($config.recovery.PSObject.Properties.Name -contains "agent_id")) "recovery.agent_id is stale executor metadata (the platform task decides who runs recovery)."
     Assert-True ($config.recovery.delete_status_on_success -eq $true) "Recovery must delete status on success."
     Assert-True ($config.recovery.keep_status_on_failure -eq $true) "Recovery must keep status on failure."
     Assert-True ($config.recovery.notify_on_failure -eq $true) "Recovery must notify on failure."
@@ -145,6 +146,10 @@ try {
     # Previously loaded from 设计参考/cron-jobs.json, which was archived in commit
     # 7a24002 ("归档旧设计参考"). The reference is embedded so this test runs from a
     # clean checkout without any stub file.
+    # Historical, platform-specific fixture (the HanaAgent job layout of that time,
+    # with its executor agent ids). It documents the archived reference only; it is
+    # not the deployment contract - who runs each stage is decided by the user's
+    # platform tasks (SKILL.md Roles, docs/deployment-modes.md).
     $cronReference = @'
 {
   "nextNum": 69,
@@ -328,7 +333,7 @@ try {
     Assert-True ($prompt -match '不得继续打开候选页来比较更好的一条') "Prompt must forbid quota-filling searches."
 
     # New agent roles
-    Assert-True ($prompt -match 'Agent A（agent-a）') "Prompt main controller must be agent-a."
+    Assert-True ($prompt -match '主控 controller = 执行本任务的 Agent' -and $prompt -notmatch 'agent-a|Agent A') "Prompt must define the controller as the executing Agent, without naming one."
     Assert-True ($prompt -notmatch 'MiniMax M2\.7|GLM-5\.1|Qwen 3\.6 Plus') "Prompt must not hardcode model names."
     Assert-True ($prompt -match 'config\.writer_pipeline\.mode') "Prompt must reference config-driven writer mode instead of hardcoding fallback writer."
     Assert-True ($prompt -match '不启动 reviewer 子代理') "Prompt must forbid routine reviewer subagents."
@@ -352,7 +357,7 @@ try {
     Assert-True ($prompt -match "不重新搜索") "Prompt must forbid self-check searches."
     Assert-True ($prompt -match "不启动子代理") "Prompt must forbid self-check subagents."
     Assert-True ($prompt -match "不重写全文") "Prompt must forbid full rewrite during self-check."
-    Assert-True ($prompt -match "<hana-background-result>") "Prompt must define future fallback passive wait protocol."
+    Assert-True ($prompt -match "被动等待运行平台的子代理完成通知") "Prompt must define future fallback passive wait protocol."
     Assert-True ($prompt -match "不得连续检查状态") "Prompt must forbid continuous status checks in fallback."
     Assert-True ($prompt -match "不连续重试") "Prompt must forbid retry loops."
 
@@ -405,13 +410,13 @@ try {
     Assert-True ($skill -match 'weather\.jsonl') "Skill must mention weather.jsonl."
 
     # New agent roles
-    Assert-True ($skill -match 'Main controller:.*Agent A|Main controller:.*agent-a') "Skill main controller must be agent-a."
+    Assert-True ($skill -match '### Roles' -and $skill -match 'decided by the scheduled tasks the user creates on their own Agent platform') "Skill must define stages by role and leave the executor to the platform tasks."
     Assert-True ($skill -match 'Routine daily reviewer: none') "Skill must remove routine reviewer."
     Assert-True ($skill -match 'Writing mode follows `writer_pipeline\.mode`') "Skill must make writing mode config-driven."
     Assert-True ($skill -match 'In `inline` mode, the controller writes') "Skill must define inline writing mode."
     Assert-True ($skill -match 'In `pipeline` mode') "Skill must define pipeline writer mode."
     Assert-True ($skill -match 'controller self-writing') "Skill must define controller self-writing."
-    Assert-True ($skill -match 'current production controller') "Skill must state agent-a is current production controller."
+    Assert-True ($skill -notmatch 'Agent A|Agent B|Agent C|agent-a|agent-c|minimax|WorkBuddy|HanaAgent') "Skill (Core contract) must not bind roles to a specific Agent or platform."
     Assert-True ($skill -notmatch 'GPT-5\.x') "Skill must not reference old GPT-5.x reservation."
     Assert-True ($skill -notmatch 'agent-a as a reviewer') "Skill must not require agent-a as reviewer."
 
@@ -422,7 +427,7 @@ try {
     Assert-True ($skill -match 'Polish complete \+ self-check PASS') "Skill must allow send after polish and self-check pass."
 
     # Waiting strategy
-    Assert-True ($skill -match '<hana-background-result>') "Skill must specify passive fallback waiting."
+    Assert-True ($skill -match 'wait passively for the platform''s subagent completion notification') "Skill must specify passive fallback waiting."
     Assert-True ($skill -match "do not check status repeatedly") "Skill must forbid repeated status checks."
     Assert-True ($skill -match "explicit timeout") "Skill must require explicit timeout before status checks."
 
@@ -537,7 +542,7 @@ try {
     Assert-True ($callGuide -match "--markdown") "Call guide must use --markdown."
     Assert-True ($callGuide -notmatch "(?<!-)-Subject") "Call guide must not use single-dash -Subject."
     Assert-True ($callGuide -match "validator 是硬门禁") "Call guide must state validator is hard gate."
-    Assert-True ($callGuide -match "Agent A负责 Collector") "Call guide must state agent-a is main controller."
+    Assert-True ($callGuide -match "四阶段生产链路按角色划分" -and $callGuide -notmatch "Agent A|Agent B") "Call guide must describe the stages by role, not by Agent."
     Assert-True ($callGuide -match "日常 reviewer 子代理不在主链路中") "Call guide must remove routine reviewer subagents."
     Assert-True ($callGuide -match "validator_pass_controller_self_check_pass") "Call guide must document controller self-check delivery reason."
     Assert-True ($callGuide -notmatch "reviewer_unavailable") "Call guide must not keep reviewer-unavailable as routine path."

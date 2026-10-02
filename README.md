@@ -1,12 +1,12 @@
 # daily-brief-skill
 
-HanaAgent daily morning brief skill. This repository defines the prompt, config, template, validator, tests, and reference cron-job design for generating a Chinese morning brief.
+Daily Brief: a portable, vendor-neutral Agent skill that produces a verified Chinese morning brief (local weather, news, one deep-reading pick), validates it deterministically and delivers it by email. This repository holds the Core contract (`SKILL.md`), config and Location Profiles, prompts, scripts, validators, tests, the local settings window and deployment docs. Any capable Agent platform can run it on a schedule (`docs/deployment-modes.md`); Windows + PowerShell 7 is the current verified reference implementation.
 
 The current production workflow uses a four-stage runtime pipeline (default times shown; the times are config `schedule.*`, and the scheduler on your Agent platform must match):
 
 1. 08:00 Collector
 2. 08:10 Writer/Sender
-3. 08:20 GPT Supervisor
+3. 08:20 Supervisor
 4. 08:30 Mechanical Recovery
 
 Routine daily delivery does not start blocking reviewer subagents. Writer subagents are not used in the four-stage production path unless a future explicit pipeline mode enables them.
@@ -88,19 +88,33 @@ Three switchable profiles live under `config/profiles/` (`japan-osaka`, `china-h
 pwsh -File .\scripts\switch-profile.ps1 -Profile china-home
 ```
 
-Run outside the daily 08:00–08:30 window (measured in the active config timezone). `switch-profile.ps1` is a manual, low-frequency operation: never run it concurrently (two simultaneous switches can overwrite each other mid-swap); run one switch at a time and let it finish. Only `profile.*`, `timezone`, `validator_timezone_id`, and `weather.locations[]` differ between profiles; the switch is verified byte-for-byte against the snapshot and rolls back on failure.
+Run outside the daily run window, `schedule.collector` through the whole `schedule.recovery` minute (default 08:00–08:30, measured in the active config timezone). `switch-profile.ps1` is a manual, low-frequency operation: never run it concurrently (two simultaneous switches can overwrite each other mid-swap); run one switch at a time and let it finish. Only `profile.*`, `timezone`, `validator_timezone_id`, and `weather.locations[]` differ between profiles; the switch is verified byte-for-byte against the snapshot and rolls back on failure.
 
 ## Daily Brief 设置（Issue #18）
 
 在 skill 根目录双击 **`Daily Brief 设置.cmd`**，会打开一个设置窗口（Chrome 应用窗口；没有 Chrome 时用 Edge），自动关联本项目的 `config/`，不需要选择文件夹。需要 PowerShell 7（`pwsh`），不需要 Node.js / Python / 安装。重复双击会打开同一个服务的新窗口（每个 config 只运行一个服务）；关闭其中一个窗口不影响其他窗口，最后一个窗口关闭几秒后后台服务自动退出，窗口异常消失时约 3 分钟后退出。
 
-窗口分三层：
+窗口分四页：
 
-- **日常设置**：当前环境（`japan-osaka` / `china-home` / `china-suzhou`）一键切换；用人话列出每天会收到什么（天气地点、新闻条数、深度阅读、邮件发送、兜底检查）。
-- **偏好设置**：新闻地区优先顺序、优先参考的新闻来源、邮件标题（预览按当前环境时区的「今天」）、当前环境的天气附近参考地名。每项说明会影响什么，以及是「所有环境通用」还是「仅当前环境」。
-- **工程状态**：配置一致性、本机运行配置（runtime contract）、邮件发送工具、Agent 分工、发送门禁、设置备份、`config/` 的 Git 状态。只显示健康状态，分四级：正常 / 需要注意 / 无法确认 / 异常。「异常」只用于设置窗口自己负责的 `config/` 一致性；本机运行配置和邮件工具是从设置窗口这个进程检查的，读不到时显示「无法确认」，读到但有问题时显示「需要注意」，都不代表 Daily Brief 实际运行失败（例如在 Claude 打包环境里初始化的 `runtime.local.json`，普通 Windows 进程可能看不到，见 Issue #37）。需要修改时交给 Agent。
+- **日常设置**：当前环境（`japan-osaka` / `china-home` / `china-suzhou`）一键切换；「每天早上你会收到」用人话列出简报内容，并可以直接改常用项：每天新闻条数，深度阅读、自动发送邮件、兜底检查三个开关。
+- **偏好设置**：新闻（目标 / 最多条数、当天 / 近期时效、旧闻不再入选的天数、地区的顺序与名称（可改名、添加、删除）、优先来源）、深度阅读（每天 / 最多篇数、优先时效、不重复推荐天数）、邮件标题（预览按当前环境时区的「今天」）、每天四个阶段的运行时间、当前环境的天气附近参考地名。每项说明会影响什么，以及是「所有环境通用」还是「仅当前环境」。
+- **工程状态**：Environment Doctor（`/api/doctor`，`daily-brief/doctor@1`）的结果，按「运行必需 / 可选能力 / 已安装的 Agent 工具（事实记录）」分组，四级状态：正常 / 需要注意 / 无法确认 / 异常。每个不正常的项写明原因和下一步，可以「复制给 Agent」；可选能力缺失不会让页面显示 Daily Brief 坏了，「无法确认」只表示设置窗口这个进程看不到。下方「运行与保存」说明：简报由你在 Agent 平台上建立的任务运行（窗口看不到、也不显示具体是哪个 Agent；config 里的 `main_controller` / `recovery.agent_id` 只是记录，不决定由谁运行）、写作方式和发送门禁、每次保存前自动做的设置备份（`config/.backup/`），以及 `config/` 是否有未提交到 Git 的改动（窗口保存不会自动提交）。
+- **部署与 Agent**：两种运行方式（见下）和「让 Agent 帮我…」：初次部署、调整复杂设置、排查环境问题、同步定时任务、适配到其他系统。
 
-窗口不提供 raw JSON 编辑。新闻条数、时效、深度阅读、自动发送、兜底检查等已经由配置统一控制（Issue #37：运行流程和脚本读取配置，不重复写数值），窗口目前只展示、下一版开放修改。窗口里的「让 Agent 帮我调整」会生成一份修改请求（附当前设置），复制后粘贴到你自己的 Agent 对话里；不调用任何 API。
+窗口只开放已登记在 `scripts/settings/config-rules.json` → `preferences`、并且运行流程真的读取的偏好（Issue #37 config authority）：每个控件改的就是 prompts / 脚本读取的那个键，保存时写入它所在的全部 canonical 和全部 Profile 快照（`news.count_max` 会同时写入必须与它相等的 `news.selection_policy.expansion.max_count`）。`news.count_min` / `deep_reading.count_min` 不开放（流程只定义了 0 的含义），搜索预算等运行参数不开放，也不提供 raw JSON 编辑。
+
+运行时间（`schedule.*`）是配置里的声明：设置窗口的保护时段和各阶段说明会随之改变，但 Agent 平台上的定时任务不会自动改动；保存运行时间后窗口会给出「同步定时任务」请求。
+
+所有「让 Agent 帮我…」都只生成一段文字请求（附当前设置、环境检查结果等上下文），由你复制到自己正在使用的 Agent 对话里；窗口不调用任何 API、命令行或 deeplink，请求里也不点名任何 Agent 产品。
+
+### 两种运行方式
+
+两种方式共用同一份 config、同样的质量规则、证据 / 状态文件和发送门禁，只是由谁、分几次执行不同（详见 `docs/deployment-modes.md`）：
+
+- **一次完整运行（强 Agent / 强模型）**：在 `schedule.collector` 用一个任务执行 `prompt/full-run.md`，完成采集、写作、校验、发送；建议保留 `schedule.recovery` 的机械兜底。
+- **四阶段流水线（低成本模型 / 自动化）**：Collector → Writer/Sender → Supervisor → Recovery 四个任务，每段有明确的输入、产出、停止条件和校验。当前 Windows 参考部署使用这种方式。
+
+Windows + PowerShell 7 是唯一经过真机验证的平台；其他系统通过「适配到其他系统」请求交给你的 Agent，只适配外围部分，不宣称已正式支持。
 
 ### 保存与切换的安全规则
 
@@ -129,7 +143,7 @@ Formal delivery requires:
 - validator `PASS` (hard gate)
 - self-check `PASS` for P0/P1 blockers
 
-Writer subagent invocation (Agent A primary, Agent C fallback) is available only in the optional legacy pipeline mode. The four-stage production path does not use writer subagents; the Writer/Sender stage reads evidence and writes inline.
+Writer subagent invocation (`writer_pipeline.primary_writer.agent_id` / `fallback_writer.agent_id`) is available only in the optional legacy pipeline mode; those ids configure that writer chain only, not who runs Daily Brief. The four-stage production path does not use writer subagents; the Writer/Sender stage reads evidence and writes inline.
 
 ## Agent Quick Start
 
@@ -139,7 +153,7 @@ For production daily execution, use the stage-specific runtime files:
 
 1. `prompt/collector-runtime.md` — 08:00 Collector
 2. `prompt/writer-sender-runtime.md` — 08:10 Writer/Sender
-3. `prompt/gpt-supervisor-runtime.md` — 08:20 GPT Supervisor (conditional rescue)
+3. `prompt/gpt-supervisor-runtime.md` — 08:20 Supervisor (conditional rescue)
 4. `prompt/recovery-policy.md` — 08:30 Mechanical Recovery
 
 Shared runtime config:
@@ -152,9 +166,13 @@ Output template:
 
 Status updates must use `-PatchJsonFile`. See `scripts/调用方式.md` for invocation contracts.
 
+### One full run (strong Agent)
+
+`prompt/full-run.md` runs the Collector and Writer/Sender rules in one session (same config, same evidence / status artifacts, same gates). See `docs/deployment-modes.md` for choosing between the modes.
+
 ### Legacy combined runtime
 
-`prompt/daily-runtime.md` is retained only as a legacy combined entry. Do not use it as the production four-stage entrypoint.
+`prompt/daily-runtime.md` is retained only as a legacy combined entry (superseded by `prompt/full-run.md` for the one-full-run mode). Do not use it as the production four-stage entrypoint.
 
 ### Repository maintenance
 
@@ -168,22 +186,22 @@ If you are maintaining or debugging the repository, read the full design files:
 
 ## Repository vs Runtime Boundary
 
-This repository is the design and skill-source repository for the daily brief workflow. It maintains the intended contract: `SKILL.md`, prompt files, config, templates, scripts, tests, docs, and reference cron-job design.
+This repository is the design and skill-source repository for the daily brief workflow. It maintains the intended contract: `SKILL.md`, prompt files, config, templates, scripts, tests, docs, and historical platform references.
 
-It is not the live HanaAgent runtime database. The runtime system controls active cron jobs, job IDs, enabled or disabled state, `nextRunAt` / `lastRunAt`, actor and executor routing, actual model routing, session logs, status cleanup, and email delivery results.
+It is not the live task database of any Agent platform. The platform that runs Daily Brief controls active scheduled tasks, job IDs, enabled or disabled state, `nextRunAt` / `lastRunAt`, actor and executor routing, actual model routing, session logs, status cleanup, and email delivery results.
 
 Source-of-truth rules:
 
 - For actual execution, runtime logs and active runtime records win.
 - For intended design and workflow contract, repository docs win.
-- `设计参考/cron-jobs.json` is a reference snapshot / desired-state example, not proof of what actually ran.
+- `设计参考/` holds historical point-in-time snapshots of platform task configurations, not proof of what actually ran.
 - Job ID differences between the repository reference and runtime logs are not automatically bugs.
-- Do not modify live HanaAgent runtime jobs from this repository unless the user explicitly asks for a system-side operation.
+- Do not modify live scheduled tasks on any Agent platform from this repository unless the user explicitly asks for a system-side operation.
 
 Important boundaries:
 
-- `设计参考/cron-jobs.json` is a reference copy only, not the live HanaAgent runtime source of truth.
-- Do not modify HanaAgent runtime core code from this repository.
+- `设计参考/` is reference only, not the live source of truth of any platform.
+- Do not modify Agent platform code from this repository.
 - Do not send email during tests unless the user explicitly asks for a live send.
 - Do not commit generated local artifacts such as `diff.diff` or `report.md`.
 
@@ -192,14 +210,14 @@ Important boundaries:
 The production runtime is split into four independent stages to prevent
 long-context final-write failures and preserve verified evidence:
 
-| Time | Stage | Agent | Prompt File |
-|------|-------|-------|-------------|
-| 08:00 | Collector | Agent A | `prompt/collector-runtime.md` |
-| 08:10 | Writer/Sender | Agent A | `prompt/writer-sender-runtime.md` |
-| 08:20 | GPT Supervisor (conditional rescue) | Agent A | `prompt/gpt-supervisor-runtime.md` |
-| 08:30 | Mechanical Recovery | Agent B | `prompt/recovery-policy.md` |
+| Time (default) | Stage | Prompt File |
+|------|-------|-------------|
+| 08:00 | Collector | `prompt/collector-runtime.md` |
+| 08:10 | Writer/Sender | `prompt/writer-sender-runtime.md` |
+| 08:20 | Supervisor (conditional rescue) | `prompt/gpt-supervisor-runtime.md` |
+| 08:30 | Mechanical Recovery | `prompt/recovery-policy.md` |
 
-The 08:20 GPT Supervisor is intended to be backed by a stronger GPT-class model in live runtime. In this repository, model routing is intentionally not hardcoded; the runtime agent configuration decides whether it uses a full or mini model.
+Which Agent / model runs each stage is decided by the scheduled tasks on your Agent platform (see `docs/deployment-modes.md`); a stronger model fits the Supervisor best. Nothing in this repository routes to a specific Agent or model.
 
 Structured evidence files (`evidence/YYYY-MM-DD/*.json`) are the boundary
 between collection and writing. The validator remains the hard gate. The
@@ -221,12 +239,15 @@ See `docs/four-stage-runtime-design.md` for full design details.
 - `scripts/migrate-runtime.ps1`: moves a pre-Issue-#37 `runtime.local.json` to `~/.daily-brief/` (dry run unless `-Apply`).
 - `scripts/doctor.ps1`: read-only Environment Doctor (`-Json` for the structured `daily-brief/doctor@1` report).
 - `docs/portable-runtime-and-deployment.md`: architecture of the machine runtime, Doctor, config authority and OS glue.
+- `docs/deployment-modes.md`: the two run modes (one full run / four stages), stage contracts, Agent handoff scenarios and the non-Windows adaptation contract.
+- `prompt/full-run.md`: daily entry for the one-full-run mode (strong Agent).
+- `scripts/settings/doctor-view.js` / `scripts/settings/handoff.js`: the settings window's Doctor view model and copy-to-your-Agent request builders (pure, Node-tested).
 - `scripts/resolve-runtime.ps1` / `scripts/lib/runtime-paths.ps1`: local runtime contract — resolves every machine path or fails closed.
 - `runtime.local.example.json`: template of the machine-local runtime file (the real file is never committed).
 - `prompt/daily-runtime.md`: legacy 08:00 combined runtime entry (pointing to new four-stage prompts).
 - `prompt/collector-runtime.md`: 08:00 Collector stage prompt.
 - `prompt/writer-sender-runtime.md`: 08:10 Writer/Sender stage prompt.
-- `prompt/gpt-supervisor-runtime.md`: 08:20 conditional GPT Supervisor rescue prompt.
+- `prompt/gpt-supervisor-runtime.md`: 08:20 conditional Supervisor rescue prompt (file name kept for compatibility).
 - `config/daily-runtime.config.json`: minimal routine daily runtime config (settings only; paths come from the runtime resolver).
 - `prompt/prompt.md`: full maintenance/debug prompt for the main controller.
 - `prompt/weekly-runtime.md`: short weekly recap runtime entry.
@@ -240,19 +261,17 @@ See `docs/four-stage-runtime-design.md` for full design details.
 - `tests/test-daily-brief-optimization.ps1`: local contract and validator tests.
 - `tests/test-status-update-contract.ps1`: status update contract tests (PatchJson/PatchJsonFile).
 - `tests/test-brief-written.ps1`: post-write verification tests.
-- `设计参考/cron-jobs.json`: reference cron-job configuration for design sync only (four-stage reference).
+- `设计参考/`: historical platform task snapshots and earlier per-Agent assignments (reference only; see `设计参考/README.md`).
 
 ## Self-Check Design
 
-The four-stage pipeline uses Agent A as the 08:00 Collector (Stage 1) and
-08:10 Writer/Sender (Stage 2) controller. The 08:20 GPT Supervisor
-(Stage 3, conditional rescue) uses Agent A. The 08:30 Mechanical Recovery
-(Stage 4) uses Agent B.
+The four stages are roles; the Agent executing each one is whatever your
+platform's scheduled task runs ("controller" = the Agent running the stage).
 
 - Collector: source collection, page verification, evidence JSON output.
 - Writer/Sender: read evidence, write brief, run post-write check,
   validator, P0/P1 self-check, and email delivery. No web search.
-- GPT Supervisor: conditional rescue. Only acts when earlier stages
+- Supervisor: conditional rescue. Only acts when earlier stages
   failed or produced no output. Same gate rules.
 - Mechanical Recovery: checks status, re-validates, calls
   send-if-ready.ps1 only when prior content approval exists. No
@@ -286,6 +305,7 @@ pwsh -File .\tests\test-no-machine-paths.ps1
 pwsh -File .\tests\test-config-panel.ps1
 pwsh -File .\tests\test-settings-server.ps1
 pwsh -File .\tests\test-settings-engine.ps1
+pwsh -File .\tests\test-settings-ui.ps1
 pwsh -File .\tests\test-profile-switch.ps1
 pwsh -File .\tests\test-prompts-contract.ps1
 pwsh -File .\tests\test-stage2-3-contract.ps1

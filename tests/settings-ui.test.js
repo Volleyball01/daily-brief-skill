@@ -1,0 +1,212 @@
+// Issue #37 Phase C — settings window product layer (run by
+// tests/test-settings-ui.ps1 through Node). Prints PASS lines; exits 1 on the
+// first failure.
+//
+//   node settings-ui.test.js <workspace>
+//
+// <workspace> is a scratch copy of config/. The test applies the edits the
+// settings window makes for its new controls (through engine.setPreference +
+// planWrites, exactly like app.js) and writes the planned files there, so the
+// PowerShell side can validate them with validate-config.ps1 and run the real
+// scripts against them (UI change -> config -> behavior).
+"use strict";
+const fs = require("fs");
+const path = require("path");
+
+const repo = path.resolve(__dirname, "..");
+const ws = process.argv[2];
+const { createConfigEngine } = require(path.join(repo, "scripts/settings/engine.js"));
+const DT = require(path.join(repo, "scripts/settings/doctor-view.js"));
+const H = require(path.join(repo, "scripts/settings/handoff.js"));
+const rules = JSON.parse(fs.readFileSync(path.join(repo, "scripts/settings/config-rules.json"), "utf8"));
+const E = createConfigEngine(rules);
+
+const BRIEF = "daily-brief.config.json", RUNTIME = "daily-runtime.config.json";
+function assert(cond, msg) { if (!cond) { console.log("FAIL: " + msg); process.exit(1); } }
+function pass(msg) { console.log("PASS: " + msg); }
+function read(rel) { const text = fs.readFileSync(path.join(ws, rel), "utf8"); return { text, value: E.parseJsonStrict(text, rel) }; }
+
+// ---------------------------------------------------------------------
+// 1. Only registered, window-editable preferences get a control.
+// ---------------------------------------------------------------------
+{
+  const appSrc = fs.readFileSync(path.join(repo, "scripts/settings/app.js"), "utf8");
+  const used = [...appSrc.matchAll(/pref\("([a-z_.]+)"/g)].map(m => m[1]).sort();
+  const offered = E.windowPreferenceIds().slice().sort();
+  assert(used.length && JSON.stringify(used) === JSON.stringify(offered),
+    "app.js controls must be exactly the window-editable preferences.\n  app.js:   " + used.join(", ") + "\n  registry: " + offered.join(", "));
+  for (const item of rules.preferences.items) {
+    if (item.user_facing === false) assert(E.windowPreference(item.id) === null, "run parameter " + item.id + " must not be offered");
+    if (item.window === false) assert(E.windowPreference(item.id) === null && !used.includes(item.id), item.id + " is window=false and must not get a control");
+  }
+  assert(E.windowPreference("throttle.enabled") === null && E.windowPreference("weather.icon_policy") === null, "unregistered paths are never settings");
+  let threw = false;
+  try { E.setPreference({}, "news.query_limit", 1); } catch (e) { threw = true; }
+  assert(threw, "setPreference must refuse a run parameter");
+  assert(!/raw json|JSON 编辑|textarea class="json/i.test(appSrc), "no raw JSON editing mode");
+  // Which Agent runs the brief is decided by the user's platform tasks; the
+  // agent ids recorded in config route nothing and must not be presented as fact.
+  assert(!/main_controller|agent_name|"recovery", "agent_id"|recovery\.agent_id\b(?! do not)/.test(appSrc.replace(/^\s*\/\/.*$/gm, "")), "app.js must not show the agent ids recorded in config as who runs the brief");
+  pass("controls = registered window-editable preferences (" + used.length + "); run parameters and window=false items not offered");
+}
+
+// ---------------------------------------------------------------------
+// 2. Edits the new controls make: every copy changes, links follow, plan valid.
+// ---------------------------------------------------------------------
+const wsModel = { files: {} };
+const profiles = fs.readdirSync(path.join(ws, "profiles"), { withFileTypes: true }).filter(d => d.isDirectory() && !d.name.startsWith(".")).map(d => d.name).sort();
+for (const name of [BRIEF, RUNTIME]) {
+  wsModel.files[name] = { canonical: read(name), snapshots: {} };
+  for (const id of profiles) wsModel.files[name].snapshots[id] = read("profiles/" + id + "/" + name);
+}
+const orig = { [BRIEF]: wsModel.files[BRIEF].canonical.value, [RUNTIME]: wsModel.files[RUNTIME].canonical.value };
+const draft = { [BRIEF]: E.clone(orig[BRIEF]), [RUNTIME]: E.clone(orig[RUNTIME]) };
+const setPref = (id, v) => { for (const f of E.windowPreference(id).files) E.setPreference(draft[f], id, v); };
+const plan = () => E.planWrites(wsModel, Object.fromEntries([BRIEF, RUNTIME].map(f => [f, E.diffValues(orig[f], draft[f])])));
+{
+  const n = orig[RUNTIME].news, dr = orig[RUNTIME].deep_reading, t = n.timeliness;
+  const sch = orig[BRIEF].schedule;
+  const shift = (hhmm, m) => { const [h, mm] = hhmm.split(":").map(Number); const x = h * 60 + mm + m; return String(Math.floor(x / 60)).padStart(2, "0") + ":" + String(x % 60).padStart(2, "0"); };
+
+  setPref("news.count_max", n.count_max + 2);
+  setPref("news.count_target", n.count_target + 1);
+  setPref("news.timeliness.current_hours", t.current_hours + 6);
+  setPref("news.timeliness.recent_hours", t.recent_hours + 12);
+  setPref("news.timeliness.hard_expiry_days", t.hard_expiry_days + 1);
+  setPref("deep_reading.enabled", false);
+  setPref("deep_reading.count_max", dr.count_max + 1);
+  setPref("deep_reading.count_target", dr.count_target + 1);
+  setPref("deep_reading.freshness_days", dr.freshness_days + 5);
+  setPref("deep_reading.dedupe_days", dr.dedupe_days + 3);
+  setPref("send_if_ready.enabled", false);
+  setPref("recovery.enabled", false);
+  setPref("email.subject_format", "'UI Test' yyyy-MM-dd");
+  // region list: rename one, drop the last, add a new one (names are free labels)
+  const regions = n.region_order.slice(0, -1);
+  regions[1] = regions[1] + "（测试改名）";
+  regions.push("欧洲");
+  setPref("news.region_order", regions);
+  for (const k of ["collector", "writer_sender", "supervisor", "recovery"]) setPref("schedule." + k, shift(sch[k], 60));
+
+  // linked: expansion.max_count follows count_max in every file carrying it
+  for (const f of [BRIEF, RUNTIME]) assert(draft[f].news.selection_policy.expansion.max_count === n.count_max + 2, "count_max must carry news.selection_policy.expansion.max_count in " + f);
+  // recovery.enabled lives only in the brief config
+  assert(!("recovery" in draft[RUNTIME]), "recovery.enabled must not be added to the runtime config");
+
+  for (const f of [BRIEF, RUNTIME]) {
+    const errs = E.validateConfig(draft[f], f).filter(i => i.severity === "error");
+    assert(errs.length === 0, "UI edits must keep " + f + " valid: " + JSON.stringify(errs));
+  }
+  const p = plan();
+  const rels = p.map(w => w.rel).sort();
+  const expected = [BRIEF, RUNTIME].concat(profiles.flatMap(id => ["profiles/" + id + "/" + BRIEF, "profiles/" + id + "/" + RUNTIME])).sort();
+  assert(JSON.stringify(rels) === JSON.stringify(expected), "shared preference edits must reach both canonicals and every snapshot, got " + rels.join(", "));
+  for (const w of p) {
+    const v = E.parseJsonStrict(w.newText, w.rel);
+    assert(v.news.count_target === n.count_target + 1 && v.news.selection_policy.expansion.max_count === n.count_max + 2, w.rel + " must carry the new news counts");
+    assert(v.schedule.collector === shift(sch.collector, 60), w.rel + " must carry the new schedule");
+    assert(v.deep_reading.enabled === false && v.send_if_ready.enabled === false, w.rel + " must carry the switches");
+    assert(JSON.stringify(v.news.region_order) === JSON.stringify(regions), w.rel + " must carry the renamed / added / removed regions");
+    if (w.rel.endsWith(BRIEF)) assert(v.recovery.enabled === false, w.rel + " must carry recovery.enabled=false");
+    fs.writeFileSync(path.join(ws, w.rel), w.newText);
+  }
+  pass("new controls: " + p.length + " files planned, every copy changed, linked expansion.max_count, all valid; written to the workspace");
+}
+
+// Out-of-range relations are caught by the same rules the window shows.
+{
+  const d = E.clone(draft[RUNTIME]);
+  E.setPreference(d, "news.count_target", d.news.count_max + 1);
+  assert(E.validateConfig(d, RUNTIME).some(i => i.rule === "news-count-order-max"), "target above max must be reported");
+  const b = E.clone(draft[BRIEF]);
+  E.setPreference(b, "schedule.supervisor", b.schedule.writer_sender);
+  assert(E.validateConfig(b, BRIEF).some(i => i.rule === "schedule-order"), "non-ascending schedule must be reported");
+  const r = E.clone(draft[RUNTIME]);
+  E.setPreference(r, "news.timeliness.recent_hours", r.news.timeliness.hard_expiry_days * 24);
+  assert(E.validateConfig(r, RUNTIME).some(i => i.rule === "news-timeliness-recent-lt-expiry"), "recent_hours >= expiry must be reported");
+  pass("relations between controls are enforced by the config rules");
+}
+
+// ---------------------------------------------------------------------
+// 3. Doctor view consumes daily-brief/doctor@1 without changing its semantics.
+// ---------------------------------------------------------------------
+function check(id, required, status, extra) { return Object.assign({ id, category: "machine", title: id, required, status, label: "", state: status, summary: id + " summary", facts: {}, next_step: null }, extra || {}); }
+function report(overall, checks) { return { schema: "daily-brief/doctor@1", generated_at: "2026-10-02T10:00:00+09:00", skill_root: "<skill_root>", overall, overall_label: "", counts: {}, labels: {}, context: { platform: "windows", packaged: "unpackaged", simulated_roots: false, runtime_path: "<home>/.daily-brief/runtime.local.json", runtime_source: "default:user-home" }, checks }; }
+{
+  const base = [check("platform", true, "ok", { facts: { platform: "windows", os: "Windows 11", architecture: "X64" } }), check("shell", true, "ok", { facts: { version: "7.4.6" } }), check("runtime", true, "ok"), check("config", true, "ok")];
+  const opt = [check("git", false, "attention", { next_step: "install git" }), check("browser", false, "unknown"), check("notification", false, "error"), check("web_search", false, "unknown"),
+    check("agent_tools", false, "ok", { facts: { tools: [{ id: "a", label: "Tool A", state: "detected" }, { id: "b", label: "Tool B", state: "not_detected" }] } })];
+
+  let v = DT.doctorView(report("ok", base.concat(opt)));
+  assert(v.valid && v.overall === "ok", "optional findings must not change overall (got " + v.overall + ")");
+  assert(/可以运行/.test(v.headline.title) && !/异常|坏/.test(v.headline.title), "ok headline must say Daily Brief can run: " + v.headline.title);
+  assert(v.required.length === 4 && v.optional.length === 4 && !v.optional.some(c => c.id === "agent_tools"), "agent tools are facts, not an optional status row");
+  assert(v.agentTools.length === 2 && v.agentTools[0].label === "Tool A", "agent tools listed as facts");
+  assert(v.optional.find(c => c.id === "notification").lv === "err" && v.optional.find(c => c.id === "git").lv === "warn", "status mapping attention->warn, error->err");
+  assert(v.optional.find(c => c.id === "git").actionable && !v.required.find(c => c.id === "runtime").actionable, "only non-ok checks offer a handoff");
+  assert(!v.optional.find(c => c.id === "web_search").actionable && v.optional.find(c => c.id === "notification").actionable, "an 'unknown' without a next step (agent-provided web search) offers no handoff; an error does");
+
+  const levels = { ok: "ok", attention: "warn", unknown: "unknown", error: "err" };
+  for (const [st, lv] of Object.entries(levels)) {
+    const r = DT.doctorView(report(st, base.slice(0, 3).concat([check("config", true, st)])));
+    assert(r.overall === lv && r.required.find(c => c.id === "config").word === DT.WORD[lv], "status " + st + " must render as " + lv);
+  }
+  v = DT.doctorView(report("unknown", base.slice(0, 2).concat([check("runtime", true, "unknown", { state: "not_visible" })])));
+  assert(/无法确认/.test(v.headline.title) && /不代表 Daily Brief 出了问题/.test(v.headline.text), "unknown must never read as broken: " + JSON.stringify(v.headline));
+  v = DT.doctorView(report("error", base.slice(0, 2).concat([check("runtime", true, "error", { state: "not_initialized", next_step: "pwsh -File init-runtime.ps1", facts: { path: "p", exists: false } })])));
+  assert(/异常/.test(v.headline.title) && v.requiredCounts.err === 1, "error must be reported with its count");
+  const rt = v.check("runtime");
+  assert(rt.factLines.includes("path: p") && rt.factLines.includes("exists: false"), "facts must become readable lines: " + rt.factLines.join(" | "));
+
+  for (const bad of [null, {}, { schema: "daily-brief/doctor@2", checks: [] }, { schema: "daily-brief/doctor@1" }]) {
+    const b = DT.doctorView(bad);
+    assert(!b.valid && b.overall === "unknown" && /不代表 Daily Brief 出了问题/.test(b.headline.text), "unrecognised report must be 'unknown', never broken: " + JSON.stringify(bad));
+  }
+  pass("doctor view: four levels kept, overall from required checks only, optional never 'broken', unknown/unrecognised worded as unknown");
+}
+
+// ---------------------------------------------------------------------
+// 4. Handoff requests: specific, copyable, vendor-neutral.
+// ---------------------------------------------------------------------
+{
+  const sch = orig[BRIEF].schedule;
+  const ctx = {
+    skillRoot: "<skill_root>",
+    profile: { id: orig[BRIEF].profile.id, name: orig[BRIEF].profile.display_name, timezone: orig[BRIEF].timezone },
+    schedule: Object.assign({}, sch),
+    prefs: { newsTarget: 4, newsMax: 6, currentHours: 24, recentHours: 72, expiryDays: 7, deepOn: true, deepTarget: 1, dedupeDays: 7, autoSend: true, recoveryOn: true },
+    platform: { platform: "linux", os: "Ubuntu 24.04", arch: "X64", shell: "7.4.6" },
+    doctorContext: { platform: "linux", packaged: "not-applicable", runtimeSource: "default:user-home" }
+  };
+  const view = DT.doctorView(report("error", [check("platform", true, "attention", { state: "unverified_platform", summary: "linux unverified" }), check("runtime", true, "error", { title: "本机运行配置", state: "not_initialized", summary: "还没有初始化", next_step: "pwsh -File scripts/init-runtime.ps1", facts: { path: "<home>/.daily-brief/runtime.local.json" } }), check("git", false, "ok")]));
+  const texts = {
+    settings: H.settingsRequest(ctx, "深度阅读多关注城市规划"),
+    check: H.doctorCheckRequest(ctx, view.check("runtime")),
+    report: H.doctorReportRequest(ctx, view),
+    deployFull: H.deployRequest(ctx, "full"),
+    deployStaged: H.deployRequest(ctx, "staged"),
+    sync: H.scheduleSyncRequest(ctx, Object.assign({}, sch, { collector: "07:00" })),
+    adapt: H.adaptationRequest(ctx)
+  };
+  const vendors = /claude|codex|hana\s*agent|hanaagent|workbuddy|gemini|openai|chatgpt|\bgpt\b|copilot|cursor/i;
+  for (const [k, t] of Object.entries(texts)) {
+    const prose = t.replace(/[\w./<>-]*\.(md|ps1|json|cmd)\b/g, "");
+    assert(!vendors.test(prose), k + " must not name an Agent product: " + (prose.match(vendors) || [])[0]);
+    assert(/validate-config\.ps1/.test(t) && /doctor\.ps1/.test(t), k + " must end with validation");
+    assert(/哪些已经验证、哪些还没验证/.test(t), k + " must ask for verified vs unverified");
+    assert(new RegExp(sch.collector.replace(":", "\\:")).test(t) && /含 .* 这一分钟/.test(t), k + " must state the run window from config");
+    assert(/不改 config schema/.test(t) && /不保存密码、令牌等密钥/.test(t), k + " must carry the guard rails");
+  }
+  assert(/城市规划/.test(texts.settings) && /设置窗口里已经能直接改/.test(texts.settings), "settings request carries the wish and points to the window first");
+  assert(/not_initialized/.test(texts.check) && /init-runtime\.ps1/.test(texts.check) && /普通终端/.test(texts.check) && /runtime\.local\.json/.test(texts.check), "check request carries the finding, next step, facts and the re-check in a normal process");
+  assert(/本机运行配置/.test(texts.report) && /platform/.test(texts.report) && !/\[正常/.test(texts.report), "report request lists the non-ok checks only");
+  assert(/prompt\/full-run\.md/.test(texts.deployFull) && /recover-daily-brief\.ps1/.test(texts.deployFull) && /不需要为它新增或修改任何配置项/.test(texts.deployFull), "full-run deploy request uses the full-run entry and shared config");
+  for (const st of H.STAGES) assert(texts.deployStaged.includes(st.prompt.split(" ")[0]) && texts.deployStaged.includes(sch[st.key]), "staged deploy request lists " + st.key + " with its config time");
+  assert(/确认后再建立/.test(texts.deployStaged) && /-DryRun/.test(texts.deployStaged), "deploy requests confirm tasks first and offer a dry run");
+  assert(/07:00 → /.test(texts.sync) && /不要新建重复任务/.test(texts.sync), "schedule sync request shows the change and forbids duplicates");
+  for (const need of ["操作系统", "CPU 架构", "shell", "浏览器", "系统定时器", "文件系统", "只适配这些外围 glue", "不改 config schema", "运行全部测试", "尚未验证", "不要宣称"]) {
+    assert(texts.adapt.includes(need), "adaptation request must include: " + need);
+  }
+  assert(/Ubuntu 24\.04/.test(texts.adapt), "adaptation request carries the detected platform");
+  pass("handoff requests (" + Object.keys(texts).length + "): context-specific, validation + verified/unverified, guard rails, vendor-neutral");
+}

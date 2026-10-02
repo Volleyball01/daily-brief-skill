@@ -14,15 +14,11 @@ Produce a concise Chinese Markdown brief using the configured local date, locati
 1. **Initialize**: resolve this machine's runtime paths (see "Local Runtime Contract"); read config and template; get system time; convert it to the configured timezone; derive every date-bearing value from that one local date.
 2. **Research and write**: collect weather, news, and Deep Reading with progressive search and compact verification records; save one output file.
 3. **Validate, polish, and self-check**: run the deterministic validator hard gate, execute Mandatory Chinese Polish Pass, then perform the controller P0/P1 self-check; write status file.
-4. **Deliver**: persist the full `SENDABLE` status, then call `scripts/send-if-ready.ps1` — the single formal email delivery entry shared by Stage 2 (Writer/Sender), Stage 3 (GPT Supervisor), and Stage 4 (Recovery). It sends only the existing, non-empty file that passed the validator hard gate, completed Mandatory Chinese Polish Pass, and has no P0/P1 self-check findings.
+4. **Deliver**: persist the full `SENDABLE` status, then call `scripts/send-if-ready.ps1` — the single formal email delivery entry shared by Stage 2 (Writer/Sender), Stage 3 (Supervisor), and Stage 4 (Recovery). It sends only the existing, non-empty file that passed the validator hard gate, completed Mandatory Chinese Polish Pass, and has no P0/P1 self-check findings.
 
 Do not repeat successful research. Stop each research module as soon as its target is met with adequate quality.
 
-Runtime note: this repository is not the live HanaAgent runtime database. `设计参考/hanaagent/` and `设计参考/workbuddy/` hold point-in-time snapshots of the real running configurations (see `设计参考/README.md`); `设计参考/archive/` holds historical / desired-state references. Verify actual jobs and execution from runtime logs.
-
-**Multi-platform trial status (2026-08, temporary snapshot — will change):** Stages 1, 2, 4 now run on WorkBuddy, an external platform that executes locally but stores its logs in the cloud — do not expect local session logs for these stages. Only Stage 3 (GPT Supervisor) runs on this HanaAgent instance: WorkBuddy is locked to its own model roster, while the GPT subscription used here is only reachable through this platform's own provider connection, hence the split. The trial exists because recent provider error rates (429/400) were too high and WorkBuddy proved stable. Stages still hand off via the local filesystem (evidence/status/brief), so the design itself remains platform-agnostic.
-
-Run records: local cron run logs live under `~/.hanako/studios/*/desk/cron-runs/` and `agents/<id>/activity/`; external-platform logs are cloud-side, with any local copies under `run-reports/multi-platform-logs/`. The authoritative artifacts are the produced files: `evidence/YYYY-MM-DD/`, `status/`, and the brief itself. This paragraph is a point-in-time snapshot and will change as the experiment evolves.
+Who runs it: this skill defines roles and contracts, not executors. Which Agent / model runs each step is decided by the scheduled tasks the user creates on their own Agent platform (`docs/deployment-modes.md`: one full run or four stages); nothing in config or this file names or routes to a specific Agent. This repository is not any platform's live task database; verify actual jobs on the platform. The authoritative run artifacts are the produced files: `evidence/YYYY-MM-DD/`, `status/`, and the brief itself. Historical platform snapshots and the earlier per-Agent assignments are kept in `设计参考/` (see `设计参考/README.md`) as reference only.
 
 ## Local Runtime Contract
 
@@ -59,25 +55,26 @@ User preferences and run parameters have exactly one source: config. They are re
 
 ## Core Rules
 
-### Agents
+### Roles
 
-The production workflow remains a logical four-stage pipeline:
+The four-stage production workflow is defined by role and capability, not by executor:
 
-| Stage | Agent | Prompt |
-|-------|-------|--------|
-| `schedule.collector` Collector | Agent A | `prompt/collector-runtime.md` |
-| `schedule.writer_sender` Writer/Sender | Agent A | `prompt/writer-sender-runtime.md` |
-| `schedule.supervisor` GPT Supervisor (final rescue authority) | Agent A | `prompt/gpt-supervisor-runtime.md` |
-| `schedule.recovery` Mechanical Recovery | Agent B | `prompt/recovery-policy.md` |
+| Stage (time key) | Role | Needs | Prompt |
+|------------------|------|-------|--------|
+| `schedule.collector` | Collector | web search / open pages, local files, `pwsh` | `prompt/collector-runtime.md` |
+| `schedule.writer_sender` | Writer/Sender | local files, `pwsh` (delivery through `send-if-ready.ps1`) | `prompt/writer-sender-runtime.md` |
+| `schedule.supervisor` | Supervisor (conditional rescue, final content authority) | everything Collector + Writer/Sender need | `prompt/gpt-supervisor-runtime.md` |
+| `schedule.recovery` | Recovery (mechanical, no content work) | `pwsh` only | `prompt/recovery-policy.md` -> `scripts/recover-daily-brief.ps1` |
 
-- Main controller (Collector + Writer/Sender): Agent A（agent-a）— current production controller. Do not change the controller without explicit config/profile update, tests, and runtime sync.
+- Each stage is executed by whatever Agent the user's scheduled task on their Agent platform runs; the alternative "one full run" mode runs Collector + Writer/Sender in one task (`prompt/full-run.md`). See `docs/deployment-modes.md`. A stronger model fits the Supervisor best; model choice belongs to the platform task, not to this repository.
+- "Controller" below means the Agent executing the current stage (Collector / Writer/Sender / Supervisor).
 - Routine daily reviewer: none. Do not invoke a blocking daily reviewer subagent.
-- After validator `PASS`, the controller runs Mandatory Chinese Polish Pass, then performs one P0/P1 self-check. This applies to Writer/Sender and GPT Supervisor.
+- After validator `PASS`, the controller runs Mandatory Chinese Polish Pass, then performs one P0/P1 self-check. This applies to Writer/Sender and Supervisor.
 - Formal delivery gate: validator `PASS` is the **hard gate** (required). Controller self-check is limited to P0/P1 blockers and must not start subagents.
 - Writing mode follows `writer_pipeline.mode` in config. In `inline` mode, the controller writes the brief directly and must not invoke writer subagents. In `pipeline` mode, use primary writer → fallback writer → controller self-writing; each external writer is invoked at most once with zero retry.
-- Writer subagent invocation applies only in `pipeline` mode: pass only `agent` (agent-a primary writer / agent-c fallback writer). Do NOT pass `model`. Each target agent uses its own default model. The writer config's `model` field is intentionally null; do not attempt to read or assemble it from provider/id fragments.
-- GPT Supervisor is **not** a second default main task. It first judges whether the day already succeeded: `email_sent=true` → exit with no action; `SENDABLE` + `delivery_allowed=true` + `email_sent=false` → content is approved, call `send-if-ready.ps1` once (not a no-op). Only unfinished, failed, or untrusted artifacts enter rescue.
-- In rescue, GPT Supervisor holds **full content authority**: re-verify, fix / delete / replace / rebuild evidence, re-collect weather / news / Deep Reading, override Stage 1/2 judgments, rewrite the unsent brief, and restore recoverable PENDING / BLOCKED states through the full gate. It does not bypass validator or self-check.
+- Writer subagent invocation applies only in the optional `pipeline` mode: pass only the agent id configured in `writer_pipeline.primary_writer.agent_id` / `writer_pipeline.fallback_writer.agent_id` (subagents on the platform running the stage). These ids configure that optional writer chain only; they do not say which Agent runs Daily Brief. Do NOT pass `model`. Each target agent uses its own default model. The writer config's `model` field is intentionally null; do not attempt to read or assemble it from provider/id fragments.
+- Supervisor is **not** a second default main task. It first judges whether the day already succeeded: `email_sent=true` → exit with no action; `SENDABLE` + `delivery_allowed=true` + `email_sent=false` → content is approved, call `send-if-ready.ps1` once (not a no-op). Only unfinished, failed, or untrusted artifacts enter rescue.
+- In rescue, Supervisor holds **full content authority**: re-verify, fix / delete / replace / rebuild evidence, re-collect weather / news / Deep Reading, override Stage 1/2 judgments, rewrite the unsent brief, and restore recoverable PENDING / BLOCKED states through the full gate. It does not bypass validator or self-check.
 - Full rebuild (temporarily assuming both Collector and Writer/Sender duties) is an **ordinary rescue scope** when evidence is missing or broadly untrusted — a **full-quality run, never degraded**, following the normal quality rules in `prompt/collector-runtime.md` and `prompt/writer-sender-runtime.md`. There is no separate "emergency" permission model.
 - All three content stages (Stage 2, Stage 3, and, for resend, Stage 4) deliver through `scripts/send-if-ready.ps1`; they must not call `runtime.email.command` / `notify_email.ps1` directly for the formal brief.
 
@@ -97,7 +94,7 @@ It does **not** mean: **the current SMTP / shell / tool execution is guaranteed 
 
 Therefore, once all content gates pass and `gate_status=SENDABLE`, `delivery_allowed=true` are written:
 
-- A later failure — email script execution, OpenHanako tool approval rejected, SMTP/network/transport failure — must **not** reset `delivery_allowed` back to `false`.
+- A later failure — email script execution, a tool approval rejected by the Agent platform, SMTP/network/transport failure — must **not** reset `delivery_allowed` back to `false`.
 - Instead, keep `delivery_allowed=true`, `gate_status=SENDABLE`, `email_sent=false`, and record the `error` / transport failure separately.
 - This is what allows Stage 3 / Stage 4 Recovery to resend later.
 
@@ -121,7 +118,7 @@ Self-check constraints:
 - Do not launch subagents.
 - Do not rewrite the full brief.
 
-These constraints apply to the **self-check phase only**. For GPT Supervisor: after self-check finds a repairable issue, it exits the check phase and returns to rescue / repair, where normal search and modification rights are restored; then it runs the full gate again (at most one corrective rescue pass).
+These constraints apply to the **self-check phase only**. For Supervisor: after self-check finds a repairable issue, it exits the check phase and returns to rescue / repair, where normal search and modification rights are restored; then it runs the full gate again (at most one corrective rescue pass).
 - If no P0/P1 issue is found, set `self_check_status=PASS`, `reviewer_status=SKIPPED`, `gate_status=SENDABLE`, `delivery_allowed=true`, and `delivery_reason=validator_pass_controller_self_check_pass`.
 - If a P0/P1 issue is found, set `self_check_status=FAIL`, `gate_status=BLOCKED`, `delivery_allowed=false`, and do not send.
 
@@ -185,7 +182,7 @@ No stage may invent a time budget that is not defined in config:
 
 Routine daily delivery must not start reviewer subagents. If a future workflow explicitly requires a subagent:
 
-- The main thread should primarily wait passively for `<hana-background-result>`.
+- The main thread should primarily wait passively for the platform's subagent completion notification.
 - While waiting, do not search, do not complete the subtask yourself, and do not check status repeatedly.
 - Only after an explicit timeout may the main thread perform a limited number of status checks.
 - A 429, launch failure, or unavailable subagent must not create a retry loop.
@@ -224,7 +221,7 @@ Routine daily delivery must not start reviewer subagents. If a future workflow e
   - success: `YYYY-MM-DD-早间简报.md`
   - failure: `YYYY-MM-DD-早间简报-故障报告.md`
 - The **status JSON file** under `<runtime.status.root>` is the sole run-state metadata artifact.
-- Evidence JSON files under `evidence/YYYY-MM-DD/` are the approved same-day intermediate artifacts between Collector, Writer/Sender, and GPT Supervisor.
+- Evidence JSON files under `evidence/YYYY-MM-DD/` are the approved same-day intermediate artifacts between Collector, Writer/Sender, and Supervisor.
 - Do not create any other metadata files.
 - Do not delete, archive, rename, or modify briefs or reports from other dates.
 - After each run, write a status file to `<runtime.status.root>/YYYY-MM-DD.json` with the full status schema (see below).
@@ -244,7 +241,7 @@ evidence/YYYY-MM-DD/
   collector-status.json
 ```
 
-Evidence is written by Collector, read by Writer/Sender and GPT Supervisor.
+Evidence is written by Collector, read by Writer/Sender and Supervisor.
 It is not embedded in the status JSON. See `docs/four-stage-runtime-design.md`
 for complete schemas.
 
@@ -340,7 +337,7 @@ In addition to the daily morning brief, this skill supports two periodic review 
 - **Input**: all daily briefs + weekly recaps from the previous month
 - **Output**: `YYYY-MM-月度回顾.md`, saved to `<runtime.output.root>/YYYY-MM/`
 - **Time constraint**: must complete by 00:50 in the active config timezone; abort on timeout, no partial output, no retry
-- **Archive**: auto-archived at 01:00 in the active config timezone by `studio_job_58`
+- **Archive**: auto-archived at 01:00 in the active config timezone by the monthly archive task (`prompt/monthly-archive.md`)
 
 All weekly/monthly date and time decisions use the `timezone` field of the active canonical `config/daily-brief.config.json`; no fixed JST assumption.
 
@@ -369,10 +366,10 @@ All weekly/monthly date and time decisions use the `timezone` field of the activ
 
 ### Cron Job Reference
 
-- `设计参考/hanaagent/cron-jobs.json` and `设计参考/workbuddy/` are point-in-time snapshots of the real running configurations (snapshot 2026-08-16); `设计参考/archive/` holds earlier snapshots and the desired-state example. Not live data — see `设计参考/README.md`.
-- Production daily entries are the four stage prompts (`prompt/collector-runtime.md`, `prompt/writer-sender-runtime.md`, `prompt/gpt-supervisor-runtime.md`, `prompt/recovery-policy.md`) + `config/daily-runtime.config.json`. `prompt/daily-runtime.md` (single-stage) and `prompt/prompt.md` (full maintenance prompt) are legacy entries kept for single-run / debugging use; they read the same config keys.
+- `设计参考/` holds historical point-in-time snapshots of platform task configurations (per-platform subfolders) and the earlier per-Agent assignments; reference only, not live data and not part of this contract — see `设计参考/README.md`.
+- Production daily entries are the four stage prompts (`prompt/collector-runtime.md`, `prompt/writer-sender-runtime.md`, `prompt/gpt-supervisor-runtime.md`, `prompt/recovery-policy.md`) + `config/daily-runtime.config.json`. The alternative "one full run" mode for a strong Agent is `prompt/full-run.md`: one session applies the Collector and Writer/Sender rules and writes the same evidence / status, so recovery (and Supervisor, if deployed) still apply; it has no config of its own (`docs/deployment-modes.md`). `prompt/daily-runtime.md` (single-stage) and `prompt/prompt.md` (full maintenance prompt) are legacy entries kept for single-run / debugging use; they read the same config keys.
 - The intended weekly runtime entry is `prompt/weekly-runtime.md` + `scripts/list-weekly-brief-paths.ps1`.
-- Proposed weekly/monthly cron specs and runtime sync notes: `docs/proposed-cron-jobs.md`
+- Proposed weekly/monthly task specs and runtime sync notes: `docs/proposed-cron-jobs.md` (written in one platform's job format as an example; adapt to the platform you use)
 
 ## Profile Switching
 
@@ -383,7 +380,7 @@ Daily Brief supports 3 switchable profiles (`japan-osaka` / `china-home` / `chin
 - Switch only outside the daily run window (`schedule.collector` through `schedule.recovery`, config timezone); the script prints a reminder. Switching is a manual, low-frequency operation and must not run concurrently — two simultaneous switches can overwrite each other mid-swap; run one switch at a time and let it finish.
 - Differences between profiles are limited to `profile.*`, `timezone`, `validator_timezone_id`, and `weather.locations[]`; all other sections must stay identical.
 - Config values inside profiles (e.g. `大阪府八尾市`, `tenki.jp`) are legitimate per-profile values, not hardcoded assumptions; the runtime reads them from the active canonical config.
-- Human config edits (Issue #18): the settings window (`Daily Brief 设置.cmd` → `scripts/settings/settings-server.ps1`, loopback only) switches profiles through `switch-profile.ps1` and edits a few user preferences in both canonicals, keeping the snapshots consistent — shared fields go to the canonical and every profile snapshot, profile fields (`profile_paths`) only to the canonical and the active snapshot — after staged validation and with a backup under `config/.backup/<timestamp>/` (gitignored) before every write, rolled back on failure. `pwsh -File scripts/validate-config.ps1` checks the same rules (`scripts/settings/config-rules.json`) plus canonical/snapshot consistency from the command line. Agents do not use the settings window during routine runs and must not edit config during the daily run window (`schedule.collector` through the whole `schedule.recovery` minute, when the recovery job reads config; the settings window enforces this in the active config timezone).
+- Human config edits (Issue #18): the settings window (`Daily Brief 设置.cmd` → `scripts/settings/settings-server.ps1`, loopback only) switches profiles through `switch-profile.ps1` and edits the window-editable preferences of the registry (`engine.windowPreference`: registered, `user_facing`, not `window: false`) in every canonical that carries them, keeping the snapshots consistent — shared fields go to the canonical and every profile snapshot, profile fields (`profile_paths`) only to the canonical and the active snapshot — after staged validation and with a backup under `config/.backup/<timestamp>/` (gitignored) before every write, rolled back on failure. `pwsh -File scripts/validate-config.ps1` checks the same rules (`scripts/settings/config-rules.json`) plus canonical/snapshot consistency from the command line. Agents do not use the settings window during routine runs and must not edit config during the daily run window (`schedule.collector` through the whole `schedule.recovery` minute, when the recovery job reads config; the settings window enforces this in the active config timezone).
 
 ## Weather
 
@@ -547,10 +544,10 @@ Only P0/P1 issues block delivery. P2/P3 issues alone do not block and must not t
 Output a brief run summary only when running manually, in dry-run or debug mode, or when the process fails. Normal cron success does not require a summary. Never write the summary to the local output directory.
 
 When a summary is needed, it may include:
-- main controller: Agent A（agent-a）;
+- stage / role that ran (Collector, Writer/Sender, Supervisor, Recovery, or one full run);
 - reviewer result: `SKIPPED` for routine runs; older values may appear only in fallback/manual contexts;
-- primary writer: Agent A，status: PASS / FAIL / SKIPPED;
-- fallback writer: Agent C，status: PASS / FAIL / SKIPPED;
+- primary writer (`pipeline` mode only, configured agent id), status: PASS / FAIL / SKIPPED;
+- fallback writer (`pipeline` mode only, configured agent id), status: PASS / FAIL / SKIPPED;
 - controller self-writing: enabled or not;
 - self-check result: `PASS`, `FAIL`, or `SKIPPED`;
 - whether the formal brief was sent;

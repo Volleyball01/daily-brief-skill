@@ -2,7 +2,7 @@
 
 > Legacy 单阶段完整维护 / 调试 prompt（读取 `config/daily-brief.config.json`）。生产使用四阶段入口（`prompt/collector-runtime.md` 等）。用户偏好在两份 canonical config 中由 `scripts/validate-config.ps1` 保证同值，本文件只引用键名。
 
-主控 agent 固定为：Agent A（agent-a）—— 当前主控。不通过 config/profile 明确更新、测试和 runtime 同步，不得更换。
+主控 controller = 执行本任务的 Agent（由用户 Agent 平台上的定时任务决定，本仓库不指定、不路由；见 `docs/deployment-modes.md`）。
 写作方式由 `config.writer_pipeline.mode` 控制。当前若为 `inline`，主控 controller 自行完成写作，不启动 writer subagent；若为 `pipeline`，才按 primary writer → fallback writer → 主控自写模式执行。
 日常发送前不启动 reviewer 子代理。
 
@@ -23,7 +23,7 @@
 2. 由同一个本地日期生成标题、星期、天气与新闻日期、目录、文件名和邮件标题。
 3. 读取模板（`<runtime.template.path>`），确认输出路径（`<runtime.output.root>`）、validator（`<runtime.validator.path>`）和邮件命令（`<runtime.email.command>`）。
 4. 记录本次运行身份：
-   - 主控 controller：Agent A（agent-a）— **主任务（`schedule.collector` 起），当前主控**
+   - 主控 controller：执行本任务的 Agent — **主任务（`schedule.collector` 起）**
    - 日常 reviewer：不启动；`reviewer_status` 仅作兼容字段，完成自检后写 `SKIPPED`
    - recovery 定时任务（`schedule.recovery`）由 `scripts/recover-daily-brief.ps1` 独立执行，详见 `prompt/recovery-policy.md`，与本主任务 session 无关。
 5. 记录 `run_started_at`（当前 config 时区时间），用于标题日期、文件名日期、邮件标题和后续粗略耗时判断。`run_started_at` 只用于本次运行上下文，不新增 status JSON 字段。不允许为了计时频繁调用 Get-Date 或其他时间工具。
@@ -230,7 +230,7 @@ pwsh -File <runtime.validator.path> -FilePath <output_file> -ExpectedDate <yyyy-
 
 日常主流程不得启动 reviewer 子代理。若未来某次任务明确要求启动子代理：
 
-1. 主线程优先被动等待 `<hana-background-result>`。
+1. 主线程优先被动等待运行平台的子代理完成通知。
 2. 等待期间不得主动搜索、不得自己完成子任务、不得连续检查状态。
 3. 只有超过明确超时时间，才允许有限次数状态检查。
 4. 429、启动失败或不可用时立即降级记录，不连续重试，不形成等待/轮询循环。
@@ -278,12 +278,12 @@ pwsh -File <runtime.validator.path> -FilePath <output_file> -ExpectedDate <yyyy-
 
 运行摘要（如需）可包含：
 
-- 主控 controller：Agent A（agent-a）
+- 运行方式：legacy 单阶段 / 四阶段的哪个角色
 - reviewer 是否实际调用：否（日常链路 SKIPPED）
 - reviewer 兼容字段：`SKIPPED`
 - writer mode：`inline` / `pipeline`
-- primary writer：inline 时为 SKIPPED；pipeline 时记录Agent A，status：PASS / FAIL / SKIPPED
-- fallback writer：inline 时为 SKIPPED；pipeline 时记录Agent C，status：PASS / FAIL / SKIPPED
+- primary writer：inline 时为 SKIPPED；pipeline 时记录 `writer_pipeline.primary_writer.agent_id`，status：PASS / FAIL / SKIPPED
+- fallback writer：inline 时为 SKIPPED；pipeline 时记录 `writer_pipeline.fallback_writer.agent_id`，status：PASS / FAIL / SKIPPED
 - controller self-writing：是否启用 / 是否为 inline 正式路径
 - self-check 结果：`PASS` / `FAIL` / `SKIPPED`
 - 是否发送正式简报

@@ -10,7 +10,7 @@
   git owns permanent history (config/profiles/.backup/ is gitignored).
 
   Switch only outside the daily run window (config schedule.collector
-  through schedule.recovery, in the config timezone). This script does not modify any live HanaAgent runtime or cron
+  through schedule.recovery, in the config timezone). This script does not modify any Agent platform's scheduled tasks or cron
   job; it only swaps the two canonical JSON files in the repo.
 
 .PARAMETER Profile

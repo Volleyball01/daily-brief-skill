@@ -92,6 +92,8 @@ $StaticFiles = @{
     "/app.css"           = @("app.css", "text/css; charset=utf-8")
     "/app.js"            = @("app.js", "text/javascript; charset=utf-8")
     "/engine.js"         = @("engine.js", "text/javascript; charset=utf-8")
+    "/doctor-view.js"    = @("doctor-view.js", "text/javascript; charset=utf-8")
+    "/handoff.js"        = @("handoff.js", "text/javascript; charset=utf-8")
     "/config-rules.json" = @("config-rules.json", "application/json; charset=utf-8")
 }
 
@@ -293,7 +295,8 @@ function Get-Health {
 }
 
 # Structured Environment Doctor report (scripts/doctor.ps1, schema
-# daily-brief/doctor@1). Read-only; the Phase C environment page renders it.
+# daily-brief/doctor@1). Read-only; the 工程状态 page renders it through
+# doctor-view.js. It never gates saving (that is Get-Health's config check).
 function Get-Doctor {
     # Through a UTF-8 file, not stdout: a child's console output is decoded
     # with the console code page, which garbles the Chinese report when the

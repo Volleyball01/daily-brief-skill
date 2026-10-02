@@ -1,29 +1,40 @@
-// Daily Brief 设置 — UI (Issue #18 Phase 2).
+// Daily Brief 设置 — UI (Issue #18, Issue #37 Phase C).
 //
-// Three layers: 日常设置 (environment switch + what the brief contains),
-// 偏好设置 (a few real user preferences, in plain language), 工程状态
-// (health only; changes go through the Agent). No raw JSON is shown.
+// Four tabs: 日常设置 (environment switch + what the brief contains, with the
+// everyday switches), 偏好设置 (the remaining user preferences in plain
+// language), 工程状态 (Environment Doctor + how the brief is produced) and
+// 部署与 Agent (the two run modes and copy-to-your-Agent requests). No raw
+// JSON is shown.
 //
-// Edits are made on a draft copy of the two canonical configs, turned into
-// minimal text edits by engine.js (planWrites also fans shared fields out to
-// every config/profiles/<id>/ snapshot and profile fields to the active one)
-// and handed to settings-server.ps1, which validates, backs up, writes and
-// rolls back. Profile switches are delegated to scripts/switch-profile.ps1.
+// Only preferences registered as window-editable in config-rules.json
+// ("preferences", engine.windowPreference) get a control, so every control
+// changes a value the daily run actually reads. Edits are made on a draft copy
+// of the two canonical configs, turned into minimal text edits by engine.js
+// (planWrites also fans shared fields out to every config/profiles/<id>/
+// snapshot and profile fields to the active one) and handed to
+// settings-server.ps1, which validates, backs up, writes and rolls back.
+// Profile switches are delegated to scripts/switch-profile.ps1.
+//
+// Agent handoff (handoff.js) only builds text for the user to paste into their
+// own Agent conversation: no API, CLI, deeplink or vendor integration.
 "use strict";
 (function () {
 
 const BRIEF = "daily-brief.config.json";
 const RUNTIME = "daily-runtime.config.json";
+const TABS = ["daily", "prefs", "eng", "deploy"];
 
 const S = {
   token: null, engine: null,
   files: {}, canonical: [], ws: null, orig: {}, draft: {},
   workspace: "", runWindow: null, activeId: "", profiles: [],
-  health: null, loadError: "", staleExternal: false, busy: false, gone: false,
-  tab: "daily", subjectModel: null, uiErrors: {}
+  health: null, doctor: null, loadError: "", staleExternal: false, busy: false, gone: false,
+  tab: "daily", subjectModel: null, uiErrors: {}, scheduleBefore: null
 };
 
 const $ = (sel) => document.querySelector(sel);
+const H = window.handoffTools;
+const D = window.doctorTools;
 
 // ---------------------------------------------------------------
 // Small helpers
@@ -50,6 +61,8 @@ const ICON = {
   shield: '<svg viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.3 3 7.9 7 9.5 4-1.6 7-5.2 7-9.5V6z"/><path d="m9 12 2 2 4-4"/></svg>',
   up: '<svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg>',
   down: '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
+  plus: '<svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg>',
+  minus: '<svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg>',
   x: '<svg viewBox="0 0 12 12"><path d="M2 2l8 8M10 2 2 10"/></svg>',
   grip: '<svg viewBox="0 0 12 12"><circle cx="4" cy="2.5" r="1.1"/><circle cx="8" cy="2.5" r="1.1"/><circle cx="4" cy="6" r="1.1"/><circle cx="8" cy="6" r="1.1"/><circle cx="4" cy="9.5" r="1.1"/><circle cx="8" cy="9.5" r="1.1"/></svg>',
   check: '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
@@ -66,12 +79,34 @@ function toast(msg) {
   toast.timer = setTimeout(() => t.classList.remove("show"), 2600);
 }
 
+// Returns whether the text reached the clipboard. Falls back to the legacy
+// copy command when the Clipboard API is not allowed (embedded / restricted
+// browsers); callers keep the text visible when both fail.
 async function copyText(text, done) {
-  try { await navigator.clipboard.writeText(text); toast(done || "已复制"); }
-  catch (e) { toast("复制失败，请手动选择文字复制"); }
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; }
+  catch (e) {
+    const ta = el("textarea", { class: "copy-buffer", readonly: true, "aria-hidden": "true" });
+    ta.value = text;
+    ($("#dialog").open ? $("#dialog-body") : document.body).append(ta);
+    ta.select();
+    try { ok = document.execCommand("copy"); } catch (e2) { ok = false; }
+    ta.remove();
+  }
+  toast(ok ? (done || "已复制") : "没能自动复制，请在下面选中的文字上按 Ctrl+C");
+  return ok;
+}
+
+function selectText(node) {
+  const range = document.createRange();
+  range.selectNodeContents(node);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
 }
 
 function hoursLabel(h) { return h % 24 === 0 ? (h / 24) + " 天" : h + " 小时"; }
+function domId(id) { return String(id).replace(/[^a-z0-9]+/gi, "-"); }
 
 function tzInfo(tz) {
   try {
@@ -196,6 +231,26 @@ async function refreshHealth() {
   renderBanners(); renderDaily(); updateSavebar();
 }
 
+// Environment Doctor (daily-brief/doctor@1). Read-only and slower (a few
+// seconds), so it runs after the config check and on demand. It never gates
+// saving: the gate is about config/, the Doctor about this machine.
+async function refreshDoctor() {
+  S.doctor = { loading: true };
+  renderEng(); renderChip(); renderDeploy();
+  let r;
+  try { r = await api("GET", "/api/doctor"); }
+  catch (e) { S.doctor = { error: "环境检查没有完成（与设置服务的连接中断）。" }; renderEng(); renderChip(); renderDeploy(); return; }
+  S.doctor = r.ok ? { view: D.doctorView(r.data.report) } : { error: r.data.message || "环境检查没有完成。" };
+  renderEng(); renderChip(); renderDaily(); renderDeploy();
+}
+
+async function refreshAll() {
+  await refreshHealth();
+  await refreshDoctor();
+}
+
+function doctorView() { return S.doctor && S.doctor.view && S.doctor.view.valid ? S.doctor.view : null; }
+
 async function checkExternalChanges() {
   if (S.busy || S.gone || S.loadError) return;
   const r = await api("GET", "/api/state");
@@ -220,37 +275,68 @@ async function checkExternalChanges() {
 // Settings model (user-facing setting ↔ config path)
 // ---------------------------------------------------------------
 
+// Every control is a registered, window-editable preference
+// (engine.windowPreference): the daily run reads exactly this key, and the
+// value is written to every file the registry lists plus all snapshots.
+// The weather "nearby" lists are profile fields (only the active profile).
 function settingDefs() {
   const E = S.engine;
   const list = (v, empty) => (Array.isArray(v) && v.length ? v.join("、") : empty);
-  // Registered preferences are written to every file the registry lists
-  // (config-rules.json "preferences"), so one value stays the only value.
-  const files = (id) => E.preferenceFiles(id) || [RUNTIME, BRIEF];
+  const onOff = (v) => (v === false ? "关闭" : "开启");
+  const unit = (u) => (v) => v + " " + u;
+  const pref = (id, label, fmt, extra) => {
+    const p = E.windowPreference(id);
+    if (!p) throw new Error("设置窗口只能修改已登记、会被运行流程读取的偏好：" + id);
+    return Object.assign({ id, label, files: p.files, path: id.split("."), links: p.linked.map(x => x.split(".")), fmt }, extra || {});
+  };
   const defs = [
-    { id: "region", label: "新闻地区优先顺序", files: files("news.region_order"), path: ["news", "region_order"], fmt: v => (v || []).join(" → ") },
-    { id: "sources", label: "优先参考的新闻来源", files: files("news.preferred_sources"), path: ["news", "preferred_sources"], fmt: v => list(v, "（空）") },
-    { id: "subject", label: "邮件标题", files: files("email.subject_format"), path: ["email", "subject_format"], fmt: v => "「" + formatNetDate(String(v || ""), briefToday()) + "」" }
+    pref("news.count_target", "新闻目标条数", unit("条")),
+    pref("news.count_max", "新闻最多条数", unit("条")),
+    pref("news.timeliness.current_hours", "当天新闻的时间范围", hoursLabel),
+    pref("news.timeliness.recent_hours", "近期新闻的时间范围", hoursLabel),
+    pref("news.timeliness.hard_expiry_days", "旧闻不再入选", unit("天")),
+    pref("news.region_order", "新闻地区（顺序与名称）", v => (v || []).join(" → ")),
+    pref("news.preferred_sources", "优先参考的新闻来源", v => list(v, "（空）")),
+    pref("deep_reading.enabled", "深度阅读", onOff),
+    pref("deep_reading.count_target", "深度阅读每天篇数", unit("篇")),
+    pref("deep_reading.count_max", "深度阅读最多篇数", unit("篇")),
+    pref("deep_reading.freshness_days", "深度阅读优先时效", v => v + " 天内"),
+    pref("deep_reading.dedupe_days", "深度阅读不重复推荐", v => v + " 天内"),
+    pref("send_if_ready.enabled", "自动发送邮件", onOff),
+    pref("email.subject_format", "邮件标题", v => "「" + formatNetDate(String(v || ""), briefToday()) + "」"),
+    pref("schedule.collector", "运行时间 · 采集", String, { schedule: true }),
+    pref("schedule.writer_sender", "运行时间 · 写作与发送", String, { schedule: true }),
+    pref("schedule.supervisor", "运行时间 · 监督兜底", String, { schedule: true }),
+    pref("schedule.recovery", "运行时间 · 兜底检查", String, { schedule: true }),
+    pref("recovery.enabled", "兜底检查", onOff)
   ];
   const locs = E.getPath(S.orig[RUNTIME], ["weather", "locations"]) || [];
   locs.forEach((l, i) => defs.push({
     id: "nearby" + i, label: "天气附近参考 · " + (l.display_area || l.location), files: [RUNTIME, BRIEF],
-    path: ["weather", "locations", i, "nearby_reference"], fmt: v => list(v, "（无）"), local: true
+    path: ["weather", "locations", i, "nearby_reference"], links: [], fmt: v => list(v, "（无）"), local: true
   }));
   return defs;
 }
+
+function defMap() { return Object.fromEntries(settingDefs().map(d => [d.id, d])); }
 
 function readSetting(def, which) { return S.engine.getPath(S[which][def.files[0]], def.path); }
 
 function writeSetting(def, value) {
   const E = S.engine;
   for (const f of def.files) {
+    if (!def.local) { E.setPreference(S.draft[f], def.id, value); continue; }
     const parent = E.getPath(S.draft[f], def.path.slice(0, -1));
     if (parent == null || typeof parent !== "object") continue;
     const key = def.path[def.path.length - 1];
     if (Array.isArray(value) && !value.length && !E.hasPath(S.orig[f], def.path)) delete parent[key];
     else parent[key] = E.clone(value);
   }
-  renderPrefs();
+  rerenderEditors();
+}
+
+function rerenderEditors() {
+  withFocusKept(() => { renderDaily(); renderPrefs(); });
   updateSavebar();
 }
 
@@ -265,11 +351,76 @@ function draftIssues() {
   return out;
 }
 
-function issuesFor(def) {
-  return draftIssues().filter(i => def.path.every((p, n) => i.path[n] === p));
+// Plain-language messages for the relations a user can break with a control;
+// anything else falls back to the rule's own message.
+const ISSUE_TEXT = {
+  "news-count-order-max": "目标条数不能多于最多条数。",
+  "news-count-order-min": "目标条数不能少于最少条数。",
+  "deep-count-order-max": "每天篇数不能多于最多篇数。",
+  "deep-count-order-min": "每天篇数不能少于最少篇数。",
+  "news-timeliness-current-le-recent": "「当天新闻」的时间范围不能长于「近期新闻」。",
+  "news-timeliness-recent-lt-expiry": "「近期新闻」的时间范围必须短于「旧闻不再入选」的天数。",
+  "schedule-order": "四个时刻必须按 采集 → 写作与发送 → 监督兜底 → 兜底检查 的顺序，且在同一天内。",
+  "email-subject": "邮件标题不能为空。"
+};
+
+function issuesForDefs(defs) {
+  const paths = defs.flatMap(d => [d.path].concat(d.links || []));
+  const seen = new Set(), out = [];
+  for (const i of draftIssues()) {
+    if (!paths.some(p => p.every((x, n) => i.path[n] === x))) continue;
+    const text = ISSUE_TEXT[i.rule] || i.message;
+    if (!seen.has(text)) { seen.add(text); out.push(text); }
+  }
+  for (const d of defs) if (S.uiErrors[d.id] && !seen.has(S.uiErrors[d.id])) { seen.add(S.uiErrors[d.id]); out.push(S.uiErrors[d.id]); }
+  return out;
 }
 
 function hasUiErrors() { return Object.values(S.uiErrors).some(Boolean); }
+function isChanged(def) { return !S.engine.deepEqual(readSetting(def, "orig"), readSetting(def, "draft")); }
+
+// ---------------------------------------------------------------
+// Controls
+// ---------------------------------------------------------------
+
+function toggle(def, label) {
+  const on = readSetting(def, "draft") !== false;
+  return el("button", { class: "switch", type: "button", role: "switch", id: "sw-" + domId(def.id), "aria-checked": String(on), "aria-label": label || def.label, title: (on ? "已开启" : "已关闭") + " · 点击切换", onclick: () => writeSetting(def, !on) },
+    el("span", { class: "knob" }));
+}
+
+// Integer stepper. Bounds are UI comfort limits; the config rules (validator)
+// stay the authority and are checked on every change and again by the server.
+function stepper(def, opt) {
+  const v = Number(readSetting(def, "draft"));
+  const id = "num-" + domId(def.id);
+  const step = opt.step || 1;
+  const set = (n) => { S.uiErrors[def.id] = ""; writeSetting(def, Math.max(opt.min, Math.min(opt.max, n))); };
+  const input = el("input", { class: "num-in", id, type: "number", inputmode: "numeric", min: opt.min, max: opt.max, step: 1, value: Number.isFinite(v) ? v : "", "aria-label": opt.label || def.label });
+  input.addEventListener("change", () => {
+    const n = Number(input.value);
+    if (input.value === "" || !Number.isInteger(n) || n < opt.min || n > opt.max) {
+      S.uiErrors[def.id] = (opt.label || def.label) + "请填 " + opt.min + "–" + opt.max + " 之间的整数。";
+      rerenderEditors();
+      return;
+    }
+    set(n);
+  });
+  return el("span", { class: "stepper" + (isChanged(def) ? " changed" : "") },
+    el("button", { class: "iconbtn", type: "button", id: id + "-dec", "aria-label": (opt.label || def.label) + " 减少", disabled: !(v - step >= opt.min), svg: ICON.minus, onclick: () => set(v - step) }),
+    input,
+    el("button", { class: "iconbtn", type: "button", id: id + "-inc", "aria-label": (opt.label || def.label) + " 增加", disabled: !(v + step <= opt.max), svg: ICON.plus, onclick: () => set(v + step) }),
+    opt.unit ? el("span", { class: "unit" }, opt.unit) : null);
+}
+
+function timeInput(def) {
+  const input = el("input", { class: "time-in" + (isChanged(def) ? " changed" : ""), type: "time", id: "time-" + domId(def.id), value: readSetting(def, "draft") || "", "aria-label": def.label, required: true });
+  input.addEventListener("change", () => {
+    if (/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(input.value)) { S.uiErrors[def.id] = ""; writeSetting(def, input.value); }
+    else { S.uiErrors[def.id] = "请填写完整的时刻（时:分）。"; rerenderEditors(); }
+  });
+  return input;
+}
 
 // ---------------------------------------------------------------
 // Render: shell
@@ -280,6 +431,7 @@ function renderAll() {
   renderDaily();
   renderPrefs();
   renderEng();
+  renderDeploy();
   renderChip();
   updateSavebar();
   $("#foot").replaceChildren(
@@ -315,7 +467,7 @@ function renderBanners() {
 
 // Save / switch gate (engine.js settingsGate): run window, stale files, load
 // errors, and config/ consistency (fail closed until validate-config says ok).
-// Machine-runtime visibility is not part of it.
+// Machine-runtime visibility and the Doctor are not part of it.
 function gate() { return window.settingsGate(S); }
 function actionsBlocked() { return gate().blocked; }
 
@@ -334,6 +486,17 @@ function section(title, sub, ...body) {
     body);
 }
 
+function withFocusKept(fn) {
+  const a = document.activeElement;
+  const id = a && a.id;
+  const sel = a && typeof a.selectionStart === "number" ? [a.selectionStart, a.selectionEnd] : null;
+  fn();
+  if (id) {
+    const n = document.getElementById(id);
+    if (n) { n.focus(); if (sel && typeof n.setSelectionRange === "function") try { n.setSelectionRange(sel[0], sel[1]); } catch (e) { /* number inputs */ } }
+  }
+}
+
 // ---------------------------------------------------------------
 // Render: 日常设置
 // ---------------------------------------------------------------
@@ -341,8 +504,9 @@ function section(title, sub, ...body) {
 function renderDaily() {
   const p = $("#panel-daily");
   p.replaceChildren();
-  if (S.loadError) return;
-  const E = S.engine, rt = S.orig[RUNTIME], br = S.orig[BRIEF];
+  if (S.loadError || !S.engine || !S.draft[BRIEF]) return;
+  const E = S.engine, rt = S.draft[RUNTIME], br = S.draft[BRIEF];
+  const defs = defMap();
 
   const envs = el("div", { class: "envs" }, S.profiles.map(pr => {
     const current = pr.id === S.activeId;
@@ -357,12 +521,12 @@ function renderDaily() {
         current ? null : el("button", { class: "btn small", type: "button", disabled: actionsBlocked(), onclick: () => onSwitch(pr) }, "切换到这里")));
   }));
 
+  // Every value below is read from the draft config (what the run will do
+  // after saving); nothing restates a default.
   const n = E.getPath(rt, ["news"]) || {};
   const dr = E.getPath(rt, ["deep_reading"]) || {};
   const topics = (dr.topic_queries || []).map(t => t.topic);
   const areas = ((E.getPath(rt, ["weather", "locations"]) || []).map(l => l.display_area)).join("、");
-  // Every value below is read from config (config-rules.json "preferences");
-  // the window states what the run will do, it does not restate defaults.
   const autoSend = E.getPath(br, ["send_if_ready", "enabled"]) !== false;
   const recoveryOn = E.getPath(br, ["recovery", "enabled"]) !== false;
   const recoveryAt = E.getPath(br, ["schedule", "recovery"]) || "";
@@ -370,100 +534,120 @@ function renderDaily() {
   const subject = formatNetDate(String(E.getPath(br, ["email", "subject_format"]) || ""), briefToday());
   const t = n.timeliness || {};
   const regions = (n.region_order || []).slice(0, 2).join("、");
+  const v = doctorView();
+  const emailCheck = v && v.check("email");
 
-  const row = (icon, title, text) => el("div", { class: "digest-row" },
+  const row = (icon, title, text, control, changedDefsList) => el("div", { class: "digest-row" + ((changedDefsList || []).some(isChanged) ? " changed" : "") },
     el("div", { class: "digest-icon", svg: icon }),
-    el("div", null, el("div", { class: "digest-title" }, title), el("div", { class: "digest-text" }, text)));
+    el("div", null, el("div", { class: "digest-title" }, title), el("div", { class: "digest-text" }, text)),
+    control ? el("div", { class: "digest-control" }, control) : null);
 
+  const newsIssues = issuesForDefs([defs["news.count_target"]]);
   const digest = el("div", { class: "card digest" },
-    row(ICON.sun, "天气 · " + areas, "气温、分时段降水概率、天气警报和带伞建议。"),
-    row(ICON.news, "新闻 · 约 " + n.count_target + " 条", (regions ? regions + "和世界的" : "") + "重要新闻，都会打开原始页面核实；特别重大时最多 " + n.count_max + " 条。" + (t.recent_hours ? "只选最近 " + hoursLabel(t.recent_hours) + "内有实质进展的。" : "")),
-    drOn
-      ? row(ICON.book, "深度阅读 · 每天 " + dr.count_target + " 篇", "值得花时间读的长文或研究报告，" + (dr.dedupe_days ? dr.dedupe_days + " 天内不重复推荐。" : "") + (topics.length ? "关注：" + topics.join("、") + "。" : ""))
-      : row(ICON.book, "深度阅读 · 已关闭", "简报不包含深度阅读推荐。"),
-    row(ICON.mail, autoSend ? "邮件 · 自动发送" : "邮件 · 不自动发送", autoSend ? "检查通过后自动发到你的邮箱，标题如「" + subject + "」。" : "简报只生成文件，不自动发送邮件。"),
-    recoveryOn
-      ? row(ICON.shield, "兜底 · 每天 " + recoveryAt + " 自动检查", "早上没发出去的简报会自动补发；需要你处理时会弹出提醒。")
-      : row(ICON.shield, "兜底 · 已关闭", "不做自动兜底检查和补发。"),
+    row(ICON.sun, "天气 · " + areas, "气温、分时段降水概率、天气警报和带伞建议。地点随上面的环境切换。"),
+    row(ICON.news, "新闻 · 约 " + n.count_target + " 条",
+      [(regions ? regions + "和世界的" : "") + "重要新闻，都会打开原始页面核实；特别重大时最多 " + n.count_max + " 条。" + (t.recent_hours ? "只选最近 " + hoursLabel(t.recent_hours) + "内有实质进展的。" : ""),
+        newsIssues.length ? el("div", { class: "pref-error" }, newsIssues.join(" ")) : null],
+      stepper(defs["news.count_target"], { min: 1, max: Math.max(1, Number(n.count_max) || 1), unit: "条", label: "每天新闻条数" }),
+      [defs["news.count_target"]]),
+    row(ICON.book, drOn ? "深度阅读 · 每天 " + dr.count_target + " 篇" : "深度阅读 · 已关闭",
+      drOn ? "值得花时间读的长文或研究报告，" + (dr.dedupe_days ? dr.dedupe_days + " 天内不重复推荐。" : "") + (topics.length ? "关注：" + topics.join("、") + "。" : "")
+        : "简报保留这一栏，只写「今日未启用深度阅读推荐。」，不做深度阅读搜索。",
+      toggle(defs["deep_reading.enabled"], "深度阅读"), [defs["deep_reading.enabled"]]),
+    row(ICON.mail, autoSend ? "邮件 · 自动发送" : "邮件 · 不自动发送",
+      [autoSend ? "检查通过后自动发到你的邮箱，标题如「" + subject + "」。" : "简报照常生成并通过检查，但不会自动发送邮件。",
+        autoSend && emailCheck && emailCheck.lv !== "ok"
+          ? el("div", { class: "hint warn-text" }, "环境检查：邮件发送工具「" + emailCheck.word + "」。", el("button", { class: "linkbtn", type: "button", onclick: () => selectTab("eng") }, "查看"))
+          : null],
+      toggle(defs["send_if_ready.enabled"], "自动发送邮件"), [defs["send_if_ready.enabled"]]),
+    row(ICON.shield, recoveryOn ? "兜底 · 每天 " + recoveryAt + " 自动检查" : "兜底 · 已关闭",
+      recoveryOn ? "早上没发出去的简报会自动补发；需要你处理时会弹出提醒。" : "早上没发出去的简报不会自动补发，也不会弹出提醒。",
+      toggle(defs["recovery.enabled"], "兜底检查"), [defs["recovery.enabled"]]),
     el("div", { class: "note" },
-      el("span", null, "这几项由配置统一控制，下一版会在这里开放修改。 ",
+      el("span", null, "最多条数、时效、深度阅读细节和运行时间在 ",
+        el("button", { class: "linkbtn", type: "button", onclick: () => selectTab("prefs") }, "偏好设置"),
+        "。更换天气地点、关注主题等复杂调整：",
         el("button", { class: "linkbtn", type: "button", onclick: openAgentRequest }, "让 Agent 帮我调整"))));
 
   p.append(
     section("当前环境", "简报按这里的地点取天气、按这里的时区算日期。每个环境的设置都会各自保留。", envs),
-    section("每天早上你会收到", "当前环境下，简报的内容和发送方式。", digest));
+    section("每天早上你会收到", "当前环境下，简报的内容和发送方式。改动在底部保存后生效，所有环境通用。", digest));
 }
 
-// The handoff is just a prompt the user pastes into their own Agent
-// conversation (no API / CLI / deeplink).
-function agentRequestText(wish) {
-  const E = S.engine, rt = S.orig[RUNTIME] || {}, br = S.orig[BRIEF] || {};
+// ---------------------------------------------------------------
+// Agent handoff (text only)
+// ---------------------------------------------------------------
+
+function handoffContext() {
+  const E = S.engine, br = S.orig[BRIEF] || {}, rt = S.orig[RUNTIME] || {};
   const n = E.getPath(rt, ["news"]) || {}, dr = E.getPath(rt, ["deep_reading"]) || {}, t = n.timeliness || {};
   const cur = S.profiles.find(p => p.id === S.activeId);
-  const autoSend = E.getPath(br, ["send_if_ready", "enabled"]) !== false;
-  const sch = br.schedule || {};
-  return [
-    "请帮我调整 Daily Brief（daily-brief-skill 仓库）的简报规则。",
-    "",
-    "我想要的效果：",
-    wish && wish.trim() ? wish.trim() : "（在这里写你想要的效果，例如：新闻改成每天 5 条 / 暂停深度阅读 / 暂停自动发送）",
-    "",
-    "当前设置（当前环境：" + (cur ? cur.name : S.activeId) + "，时区 " + (br.timezone || "") + "）：",
-    "- 新闻：约 " + n.count_target + " 条，最多 " + n.count_max + " 条" + (t.recent_hours ? "；只选最近 " + t.recent_hours + " 小时内有实质进展的" : ""),
-    "- 深度阅读：" + (dr.enabled === false ? "已关闭" : "每天 " + dr.count_target + " 篇" + (dr.dedupe_days ? "，" + dr.dedupe_days + " 天内不重复" : "")),
-    "- 邮件：" + (autoSend ? "检查通过后自动发送" : "不自动发送"),
-    "- 兜底检查：" + ((br.recovery && br.recovery.enabled === false) ? "已关闭" : "每天 " + (sch.recovery || "")),
-    "",
-    "这些是用户偏好，唯一的来源是配置（登记在 scripts/settings/config-rules.json 的 preferences 中）：运行流程和脚本读取配置，不重复写具体数值。",
-    "",
-    "请：",
-    "1. 先说明会改哪些值、有什么影响，我确认后再改；",
-    "2. 只改配置：同一偏好在 config/daily-brief.config.json、config/daily-runtime.config.json（按 preferences 登记的文件）以及全部 config/profiles/*/ 快照中保持同一个值；",
-    "3. 改完运行 pwsh -File scripts/validate-config.ps1 和 pwsh -File tests/test-config-authority.ps1；",
-    "4. 不要在每日运行时段 " + (sch.collector || "") + "–" + (sch.recovery || "") + "（当前配置时区，含 " + (sch.recovery || "") + " 这一分钟）内修改配置；改了 schedule 还需要同步到运行平台的定时任务。"
-  ].join("\n");
+  const v = doctorView();
+  const pf = v ? v.platformFacts || {} : {};
+  return {
+    skillRoot: v ? v.skillRoot : "",
+    profile: { id: S.activeId, name: cur ? cur.name : S.activeId, timezone: br.timezone || "" },
+    schedule: Object.assign({}, br.schedule || {}),
+    prefs: {
+      newsTarget: n.count_target, newsMax: n.count_max,
+      currentHours: t.current_hours, recentHours: t.recent_hours, expiryDays: t.hard_expiry_days,
+      deepOn: dr.enabled !== false, deepTarget: dr.count_target, dedupeDays: dr.dedupe_days,
+      autoSend: E.getPath(br, ["send_if_ready", "enabled"]) !== false,
+      recoveryOn: E.getPath(br, ["recovery", "enabled"]) !== false
+    },
+    platform: v ? { platform: pf.platform, os: pf.os, arch: pf.architecture, shell: (v.shellFacts || {}).version } : {},
+    doctorContext: v ? v.context : {}
+  };
+}
+
+// Dialog showing what will be copied. `build` returns the text; `extra`
+// nodes may call the returned refresh() when they change the request.
+function openHandoff(title, intro, build, extra, doneMsg) {
+  const pre = el("pre", { class: "prompt-preview", tabindex: "0" });
+  const preview = el("details", { class: "preview" }, el("summary", null, "查看将要复制的内容"), pre);
+  const refresh = () => { pre.textContent = build(); };
+  refresh();
+  openDialog(
+    el("h2", null, title),
+    intro ? el("p", null, intro) : null,
+    extra || null,
+    preview,
+    el("p", { class: "small-print" }, "只复制文字，由你粘贴到自己正在使用的 Agent 对话里；设置窗口不会联系任何 Agent、API 或命令行。"),
+    actions(
+      el("button", { class: "btn ghost", type: "button", onclick: closeDialog }, "关闭"),
+      el("button", { class: "btn primary", type: "button", onclick: async () => {
+        if (await copyText(build(), doneMsg || "已复制，粘贴到你的 Agent 对话里即可")) { closeDialog(); return; }
+        // Clipboard unavailable: keep the dialog, show and select the text.
+        preview.open = true;
+        pre.focus();
+        selectText(pre);
+      } }, "复制请求")));
+  return refresh;
 }
 
 function openAgentRequest() {
-  const wish = el("textarea", { class: "request-in", id: "agent-wish", "aria-label": "你想要的效果", placeholder: "例如：新闻改成每天 5 条；周末暂停深度阅读" });
-  openDialog(
-    el("h2", null, "让 Agent 帮我调整"),
-    el("p", null, "新闻条数、时效、深度阅读、自动发送和兜底检查，暂时不能在这里直接改："),
-    el("ul", { class: "reason-list" },
-      el("li", null, "它们已经由配置统一控制，简报会按配置执行；"),
-      el("li", null, "设置窗口还没有开放这些选项的修改界面（下一版开放）；"),
-      el("li", null, "现在可以让 Agent 按配置修改，并跑一遍校验。")),
-    el("p", null, "写下你想要的效果，复制这份修改请求，粘贴到你自己的 Agent 对话里即可。"),
-    wish,
-    actions(
-      el("button", { class: "btn ghost", type: "button", onclick: closeDialog }, "取消"),
-      el("button", { class: "btn primary", type: "button", onclick: async () => { await copyText(agentRequestText(wish.value), "修改请求已复制，粘贴到你的 Agent 对话里即可"); closeDialog(); } }, "复制修改请求")));
+  const wish = el("textarea", { class: "request-in", id: "agent-wish", "aria-label": "你想要的效果", placeholder: "例如：深度阅读多关注城市规划；把天气地点换成杭州西湖区" });
+  const refresh = openHandoff("让 Agent 帮我调整",
+    "新闻条数和时效、深度阅读、自动发送、邮件标题、运行时间、兜底检查都可以直接在这个窗口改。关注主题、天气地点和来源、搜索词等需要一起改多处的调整，交给你的 Agent：写下想要的效果，复制这份请求即可。",
+    () => H.settingsRequest(handoffContext(), wish.value), wish, "修改请求已复制，粘贴到你的 Agent 对话里即可");
+  wish.addEventListener("input", refresh);
   setTimeout(() => wish.focus(), 0);
 }
+
 // ---------------------------------------------------------------
 // Render: 偏好设置
 // ---------------------------------------------------------------
 
-function withFocusKept(fn) {
-  const a = document.activeElement;
-  const id = a && a.id;
-  const sel = a && typeof a.selectionStart === "number" ? [a.selectionStart, a.selectionEnd] : null;
-  fn();
-  if (id) {
-    const n = document.getElementById(id);
-    if (n) { n.focus(); if (sel && typeof n.setSelectionRange === "function") n.setSelectionRange(sel[0], sel[1]); }
-  }
-}
-
-function prefBlock(def, title, desc, scope, control, extraError) {
-  const changed = !S.engine.deepEqual(readSetting(def, "orig"), readSetting(def, "draft"));
-  const issues = issuesFor(def);
+function prefBlock(defsIn, title, desc, scope, control, extraError) {
+  const defs = [].concat(defsIn).filter(Boolean);
+  const changed = defs.some(isChanged);
+  const issues = issuesForDefs(defs);
   return el("div", { class: "pref" + (changed ? " changed" : "") },
     el("div", { class: "pref-head" }, el("h3", { class: "pref-title" }, title), scope),
     el("p", { class: "pref-desc" }, desc),
     control,
     extraError ? el("div", { class: "pref-error" }, extraError) : null,
-    issues.length ? el("div", { class: "pref-error" }, issues.map(i => i.message).join(" ")) : null);
+    issues.length ? el("div", { class: "pref-error" }, issues.join(" ")) : null);
 }
 
 function scopeAll() { return el("span", { class: "scope", title: "保存时同步到所有环境，切换环境后仍然有效" }, "所有环境通用"); }
@@ -471,47 +655,134 @@ function scopeLocal() {
   const cur = S.profiles.find(p => p.id === S.activeId);
   return el("span", { class: "scope local", title: "只改当前环境，其他环境不受影响" }, "仅当前环境 · " + (cur ? cur.name : S.activeId));
 }
+function fields(...pairs) {
+  return el("div", { class: "form-grid" }, pairs.map(([label, control, hint]) => [
+    el("label", { for: control && control.querySelector ? ((control.querySelector("input") || control).id || null) : null }, label),
+    el("div", { class: "field" }, control, hint ? el("span", { class: "field-hint" }, hint) : null)
+  ]));
+}
 
 function renderPrefs() {
   const p = $("#panel-prefs");
-  withFocusKept(() => {
-    p.replaceChildren();
-    if (S.loadError) return;
-    const defs = Object.fromEntries(settingDefs().map(d => [d.id, d]));
+  p.replaceChildren();
+  if (S.loadError || !S.engine || !S.draft[BRIEF]) return;
+  const defs = defMap();
+  const E = S.engine;
+  const nd = E.getPath(S.draft[RUNTIME], ["news"]) || {};
+  const dd = E.getPath(S.draft[RUNTIME], ["deep_reading"]) || {};
+  const br = S.draft[BRIEF];
+  const tz = (S.orig[BRIEF] && S.orig[BRIEF].timezone) || "";
 
-    const newsCard = el("div", { class: "card" },
-      prefBlock(defs.region, "新闻地区优先顺序",
-        "排在前两位的地区如果当天一条新闻都没找到，会额外补搜一次。拖动或用箭头调整顺序。",
-        scopeAll(), orderList("region", readSetting(defs.region, "draft") || [], v => writeSetting(defs.region, v))),
-      prefBlock(defs.sources, "优先参考的新闻来源",
-        "采集新闻时优先从这些媒体核实；名单之外的可靠来源仍然可以入选。",
-        scopeAll(), chipEditor("sources", readSetting(defs.sources, "draft") || [], v => writeSetting(defs.sources, v), "添加媒体，回车确认")));
+  const newsCard = el("div", { class: "card" },
+    prefBlock([defs["news.count_target"], defs["news.count_max"]], "每天几条新闻",
+      "通常选够「目标」条就停；只有出现特别重大的独立事件时才会多选，最多不超过「最多」。可靠来源不够时宁可少于目标，也不凑数。",
+      scopeAll(), fields(
+        ["目标", stepper(defs["news.count_target"], { min: 1, max: Math.max(1, Number(nd.count_max) || 1), unit: "条", label: "新闻目标条数" })],
+        ["最多", stepper(defs["news.count_max"], { min: Math.max(1, Number(nd.count_target) || 1), max: 15, unit: "条", label: "新闻最多条数" })])),
+    prefBlock([defs["news.timeliness.current_hours"], defs["news.timeliness.recent_hours"], defs["news.timeliness.hard_expiry_days"]], "新闻时效",
+      "按事件「最新一次实质进展」的时间判断，不按文章发布时间。",
+      scopeAll(), fields(
+        ["当天新闻", stepper(defs["news.timeliness.current_hours"], { min: 1, max: 72, step: 6, unit: "小时内", label: "当天新闻的时间范围" }), "优先入选"],
+        ["近期新闻", stepper(defs["news.timeliness.recent_hours"], { min: 1, max: 336, step: 12, unit: "小时内", label: "近期新闻的时间范围" }), "仍可入选，同等重要时排在当天新闻之后"],
+        ["旧闻不再入选", stepper(defs["news.timeliness.hard_expiry_days"], { min: 1, max: 30, unit: "天后", label: "旧闻不再入选的天数" }), "超过这么久没有新进展就排除"])),
+    prefBlock(defs["news.region_order"], "新闻地区",
+      "简报按这些地区平衡新闻，排在前两位的地区如果当天一条新闻都没找到，会额外补搜一次。拖动或用箭头调整顺序；点地区名可以改名，也可以添加或删除地区。地区名只用于排序和补搜判断，不会改动搜索词。",
+      scopeAll(), orderList("region", readSetting(defs["news.region_order"], "draft") || [], v => writeSetting(defs["news.region_order"], v), { editable: true, addPlaceholder: "添加地区，回车确认" })),
+    prefBlock(defs["news.preferred_sources"], "优先参考的新闻来源",
+      "采集新闻时优先从这些媒体核实；名单之外的可靠来源仍然可以入选。",
+      scopeAll(), chipEditor("sources", readSetting(defs["news.preferred_sources"], "draft") || [], v => writeSetting(defs["news.preferred_sources"], v), "添加媒体，回车确认")));
 
-    const mailCard = el("div", { class: "card" }, subjectBlock(defs.subject));
+  const drOn = dd.enabled !== false;
+  const deepCard = el("div", { class: "card" + (drOn ? "" : " muted-card") },
+    drOn ? null : el("div", { class: "card-note" }, "深度阅读目前已关闭（在", el("button", { class: "linkbtn", type: "button", onclick: () => selectTab("daily") }, "日常设置"), "开启）。下面的设置会保留，重新开启后生效。"),
+    prefBlock([defs["deep_reading.count_target"], defs["deep_reading.count_max"]], "每天几篇",
+      "找到「每天」的篇数就停止搜索，不为凑数降低标准；没有合适的就不推荐。",
+      scopeAll(), fields(
+        ["每天", stepper(defs["deep_reading.count_target"], { min: 1, max: Math.max(1, Number(dd.count_max) || 1), unit: "篇", label: "深度阅读每天篇数" })],
+        ["最多", stepper(defs["deep_reading.count_max"], { min: Math.max(1, Number(dd.count_target) || 1), max: 5, unit: "篇", label: "深度阅读最多篇数" })])),
+    prefBlock([defs["deep_reading.freshness_days"], defs["deep_reading.dedupe_days"]], "时效与去重",
+      "优先推荐较新的内容；经久不衰的好文章也可以入选，但会注明不是当天新闻。推荐过的文章在一段时间内不会重复出现。",
+      scopeAll(), fields(
+        ["优先推荐", stepper(defs["deep_reading.freshness_days"], { min: 1, max: 365, step: 5, unit: "天内的内容", label: "深度阅读优先时效" })],
+        ["不重复推荐", stepper(defs["deep_reading.dedupe_days"], { min: 1, max: 90, unit: "天内推荐过的", label: "深度阅读不重复推荐的天数" })])));
 
-    const locs = S.engine.getPath(S.draft[RUNTIME], ["weather", "locations"]) || [];
-    const weatherCard = el("div", { class: "card" },
-      el("div", { class: "pref" },
-        el("div", { class: "pref-head" }, el("h3", { class: "pref-title" }, "天气 · 附近参考地名"), scopeLocal()),
-        el("p", { class: "pref-desc" }, "搜索天气时用来确认是你所在的区域，不会写进简报。更换天气地点涉及天气来源和搜索词，请让 Agent 协助。"),
-        locs.map((l, i) => {
-          const def = defs["nearby" + i];
-          const changed = !S.engine.deepEqual(readSetting(def, "orig"), readSetting(def, "draft"));
-          return el("div", { class: "loc" },
-            el("div", { class: "loc-name" }, (l.display_area || l.location) + (changed ? " · 已修改" : "")),
-            el("div", { class: "loc-sub" }, [l.location, l.preferred_source ? "天气来源 " + l.preferred_source : null].filter(Boolean).join(" · ")),
-            chipEditor("nearby" + i, readSetting(def, "draft") || [], v => writeSetting(def, v), "添加地名，回车确认"));
-        })));
+  const autoSend = E.getPath(br, ["send_if_ready", "enabled"]) !== false;
+  const mailCard = el("div", { class: "card" },
+    autoSend ? null : el("div", { class: "card-note" }, "自动发送目前已关闭（在", el("button", { class: "linkbtn", type: "button", onclick: () => selectTab("daily") }, "日常设置"), "开启），标题会在重新开启后使用。"),
+    subjectBlock(defs["email.subject_format"]));
 
-    p.append(
-      section("新闻", null, newsCard),
-      section("邮件", null, mailCard),
-      section("天气", null, weatherCard));
-  });
+  const schedDefs = ["schedule.collector", "schedule.writer_sender", "schedule.supervisor", "schedule.recovery"].map(id => defs[id]);
+  const schedChanged = schedDefs.some(isChanged);
+  const recoveryOn = E.getPath(br, ["recovery", "enabled"]) !== false;
+  const scheduleCard = el("div", { class: "card" },
+    prefBlock(schedDefs, "每天的运行时间",
+      "四个阶段每天开始的时刻，按当前环境的时区（" + tz + "）计算。从「采集」到「兜底检查」这段时间里，设置窗口不能保存或切换环境。",
+      scopeAll(), [
+        fields(
+          ["采集", timeInput(defs["schedule.collector"]), "搜索并核实天气、新闻和深度阅读"],
+          ["写作与发送", timeInput(defs["schedule.writer_sender"]), "写成简报、检查并发送"],
+          ["监督兜底", timeInput(defs["schedule.supervisor"]), "前面没完成时接手补救"],
+          ["兜底检查", timeInput(defs["schedule.recovery"]), recoveryOn ? "补发没发出去的简报" : "兜底检查已关闭，这个时刻只用于计算不能保存的时段"]),
+        el("div", { class: "callout" + (schedChanged ? " warn" : "") },
+          el("span", null, "这里改的是配置里的时间：运行流程和设置窗口都按它执行，但你的 Agent 平台上的定时任务不会自动跟着变。保存后，把「同步定时任务」请求交给你的 Agent。"),
+          el("button", { class: "btn small", type: "button", onclick: () => openScheduleSync(S.scheduleBefore) }, "同步定时任务…"))
+      ]));
+
+  const locs = S.engine.getPath(S.draft[RUNTIME], ["weather", "locations"]) || [];
+  const weatherCard = el("div", { class: "card" },
+    el("div", { class: "pref" },
+      el("div", { class: "pref-head" }, el("h3", { class: "pref-title" }, "天气 · 附近参考地名"), scopeLocal()),
+      el("p", { class: "pref-desc" }, "搜索天气时用来确认是你所在的区域，不会写进简报。更换天气地点涉及天气来源和搜索词，请让 Agent 协助。"),
+      locs.map((l, i) => {
+        const def = defs["nearby" + i];
+        const changed = isChanged(def);
+        return el("div", { class: "loc" },
+          el("div", { class: "loc-name" }, (l.display_area || l.location) + (changed ? " · 已修改" : "")),
+          el("div", { class: "loc-sub" }, [l.location, l.preferred_source ? "天气来源 " + l.preferred_source : null].filter(Boolean).join(" · ")),
+          chipEditor("nearby" + i, readSetting(def, "draft") || [], v => writeSetting(def, v), "添加地名，回车确认"));
+      })));
+
+  p.append(
+    section("新闻", null, newsCard),
+    section("深度阅读", null, deepCard),
+    section("邮件", null, mailCard),
+    section("运行时间", null, scheduleCard),
+    section("天气", null, weatherCard));
 }
 
-function orderList(id, items, onChange) {
+// Reorderable list. With opt.editable: names can be renamed in place
+// (click the name), removed (at least one stays) and added. Blank and
+// duplicate names are refused here; the config rules check them again.
+function orderList(id, items, onChange, opt) {
+  opt = opt || {};
   const ol = el("ol", { class: "order", "aria-label": "拖动排序" });
+  const hint = el("div", { class: "hint", "aria-live": "polite" });
+  const taken = (v, except) => items.some((x, n) => n !== except && x.trim().toLowerCase() === v.toLowerCase());
+  const rename = (i, raw) => {
+    const v = raw.trim();
+    if (v === items[i]) return true;
+    if (!v) { hint.textContent = "地区名不能为空。"; return false; }
+    if (taken(v, i)) { hint.textContent = "「" + v + "」已经在列表里了。"; return false; }
+    const next = items.slice(); next[i] = v; onChange(next);
+    return true;
+  };
+  const editName = (i, span) => {
+    const input = el("input", { class: "name-in", id: id + "-name-" + i, type: "text", maxlength: "20", value: items[i], "aria-label": "修改地区名 " + items[i] });
+    let done = false;
+    const finish = (commit) => {
+      if (done) return;
+      done = true;
+      if (commit && !rename(i, input.value)) { done = false; input.focus(); return; }
+      if (!commit || input.value.trim() === items[i]) input.replaceWith(span);
+    };
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); finish(true); }
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); hint.textContent = ""; finish(false); }
+    });
+    input.addEventListener("blur", () => finish(true));
+    span.replaceWith(input);
+    input.focus(); input.select();
+  };
   let from = -1;
   const move = (a, b) => {
     if (b < 0 || b >= items.length || a === b) return;
@@ -522,13 +793,18 @@ function orderList(id, items, onChange) {
   };
   const clear = () => ol.querySelectorAll("li").forEach(x => x.classList.remove("drop-before", "drop-after"));
   items.forEach((name, i) => {
+    const nameNode = opt.editable
+      ? el("button", { class: "name name-btn", type: "button", id: id + "-rename-" + i, title: "点击改名", "aria-label": "修改地区名 " + name })
+      : el("span", { class: "name" }, name);
+    if (opt.editable) { nameNode.textContent = name; nameNode.addEventListener("click", () => editName(i, nameNode)); }
     const li = el("li", { draggable: "true" },
       el("span", { class: "rank" }, i + 1),
       el("span", { class: "grip", svg: ICON.grip, "aria-hidden": "true" }),
-      el("span", { class: "name" }, name),
+      nameNode,
       el("span", { class: "moves" },
         el("button", { class: "iconbtn", type: "button", id: id + "-up-" + i, title: "上移", "aria-label": name + " 上移", disabled: i === 0, svg: ICON.up, onclick: () => move(i, i - 1) }),
-        el("button", { class: "iconbtn", type: "button", id: id + "-down-" + i, title: "下移", "aria-label": name + " 下移", disabled: i === items.length - 1, svg: ICON.down, onclick: () => move(i, i + 1) })));
+        el("button", { class: "iconbtn", type: "button", id: id + "-down-" + i, title: "下移", "aria-label": name + " 下移", disabled: i === items.length - 1, svg: ICON.down, onclick: () => move(i, i + 1) }),
+        opt.editable ? el("button", { class: "iconbtn danger", type: "button", id: id + "-remove-" + i, title: items.length > 1 ? "删除" : "至少保留一个地区", "aria-label": "删除 " + name, disabled: items.length <= 1, svg: ICON.x, onclick: () => onChange(items.filter((_, n) => n !== i)) }) : null));
     const after = (e) => { const r = li.getBoundingClientRect(); return e.clientY > r.top + r.height / 2; };
     li.addEventListener("dragstart", (e) => { from = i; li.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(i)); });
     li.addEventListener("dragend", () => { li.classList.remove("dragging"); clear(); });
@@ -542,7 +818,18 @@ function orderList(id, items, onChange) {
     });
     ol.append(li);
   });
-  return ol;
+  if (!opt.editable) return ol;
+  const add = el("input", { class: "text-in", id: id + "-add", type: "text", maxlength: "20", placeholder: opt.addPlaceholder || "添加，回车确认", "aria-label": opt.addPlaceholder || "添加" });
+  add.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const v = add.value.trim();
+    if (!v) return;
+    if (taken(v, -1)) { hint.textContent = "「" + v + "」已经在列表里了。"; return; }
+    onChange(items.concat([v]));
+  });
+  add.addEventListener("input", () => { hint.textContent = ""; });
+  return el("div", null, ol, el("div", { class: "order-add" }, add), hint);
 }
 
 function chipEditor(id, items, onChange, placeholder) {
@@ -574,7 +861,7 @@ function subjectBlock(def) {
   const custom = !S.subjectModel;
   const apply = (patch) => {
     S.subjectModel = Object.assign({}, model, patch);
-    if (!S.subjectModel.text.trim()) { S.uiErrors.subject = "标题文字不能为空。"; renderPrefs(); updateSavebar(); return; }
+    if (!S.subjectModel.text.trim()) { S.uiErrors.subject = "标题文字不能为空。"; rerenderEditors(); return; }
     S.uiErrors.subject = "";
     writeSetting(def, buildSubject(S.subjectModel));
   };
@@ -601,135 +888,203 @@ function subjectBlock(def) {
 // Render: 工程状态
 // ---------------------------------------------------------------
 
-// Four levels. "err" is reserved for what this window is authoritative for
-// (the config/ files it manages). The machine-local runtime is only seen from
-// this settings process, which may not be the process context the Daily Brief
-// jobs run in, so problems there are "unknown" (cannot see it) or "warn"
-// (sees something odd) — never "Daily Brief is broken".
-const LEVEL_RANK = { ok: 0, warn: 1, unknown: 2, err: 3 };
-const LEVEL_WORD = { ok: "正常", warn: "需要注意", unknown: "无法确认", err: "异常" };
+const LEVEL_RANK = D.RANK;
+const LEVEL_WORD = D.WORD;
 
-function healthChecks() {
+// config/ consistency (the save gate's input). The settings window is
+// authoritative for config/, so this one can be "err".
+function configLevel() {
   const h = S.health;
-  if (!h || h.error) return null;
-  const nProfiles = S.profiles.length;
-  const cfg = h.config, core = h.runtime.core, sender = h.runtime.sender;
-  const cfgLv = cfg.status === "error" ? "err" : cfg.status === "unknown" ? "unknown" : "ok";
-  const coreLv = { ok: "ok", unknown: "unknown", attention: "warn" }[core.status] || "unknown";
-  const senderLv = { ok: "ok", unknown: "unknown", attention: "warn" }[sender.status] || "unknown";
-  return [
-    { lv: cfgLv, title: "配置一致性",
-      desc: { ok: "两份配置文件与 " + nProfiles + " 个环境快照一致，全部校验规则通过。",
-        err: "发现 " + cfg.issues.length + " 个问题。为避免扩大影响，保存和切换环境已暂停，请让 Agent 协助修复。",
-        unknown: "校验没能完成，暂时无法确认配置是否一致，因此保存和切换环境暂停。可以点「重新检查」，仍不行请让 Agent 协助。" }[cfgLv],
-      tech: cfgLv === "ok" ? null : cfg.issues.concat([cfg.summary]) },
-    { lv: coreLv, title: "本机运行配置",
-      desc: { ok: "设置窗口能读到本机运行配置，数据目录、校验脚本等路径都能找到。",
-        unknown: "设置窗口当前无法确认本机运行配置。这不一定代表 Daily Brief 已停止运行；如果每天的简报都正常，可以继续使用，需要排查时请让 Agent 协助。",
-        warn: "设置窗口读到的本机运行配置有问题。这不一定影响 Daily Brief 的实际运行；如果每天的简报都正常，可以先继续使用，需要排查时请让 Agent 协助。" }[coreLv],
-      tech: coreLv === "ok" ? null : [core.message] },
-    { lv: senderLv, title: "邮件发送工具",
-      desc: { ok: "设置窗口确认邮件发送工具可用。",
-        unknown: "设置窗口当前无法确认邮件发送工具。这不一定代表邮件发送有问题；如果每天都能收到简报邮件，可以继续使用。",
-        warn: "设置窗口没有找到可用的邮件发送工具。这不一定代表邮件发送已经失败；如果每天都能收到简报邮件，可以先继续使用，需要排查时请让 Agent 协助。" }[senderLv],
-      tech: senderLv === "ok" ? null : [sender.message] }
-  ];
+  if (!h) return null;
+  if (h.error) return "unknown";
+  return h.config.status === "error" ? "err" : h.config.status === "unknown" ? "unknown" : "ok";
 }
 
-function healthLevel() {
-  const h = S.health;
-  if (!h) return "loading";
-  if (h.error) return "unknown";
-  return healthChecks().reduce((acc, c) => (LEVEL_RANK[c.lv] > LEVEL_RANK[acc] ? c.lv : acc), "ok");
+function doctorLevel() {
+  const d = S.doctor;
+  if (!d || d.loading) return null;
+  if (d.error) return "unknown";
+  return d.view.overall;
+}
+
+function overallLevel() {
+  if (S.loadError) return "err";
+  const cfg = configLevel(), doc = doctorLevel();
+  if (cfg === "err" || doc === "err") return "err";
+  if (cfg === null || doc === null) return "loading";
+  return LEVEL_RANK[doc] > LEVEL_RANK[cfg] ? doc : cfg;
 }
 
 function renderChip() {
   const c = $("#health-chip");
-  const lv = S.loadError ? "err" : healthLevel();
+  const lv = overallLevel();
   c.dataset.state = lv;
   c.querySelector(".label").textContent = { loading: "正在检查…", ok: "运行状态正常", warn: "有项目需要注意", unknown: "部分状态无法确认", err: "需要处理" }[lv];
+}
+
+function checkItem(c) {
+  return el("li", { class: c.lv },
+    el("span", { class: "sdot" }),
+    el("span", { class: "t" }, c.title, c.lv !== "ok" ? el("span", { class: "lv-tag " + c.lv }, c.word) : null),
+    el("span", { class: "d" }, c.summary),
+    c.lv !== "ok" && c.nextStep ? el("span", { class: "d next" }, el("strong", null, "下一步："), c.nextStep) : null,
+    c.factLines.length || c.actionable ? el("div", { class: "check-foot" },
+      c.factLines.length ? el("details", { class: "tech" }, el("summary", null, "技术细节"), el("pre", null, ["id: " + c.id, "status: " + c.status, "state: " + c.state].concat(c.factLines).join("\n"))) : el("span"),
+      c.actionable ? el("button", { class: "btn small ghost", type: "button", onclick: () => openHandoff("让 Agent 排查：" + c.title,
+        "这份请求包含这一项的检查结果、原因和建议的下一步。Agent 会先在普通终端复查，再和你确认处理方案。",
+        () => H.doctorCheckRequest(handoffContext(), c)) }, "复制给 Agent") : null) : null);
 }
 
 function renderEng() {
   const p = $("#panel-eng");
   p.replaceChildren();
-  const h = S.health;
-  const lv = healthLevel();
-  const E = S.engine;
-  const rt = S.orig[RUNTIME] || {}, br = S.orig[BRIEF] || {};
-  const checks = healthChecks();
-  const count = (l) => (checks ? checks.filter(c => c.lv === l).length : 0);
-
-  const heroTitle = {
-    loading: "正在检查工程状态…",
-    ok: "工程配置正常",
-    warn: "有 " + count("warn") + " 项需要注意",
-    unknown: h && h.error ? "暂时无法完成检查" : "有 " + count("unknown") + " 项无法确认" + (count("warn") ? "，" + count("warn") + " 项需要注意" : ""),
-    err: "有 " + count("err") + " 项异常需要处理"
-  }[lv];
-  const heroText = lv === "loading" ? "正在运行配置校验和本机环境检查，大约需要几秒。"
-    : h && h.error ? h.error
-    : lv === "unknown" ? "「无法确认」只代表设置窗口看不到，不代表 Daily Brief 出了问题。需要排查时，请让 Agent 协助。"
-    : "这些由项目代码和 Agent 维护，不在这里直接修改。需要调整时，请让 Agent 协助。";
+  const d = S.doctor;
+  const v = doctorView();
+  const lv = !d || d.loading ? "loading" : d.error || !v ? "unknown" : v.overall;
+  const head = !d || d.loading
+    ? { title: "正在检查这台电脑的运行环境…", text: "系统、PowerShell、本机运行配置、数据目录、配置一致性、邮件工具和可选能力，大约需要几秒。" }
+    : d.error ? { title: "暂时无法完成环境检查", text: d.error + " 这不代表 Daily Brief 出了问题；可以重新检查，仍不行请让 Agent 协助。" }
+    : d.view.headline;
   const hero = el("div", { class: "status-hero " + lv },
     el("div", { class: "big-dot", svg: lv === "ok" ? ICON.check : lv === "loading" ? ICON.dots : lv === "unknown" ? ICON.question : ICON.alert }),
-    el("div", null, el("h3", null, heroTitle), el("p", null, heroText)));
+    el("div", null, el("h3", null, head.title), el("p", null, head.text)));
 
+  const groups = [];
+  if (v) {
+    groups.push(el("div", { class: "group-head" }, "运行必需", el("span", null, "决定 Daily Brief 能否在这台电脑上运行")));
+    groups.push(el("ul", { class: "checks" }, v.required.map(checkItem)));
+    groups.push(el("div", { class: "group-head" }, "可选能力", el("span", null, "缺少时只影响对应的功能，不代表 Daily Brief 坏了")));
+    groups.push(el("ul", { class: "checks" }, v.optional.map(checkItem)));
+    const found = v.agentTools.filter(t => t.state === "detected").map(t => t.label);
+    groups.push(el("div", { class: "group-head" }, "已安装的 Agent 工具", el("span", null, "只是事实记录；Daily Brief 不依赖其中任何一个")));
+    groups.push(el("p", { class: "facts-line" }, found.length ? found.join("、") : "没有检测到常见的 Agent 工具。"));
+    const c = v.context;
+    groups.push(el("p", { class: "facts-line small-print" },
+      "检查于 " + (v.generatedAt ? new Date(v.generatedAt).toLocaleString("zh-CN") : "—") + " · 从设置窗口所在的进程检查（" + (c.packaged || "unknown") + (c.simulated ? "，模拟目录" : "") + "）。其他程序看到的情况可能不同，「无法确认」不等于故障。"));
+  }
+
+  const envCard = el("div", { class: "card" }, hero, groups,
+    el("div", { class: "agent-note" },
+      el("span", null, "这里只做检查，不会修改任何文件。"),
+      el("span", null,
+        el("button", { class: "btn small ghost", type: "button", onclick: () => refreshAll(), disabled: !d || d.loading }, "重新检查"), " ",
+        el("button", { class: "btn small", type: "button", disabled: !v, onclick: () => openHandoff("让 Agent 检查运行环境", "包含所有不是「正常」的检查项。只有「异常」和必需项的「需要注意」需要处理。", () => H.doctorReportRequest(handoffContext(), v)) }, "复制完整诊断给 Agent"))));
+
+  // How the brief is produced + this window's own files. Info only.
   const items = [];
-  const check = (state, title, desc, tech, word) => items.push(el("li", { class: state },
+  const info = (state, title, desc, word) => items.push(el("li", { class: state },
     el("span", { class: "sdot" }),
     el("span", { class: "t" }, title, word ? el("span", { class: "lv-tag " + state }, word) : null),
-    el("span", { class: "d" }, desc),
-    tech && tech.length ? el("details", { class: "tech" }, el("summary", null, "技术细节"), el("pre", null, tech.join("\n"))) : null));
-
-  if (checks) for (const c of checks) check(c.lv, c.title, c.desc, c.tech, c.lv === "ok" ? null : LEVEL_WORD[c.lv]);
-  if (!S.loadError && br.main_controller) {
-    const mc = br.main_controller, wp = br.writer_pipeline || {}, rc = br.recovery || {};
-    const writer = wp.mode === "pipeline"
-      ? "写作 Agent 链（" + [wp.primary_writer && wp.primary_writer.agent_name, wp.fallback_writer && wp.fallback_writer.agent_name, "主控"].filter(Boolean).join(" → ") + "）"
-      : "由主控直接写作";
-    check("info", "Agent 分工", "主控：" + (mc.agent_name || mc.agent_id) + " · 写作：" + writer + (rc.agent_id ? " · " + ((br.schedule && br.schedule.recovery) || "") + " 兜底检查：" + rc.agent_id : "") + "。");
+    el("span", { class: "d" }, desc)));
+  const h = S.health, cfgLv = configLevel();
+  if (cfgLv && cfgLv !== "ok") info(cfgLv, "配置一致性", cfgLv === "err" ? "发现 " + h.config.issues.length + " 个问题，保存和切换环境已暂停。详情见上方环境检查的「配置一致性」。" : "校验没能完成，暂时无法确认配置是否一致，因此保存和切换环境暂停。", LEVEL_WORD[cfgLv]);
+  // Who runs the brief is decided by the scheduled tasks on the user's Agent
+  // platform, which this window cannot see. The agent ids recorded in config
+  // (main_controller / recovery.agent_id) do not route anything, so they are
+  // not shown: only behavior the config really controls is described here.
+  const br = S.orig[BRIEF] || {}, rt = S.orig[RUNTIME] || {};
+  info("info", "谁来运行", "每天由你在 Agent 平台上建立的定时任务运行（一次完整运行或四阶段，见「部署与 Agent」）。设置窗口看不到是哪个 Agent 或模型在运行；Daily Brief 也不依赖某个特定的 Agent。");
+  if (!S.loadError && S.engine && br.writer_pipeline) {
+    const E = S.engine;
+    info("info", "写作方式", E.getPath(br, ["writer_pipeline", "mode"]) === "pipeline"
+      ? "写作阶段按配置依次调用写作子 Agent，都失败时由运行这个阶段的 Agent 自己写。"
+      : "写作阶段由运行它的 Agent 直接写成简报，不另外启动写作子 Agent。");
     const selfCheck = E.getPath(rt, ["self_check", "required"]) !== false;
     const reviewer = E.getPath(br, ["reviewer", "required"]) === true;
-    check("info", "发送门禁", "格式校验（validator）通过" + (selfCheck ? "、主控自检通过" : "") + "，才会发送邮件。" + (reviewer ? "另需审稿 Agent 通过。" : "日常不使用阻塞式审稿 Agent。"));
+    info("info", "发送门禁", "格式校验（validator）通过" + (selfCheck ? "、运行的 Agent 完成发送前自检" : "") + "，才会发送邮件。" + (reviewer ? "另需审稿 Agent 通过。" : "日常不使用阻塞式审稿。"));
   }
   if (h && !h.error) {
     const b = h.backups;
-    check("info", "设置备份", b.count ? "已有 " + b.count + " 份，最近一次 " + b.latest.replace(/^(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})(\d{2}).*$/, "$1 $2:$3") + "。保存在 config/.backup/，可以随时清理。" : "还没有备份；第一次保存时会自动创建。");
-    if (h.git) check("info", "Git 记录", h.git.changedFiles ? "config/ 有 " + h.git.changedFiles + " 个文件的改动还没提交到 Git。确认没问题后，可以让 Agent 帮你提交。" : "config/ 与 Git 记录一致。");
+    info("info", "设置备份", "每次在这个窗口保存前，会把要改动的配置文件先复制一份到 config/.backup/<时间>/；保存失败时自动从这里恢复，也可以用它找回以前的设置。" + (b.count ? "目前有 " + b.count + " 份，最近一次 " + b.latest.replace(/^(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})(\d{2}).*$/, "$1 $2:$3") + "。不进入 Git，可以随时清理。" : "还没有备份，第一次保存时会自动创建。"));
+    if (h.git) info("info", "Git 记录", "这个窗口保存只改文件，不会自动提交到 Git。" + (h.git.changedFiles ? "现在 config/ 有 " + h.git.changedFiles + " 个文件改过但还没提交；需要同步到其他电脑或留存历史时，可以让 Agent 帮你提交。" : "现在 config/ 没有未提交的改动。"));
   }
 
-  p.append(section("工程状态", "Daily Brief 能否正常运行的关键检查。",
-    el("div", { class: "card" }, hero,
-      items.length ? el("ul", { class: "checks" }, items) : null,
-      el("div", { class: "agent-note" },
-        el("span", null, "这里只做检查，不会修改任何文件。"),
-        el("span", null,
-          el("button", { class: "btn small ghost", type: "button", onclick: refreshHealth, disabled: !h }, "重新检查"), " ",
-          el("button", { class: "btn small", type: "button", disabled: !h, onclick: () => copyText(statusText(), "状态已复制，可以粘贴给你的 Agent") }, "复制状态给 Agent"))))));
+  p.append(
+    section("运行环境", "这台电脑能否运行 Daily Brief：正常 / 需要注意 / 无法确认 / 异常。", envCard),
+    section("运行与保存", "简报由谁运行、按什么门禁发送，以及这个窗口保存设置时的备份和 Git 状态。", el("div", { class: "card" }, el("ul", { class: "checks" }, items))));
 }
 
-function statusText() {
-  const h = S.health;
-  const lines = [
-    "Daily Brief 工程状态（来自设置窗口，" + new Date().toLocaleString("zh-CN") + "）",
-    "当前环境：" + S.activeId,
-    "说明：本机运行配置和邮件工具是从设置窗口这个进程检查的；「无法确认」不等于 Daily Brief 实际运行失败。"
-  ];
-  if (!h || h.error) { lines.push("检查未完成：" + (h && h.error)); return lines.join("\n"); }
-  for (const c of healthChecks()) {
-    lines.push(c.title + "：" + LEVEL_WORD[c.lv]);
-    if (c.tech) for (const t of c.tech) if (t) lines.push("  " + t);
-  }
-  if (h.git) lines.push("config/ 未提交改动：" + h.git.changedFiles + " 个文件");
-  return lines.join("\n");
+// ---------------------------------------------------------------
+// Render: 部署与 Agent
+// ---------------------------------------------------------------
+
+function openDeploy(modeId) {
+  let mode = modeId || "staged";
+  const seg = el("div", { class: "segmented", role: "group", "aria-label": "运行方式" });
+  let refresh = () => {};
+  const paint = () => {
+    seg.replaceChildren(...["full", "staged"].map(m => el("button", { type: "button", "aria-pressed": String(mode === m), id: "deploy-mode-" + m, onclick: () => { mode = m; paint(); refresh(); } }, H.MODES[m].name)));
+  };
+  paint();
+  refresh = openHandoff("让 Agent 把 Daily Brief 部署到这台电脑",
+    "Agent 会先运行环境检查、初始化本机运行配置，再按你选的方式在它的平台上建立每日任务；建任务前会先列给你确认。",
+    () => H.deployRequest(handoffContext(), mode), el("div", { class: "dialog-field" }, el("span", null, "运行方式"), seg));
 }
+
+function openScheduleSync(before) {
+  openHandoff("同步定时任务",
+    "配置里的运行时间不会自动改动你平台上的定时任务。这份请求让 Agent 找到 Daily Brief 的任务，按新的时刻调整（改之前会先列给你确认）。",
+    () => H.scheduleSyncRequest(handoffContext(), before));
+}
+
+function openAdaptation() {
+  openHandoff("让 Agent 适配到这台电脑的系统",
+    "Windows + PowerShell 7 是目前唯一经过真机验证的平台。其他系统上，Agent 会检测环境，只适配启动器、浏览器、通知、定时任务等外围部分，不改变 Daily Brief 的配置和流程，最后说明哪些能力还没验证。",
+    () => H.adaptationRequest(handoffContext()));
+}
+
+function renderDeploy() {
+  const p = $("#panel-deploy");
+  if (!p) return;
+  p.replaceChildren();
+  if (S.loadError || !S.engine || !S.orig[BRIEF]) return;
+  const sch = S.orig[BRIEF].schedule || {};
+  const tz = S.orig[BRIEF].timezone || "";
+  const v = doctorView();
+  const platform = v ? (v.platformFacts || {}).platform : "";
+
+  const modeCard = (id, tag, lines, extra) => el("div", { class: "mode-card" },
+    el("div", { class: "mode-head" }, el("h3", null, H.MODES[id].name), el("span", { class: "scope" }, tag)),
+    el("ul", { class: "mode-points" }, lines.map(l => el("li", null, l))),
+    extra || null,
+    el("div", { class: "mode-foot" }, el("button", { class: "btn small", type: "button", onclick: () => openDeploy(id) }, "复制部署请求…")));
+
+  const stageList = el("ol", { class: "stage-list" }, H.STAGES.map(st => el("li", null, el("span", { class: "stage-time" }, sch[st.key] || "—"), el("span", null, st.name))));
+  const modes = el("div", { class: "modes" },
+    modeCard("full", "强 Agent / 强模型", [
+      "一个任务在 " + (sch.collector || "—") + " 完成采集、写作、检查和发送。",
+      "Agent 自己理解 Core 契约（prompt/full-run.md），不必拆成四段。",
+      "建议保留 " + (sch.recovery || "—") + " 的兜底检查：它只运行脚本，不需要强模型。"
+    ]),
+    modeCard("staged", "低成本模型 / 自动化", [
+      "拆成四个小任务，每段都有明确的输入、产出和停止条件。",
+      "每段只做一件事，便宜的模型也能稳定完成；前一段失败时后一段接手。",
+      "目前 Windows 参考部署使用这种方式。"
+    ], stageList));
+
+  const row = (title, desc, label, onclick, badge, disabled) => el("li", null,
+    el("div", null, el("div", { class: "t" }, title, badge ? el("span", { class: "lv-tag warn" }, badge) : null), el("div", { class: "d" }, desc)),
+    el("button", { class: "btn small", type: "button", onclick, disabled: !!disabled }, label));
+  const doctorBusy = !S.doctor || S.doctor.loading;
+  const handoffs = el("ul", { class: "handoff-list" },
+    row("初次部署到这台电脑", "选择运行方式，让 Agent 初始化本机运行配置并建立每日任务。", "生成请求…", () => openDeploy("staged")),
+    row("调整复杂设置", "关注主题、天气地点和来源、搜索词等这个窗口不提供的调整。", "生成请求…", openAgentRequest),
+    row("排查环境问题", doctorBusy ? "正在检查运行环境…" : v ? v.headline.title + "。把诊断交给 Agent 处理。" : "环境检查没有完成，也可以让 Agent 直接检查。", "生成请求…",
+      () => openHandoff("让 Agent 检查运行环境", null, () => H.doctorReportRequest(handoffContext(), v || {})), null, doctorBusy),
+    row("同步定时任务", "改了运行时间（" + tz + "）或换了运行方式后，让 Agent 调整它平台上的任务。", "生成请求…", () => openScheduleSync(S.scheduleBefore), S.scheduleBefore ? "刚改过" : null),
+    row("适配到其他系统", "macOS、Linux 或其他尚未验证的环境：只适配外围部分，并说明哪些能力还没验证。", "生成请求…", openAdaptation, platform && platform !== "windows" ? "这台电脑可能需要" : null));
+
+  p.append(
+    section("运行方式", "两种方式共用同一份配置、同样的检查和发送门禁，只是由谁、分几次执行不同。可以随时换，不需要改配置。", modes),
+    section("让 Agent 帮我…", "生成一份带上当前情况的请求，复制到你自己正在使用的 Agent 对话里。设置窗口不会联系任何 Agent。", el("div", { class: "card" }, handoffs)));
+}
+
 // ---------------------------------------------------------------
 // Dialog flows
 // ---------------------------------------------------------------
 
 function openDialog(...nodes) {
-  $("#dialog-body").replaceChildren(...nodes);
+  $("#dialog-body").replaceChildren(...nodes.filter(n => n != null && n !== false));
   const d = $("#dialog");
   if (!d.open) d.showModal();
 }
@@ -750,22 +1105,25 @@ function onSave() {
   catch (e) { errorDialog("暂时无法保存", e.message); return; }
   const snapshots = plan.filter(p => p.scope !== "canonical").length;
   const everyEnv = defs.some(d => !d.local);
+  const schedule = defs.some(d => d.schedule);
   openDialog(
     el("h2", null, "保存这些修改？"),
     el("ul", { class: "changes" }, defs.map(d => el("li", null,
       el("div", { class: "what" }, d.label),
       el("div", { class: "from" }, d.fmt(readSetting(d, "orig"))),
       el("div", { class: "to" }, d.fmt(readSetting(d, "draft")))))),
+    schedule ? el("p", { class: "callout warn" }, "运行时间只改配置；你平台上的定时任务需要另外同步，保存后会提供同步请求。") : null,
     el("p", { class: "small-print" },
-      "会写入 " + plan.length + " 个配置文件：当前使用的配置" + (snapshots ? "，以及" + (everyEnv ? "各环境" : "当前环境") + "的快照（" + snapshots + " 个），切换环境后设置不会丢失" : "") + "。保存前会先校验并自动备份，失败会自动恢复。"),
+      "会写入 " + plan.length + " 个配置文件：当前使用的配置" + (snapshots ? "，以及" + (everyEnv ? "各环境" : "当前环境") + "的快照（" + snapshots + " 个），切换环境后设置不会丢失" : "") + "。保存前会先校验并自动备份，失败会自动恢复。下一次运行就会按新设置执行。"),
     actions(
       el("button", { class: "btn ghost", type: "button", onclick: closeDialog }, "取消"),
-      el("button", { class: "btn primary", type: "button", onclick: () => doSave(plan) }, "保存")));
+      el("button", { class: "btn primary", type: "button", onclick: () => doSave(plan, schedule) }, "保存")));
 }
 
-async function doSave(plan) {
+async function doSave(plan, scheduleChanged) {
   S.busy = true; updateSavebar();
   busyDialog("正在校验、备份并保存…");
+  const before = Object.assign({}, (S.orig[BRIEF] && S.orig[BRIEF].schedule) || {});
   const writes = {};
   for (const p of plan) writes[p.rel] = p.newText;
   let r;
@@ -776,7 +1134,14 @@ async function doSave(plan) {
     closeDialog();
     await loadState();
     toast("已保存，并已自动备份");
-    refreshHealth();
+    if (scheduleChanged) {
+      S.scheduleBefore = before;
+      renderDeploy();
+      openHandoff("运行时间已保存",
+        "配置、设置窗口的保护时段和各阶段的说明已经按新时间生效。你平台上的定时任务不会自动改动：复制下面的请求给你的 Agent，让它把任务改到新的时刻。",
+        () => H.scheduleSyncRequest(handoffContext(), before), null, "同步请求已复制，粘贴到你的 Agent 对话里即可");
+    }
+    refreshAll();
     return;
   }
   const reload = r.data.code === "changed"
@@ -795,7 +1160,7 @@ function onDiscard() {
         for (const f of S.canonical) S.draft[f] = S.engine.clone(S.orig[f]);
         S.subjectModel = parseSubject(String(S.engine.getPath(S.orig[BRIEF], ["email", "subject_format"]) || ""));
         S.uiErrors = {};
-        closeDialog(); renderPrefs(); updateSavebar(); toast("已放弃修改");
+        closeDialog(); renderDaily(); renderPrefs(); updateSavebar(); toast("已放弃修改");
       } }, "放弃修改")));
 }
 
@@ -809,8 +1174,8 @@ function onSwitch(target) {
   const cur = S.profiles.find(p => p.id === S.activeId);
   openDialog(
     el("h2", null, "切换到「" + target.name + "」？"),
-    el("p", null, "之后的简报会使用 " + (target.areas.join("、") || target.name) + " 的天气，日期按 " + target.timezone + " 计算。"),
-    el("p", { class: "small-print" }, "只替换当前使用的配置；" + (cur ? "「" + cur.name + "」" : "原环境") + "和其他环境的设置都会保留，随时可以切回来。切换失败会自动恢复。"),
+    el("p", null, "之后的简报会使用 " + (target.areas.join("、") || target.name) + " 的天气，日期和每天的运行时间按 " + target.timezone + " 计算。"),
+    el("p", { class: "small-print" }, "只替换当前使用的配置；" + (cur ? "「" + cur.name + "」" : "原环境") + "和其他环境的设置都会保留，随时可以切回来。切换失败会自动恢复。如果你平台上的定时任务按固定时区设置，切换时区后可能需要同步（见「部署与 Agent」）。"),
     actions(
       el("button", { class: "btn ghost", type: "button", onclick: closeDialog }, "取消"),
       el("button", { class: "btn primary", type: "button", onclick: () => doSwitch(target) }, "切换")));
@@ -827,7 +1192,7 @@ async function doSwitch(target) {
     closeDialog();
     await loadState();
     toast("已切换到「" + target.name + "」");
-    refreshHealth();
+    refreshAll();
     return;
   }
   errorDialog("没有切换", r.data.message || "切换失败。", r.data.issues);
@@ -839,7 +1204,7 @@ async function doSwitch(target) {
 
 function selectTab(name, focus) {
   S.tab = name;
-  for (const t of ["daily", "prefs", "eng"]) {
+  for (const t of TABS) {
     const btn = $("#tab-" + t);
     btn.setAttribute("aria-selected", String(t === name));
     btn.tabIndex = t === name ? 0 : -1;
@@ -849,16 +1214,15 @@ function selectTab(name, focus) {
   placeInk();
   try { sessionStorage.setItem("daily-brief-settings-tab", name); } catch (e) { /* ignore */ }
 }
-function placeInk() { $(".tabs").dataset.index = String(["daily", "prefs", "eng"].indexOf(S.tab)); }
+function placeInk() { $(".tabs").dataset.index = String(TABS.indexOf(S.tab)); }
 
 async function main() {
   initToken();
-  const order = ["daily", "prefs", "eng"];
-  for (const t of order) $("#tab-" + t).addEventListener("click", () => selectTab(t));
+  for (const t of TABS) $("#tab-" + t).addEventListener("click", () => selectTab(t));
   $(".tabs").addEventListener("keydown", (e) => {
-    const i = order.indexOf(S.tab);
-    if (e.key === "ArrowRight") selectTab(order[(i + 1) % 3], true);
-    if (e.key === "ArrowLeft") selectTab(order[(i + 2) % 3], true);
+    const i = TABS.indexOf(S.tab);
+    if (e.key === "ArrowRight") selectTab(TABS[(i + 1) % TABS.length], true);
+    if (e.key === "ArrowLeft") selectTab(TABS[(i + TABS.length - 1) % TABS.length], true);
   });
   $("#health-chip").addEventListener("click", () => selectTab("eng"));
   $("#btn-save").addEventListener("click", onSave);
@@ -871,10 +1235,10 @@ async function main() {
   window.addEventListener("focus", () => { checkExternalChanges().catch(() => {}); });
   let saved = "daily";
   try { saved = sessionStorage.getItem("daily-brief-settings-tab") || "daily"; } catch (e) { /* ignore */ }
-  selectTab(order.includes(saved) ? saved : "daily");
+  selectTab(TABS.includes(saved) ? saved : "daily");
 
   if (!S.token) { serverGone(); return; }
-  for (const id of ["panel-daily", "panel-prefs"]) $("#" + id).replaceChildren(el("div", { class: "skeleton" }));
+  for (const id of ["panel-daily", "panel-prefs", "panel-deploy"]) $("#" + id).replaceChildren(el("div", { class: "skeleton" }));
   try {
     const rules = await (await fetch("config-rules.json", { cache: "no-store" })).json();
     S.engine = window.createConfigEngine(rules);
@@ -882,7 +1246,7 @@ async function main() {
   } catch (e) {
     if (!S.gone) { S.loadError = S.loadError || e.message; renderAll(); }
   }
-  refreshHealth().catch(() => {});
+  refreshAll().catch(() => {});
   setInterval(() => { if (!S.gone) api("POST", "/api/ping").catch(() => {}); }, 15000);
 }
 
