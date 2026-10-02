@@ -104,6 +104,9 @@ try {
     Assert-True (Test-Path -LiteralPath $launcher -PathType Leaf) "project-level launcher 'Daily Brief 设置.cmd' must exist."
     Assert-True ([IO.File]::ReadAllText($launcher, $utf8NoBom) -match 'scripts\\settings\\settings-server\.ps1') "launcher must start scripts/settings/settings-server.ps1."
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $repoRoot "scripts/config-panel.html"))) "the Phase 1 JSON field panel must stay removed (Issue #18: no raw JSON mode)."
+    $appSrc = [IO.File]::ReadAllText((Join-Path $settingsDir "app.js"), $utf8NoBom)
+    Assert-True ($appSrc -match 'function actionsBlocked\(\) \{ return gate\(\)\.blocked; \}' -and $appSrc -match 'window\.settingsGate\(S\)') "app.js must route save / switch through settingsGate (tested in tests/test-settings-engine.ps1)."
+    Assert-True ($appSrc -match '\$\("#btn-save"\)\.disabled = actionsBlocked\(\)' -and $appSrc -match 'disabled: actionsBlocked\(\), onclick: \(\) => onSwitch') "save button and profile switch buttons must be disabled by actionsBlocked()."
     Write-Output "PASS: settings window static contract"
 
     $ignored = & git -C $repoRoot check-ignore "config/.backup/2026-10-01-120000/daily-brief.config.json.2026-10-01-120000.bak" 2>$null

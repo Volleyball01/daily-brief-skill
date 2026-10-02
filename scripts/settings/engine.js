@@ -421,7 +421,30 @@ function parseSubject(fmt) {
 
 const subjectTools = { todayInZone, formatNetDate, DATE_STYLES, buildSubject, parseSubject };
 
-if (typeof module !== "undefined" && module.exports) module.exports = { createConfigEngine, subjectTools };
-else { root.createConfigEngine = createConfigEngine; root.subjectTools = subjectTools; }
+// ---------------------------------------------------------------------
+// Whether the window may save or switch profiles right now (UI gate; the
+// server re-validates on every write regardless).
+//
+// Fail closed on config/: the window manages config/, so writes wait until
+// validate-config has confirmed it is consistent ("ok"); "error", "unknown",
+// a failed health request and a check still in progress all block.
+// Machine-runtime visibility (health.runtime.core / sender) is deliberately
+// NOT part of the gate: it says what this settings process can see of
+// runtime.local.json, not whether config/ is safe to edit.
+// ---------------------------------------------------------------------
+function settingsGate(s) {
+  if (s.loadError) return { blocked: true, reason: "load_error" };
+  if (s.busy) return { blocked: true, reason: "busy" };
+  if (s.staleExternal) return { blocked: true, reason: "stale" };
+  if (s.runWindow && s.runWindow.inWindow) return { blocked: true, reason: "run_window" };
+  const h = s.health;
+  if (!h) return { blocked: true, reason: "config_checking" };
+  const cfg = h.error ? null : h.config;
+  if (cfg && cfg.status === "ok") return { blocked: false, reason: "" };
+  return { blocked: true, reason: cfg && cfg.status === "error" ? "config_error" : "config_unknown" };
+}
+
+if (typeof module !== "undefined" && module.exports) module.exports = { createConfigEngine, subjectTools, settingsGate };
+else { root.createConfigEngine = createConfigEngine; root.subjectTools = subjectTools; root.settingsGate = settingsGate; }
 
 })(typeof window !== "undefined" ? window : globalThis);

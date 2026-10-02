@@ -192,6 +192,8 @@ async function refreshHealth() {
   const r = await api("GET", "/api/health");
   S.health = r.ok ? r.data : { error: r.data.message || "无法完成检查" };
   renderEng(); renderChip();
+  // The config check gates saving / switching: refresh what depends on it.
+  renderBanners(); renderDaily(); updateSavebar();
 }
 
 async function checkExternalChanges() {
@@ -297,15 +299,27 @@ function renderBanners() {
       el("span", null, "配置文件刚刚在别处被修改过。为避免覆盖，请重新载入后再改（你在这里的修改会被放弃）。"),
       el("button", { class: "btn small", type: "button", onclick: async () => { await loadState(); refreshHealth(); } }, "重新载入")));
   }
+  const reason = gate().reason;
+  if (reason === "config_error" || reason === "config_unknown") {
+    area.append(el("div", { class: "banner " + (reason === "config_error" ? "err" : "warn") },
+      el("span", null, reason === "config_error"
+        ? "配置一致性检查发现问题，保存和切换环境已暂停。"
+        : "暂时无法确认配置一致性，因此保存和切换环境暂停。"),
+      el("button", { class: "btn small", type: "button", onclick: () => selectTab("eng") }, "查看工程状态")));
+  }
 }
 
-function actionsBlocked() { return S.busy || S.staleExternal || !!S.loadError || !!(S.runWindow && S.runWindow.inWindow); }
+// Save / switch gate (engine.js settingsGate): run window, stale files, load
+// errors, and config/ consistency (fail closed until validate-config says ok).
+// Machine-runtime visibility is not part of it.
+function gate() { return window.settingsGate(S); }
+function actionsBlocked() { return gate().blocked; }
 
 function updateSavebar() {
   const n = changedDefs().length;
   const bar = $("#savebar");
   bar.classList.toggle("show", n > 0);
-  $("#savebar-text").textContent = n ? "有 " + n + " 处修改还没保存" : "";
+  $("#savebar-text").textContent = n ? "有 " + n + " 处修改还没保存" + (gate().reason === "config_checking" ? " · 正在确认配置一致性…" : "") : "";
   $("#btn-save").disabled = actionsBlocked() || hasUiErrors() || draftIssues().length > 0;
   $("#btn-discard").disabled = S.busy;
 }
@@ -593,7 +607,7 @@ function healthChecks() {
     { lv: cfgLv, title: "配置一致性",
       desc: { ok: "两份配置文件与 " + nProfiles + " 个环境快照一致，全部校验规则通过。",
         err: "发现 " + cfg.issues.length + " 个问题。为避免扩大影响，保存和切换环境已暂停，请让 Agent 协助修复。",
-        unknown: "校验没能完成，暂时无法确认配置是否一致。可以点「重新检查」，仍不行请让 Agent 协助。" }[cfgLv],
+        unknown: "校验没能完成，暂时无法确认配置是否一致，因此保存和切换环境暂停。可以点「重新检查」，仍不行请让 Agent 协助。" }[cfgLv],
       tech: cfgLv === "ok" ? null : cfg.issues.concat([cfg.summary]) },
     { lv: coreLv, title: "本机运行配置",
       desc: { ok: "设置窗口能读到本机运行配置，数据目录、校验脚本等路径都能找到。",

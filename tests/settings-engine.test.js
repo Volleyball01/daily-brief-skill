@@ -8,7 +8,7 @@ const path = require("path");
 
 const repo = path.resolve(__dirname, "..");
 const outDir = process.argv[2];
-const { createConfigEngine, subjectTools: T } = require(path.join(repo, "scripts/settings/engine.js"));
+const { createConfigEngine, subjectTools: T, settingsGate } = require(path.join(repo, "scripts/settings/engine.js"));
 const rules = JSON.parse(fs.readFileSync(path.join(repo, "scripts/settings/config-rules.json"), "utf8"));
 const E = createConfigEngine(rules);
 
@@ -122,6 +122,32 @@ pass("repository config passes browser rules");
   assert(latin === "'Morning Brief' yyyy-MM-dd", "letters in the title must be quoted so .NET does not treat them as format codes, got " + latin);
   assert(T.formatNetDate(latin, d) === "Morning Brief 2026-10-02", "quoted title must preview literally");
   pass("subject preview: profile timezone across midnight / new year, .NET format round trip");
+}
+
+// Save / switch gate: config/ consistency fails closed; machine-runtime
+// visibility never blocks; the earlier guards still apply.
+{
+  const health = (cfg, core, sender) => ({ config: { status: cfg }, runtime: { core: { status: core }, sender: { status: sender } } });
+  const base = { busy: false, staleExternal: false, loadError: "", runWindow: { inWindow: false }, health: health("ok", "ok", "ok") };
+  const g = (patch) => settingsGate(Object.assign({}, base, patch));
+  const expect = (patch, blocked, reason, label) => {
+    const r = g(patch);
+    assert(r.blocked === blocked && r.reason === reason, label + ": expected " + JSON.stringify({ blocked, reason }) + ", got " + JSON.stringify(r));
+  };
+  expect({}, false, "", "all ok");
+  expect({ health: health("error", "ok", "ok") }, true, "config_error", "config error blocks");
+  expect({ health: health("unknown", "ok", "ok") }, true, "config_unknown", "config unknown fails closed");
+  expect({ health: { error: "network" } }, true, "config_unknown", "failed health request fails closed");
+  expect({ health: null }, true, "config_checking", "config check still running blocks");
+  expect({ health: health("ok", "unknown", "unknown") }, false, "", "runtime unknown does not block");
+  expect({ health: health("ok", "attention", "attention") }, false, "", "runtime attention does not block");
+  expect({ health: health("ok", "attention", "unknown") }, false, "", "mixed runtime states do not block");
+  expect({ runWindow: { inWindow: true } }, true, "run_window", "run window still blocks");
+  expect({ staleExternal: true }, true, "stale", "stale SHA still blocks");
+  expect({ busy: true }, true, "busy", "busy still blocks");
+  expect({ loadError: "x" }, true, "load_error", "load error still blocks");
+  expect({ runWindow: { inWindow: true }, health: health("ok", "unknown", "unknown") }, true, "run_window", "runtime unknown cannot unblock the run window");
+  pass("save / switch gate: config error + unknown fail closed, runtime unknown / attention never block, older guards kept (13 cases)");
 }
 
 // Rule parity fixtures: browser engine result + file for validate-config.ps1.
