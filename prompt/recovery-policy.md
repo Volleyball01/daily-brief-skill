@@ -122,7 +122,7 @@ status 文件必须最后删除。
 
 | 方面            | 主任务（`schedule.collector` 起）   | Recovery（`schedule.recovery`）    |
 | ------------- | ---------------------- | -------------------------------- |
-| Agent         | agent-a（Agent A） | minimax（Agent B） |
+| 执行者        | 用户 Agent 平台上的定时任务（见 `docs/deployment-modes.md`） | 用户 Agent 平台上的定时任务，只需运行 `pwsh` 脚本 |
 | 职责            | 生成、校验、审查、发送、写状态        | 检查状态、可能恢复、成功清理、失败通知              |
 | 状态生命周期        | 初始创建 → 逐步更新 → 最终确定     | 读取已有 → 成功后删除 → 失败后保留             |
 | send-if-ready | 由 Stage 2/3 作为统一发送入口调用（内容门禁通过并持久化 SENDABLE 状态后） | 作为统一发送入口的调用方之一，条件满足时调用 |
@@ -140,7 +140,7 @@ status 文件必须最后删除。
 - `email_sent=false`
 - 简报文件存在且非空
 
-**发送层失败语义（固化）：** 若发送失败是 transport/tool 层问题（脚本执行失败、OpenHanako tool approval 被拒、SMTP/network 失败），send-if-ready 保持 `delivery_allowed=true`、`gate_status=SENDABLE`、`email_sent=false` 并记录 `error`，**不把 `delivery_allowed` 改回 `false`**——`delivery_allowed` 只表示内容门禁通过，不保证传输一定成功。Recovery 看到该状态后仍可继续补发。只有内容门禁本身失败（validator FAIL、self-check P0/P1）才允许 `BLOCKED`。
+**发送层失败语义（固化）：** 若发送失败是 transport/tool 层问题（脚本执行失败、Agent 平台工具审批被拒、SMTP/network 失败），send-if-ready 保持 `delivery_allowed=true`、`gate_status=SENDABLE`、`email_sent=false` 并记录 `error`，**不把 `delivery_allowed` 改回 `false`**——`delivery_allowed` 只表示内容门禁通过，不保证传输一定成功。Recovery 看到该状态后仍可继续补发。只有内容门禁本身失败（validator FAIL、self-check P0/P1）才允许 `BLOCKED`。
 
 ## 桌面通知
 

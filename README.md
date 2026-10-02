@@ -1,12 +1,12 @@
 # daily-brief-skill
 
-HanaAgent daily morning brief skill. This repository defines the prompt, config, template, validator, tests, and reference cron-job design for generating a Chinese morning brief.
+Daily Brief: a portable, vendor-neutral Agent skill that produces a verified Chinese morning brief (local weather, news, one deep-reading pick), validates it deterministically and delivers it by email. This repository holds the Core contract (`SKILL.md`), config and Location Profiles, prompts, scripts, validators, tests, the local settings window and deployment docs. Any capable Agent platform can run it on a schedule (`docs/deployment-modes.md`); Windows + PowerShell 7 is the current verified reference implementation.
 
 The current production workflow uses a four-stage runtime pipeline (default times shown; the times are config `schedule.*`, and the scheduler on your Agent platform must match):
 
 1. 08:00 Collector
 2. 08:10 Writer/Sender
-3. 08:20 GPT Supervisor
+3. 08:20 Supervisor
 4. 08:30 Mechanical Recovery
 
 Routine daily delivery does not start blocking reviewer subagents. Writer subagents are not used in the four-stage production path unless a future explicit pipeline mode enables them.
@@ -143,7 +143,7 @@ Formal delivery requires:
 - validator `PASS` (hard gate)
 - self-check `PASS` for P0/P1 blockers
 
-Writer subagent invocation (Agent A primary, Agent C fallback) is available only in the optional legacy pipeline mode. The four-stage production path does not use writer subagents; the Writer/Sender stage reads evidence and writes inline.
+Writer subagent invocation (`writer_pipeline.primary_writer.agent_id` / `fallback_writer.agent_id`) is available only in the optional legacy pipeline mode; those ids configure that writer chain only, not who runs Daily Brief. The four-stage production path does not use writer subagents; the Writer/Sender stage reads evidence and writes inline.
 
 ## Agent Quick Start
 
@@ -153,7 +153,7 @@ For production daily execution, use the stage-specific runtime files:
 
 1. `prompt/collector-runtime.md` — 08:00 Collector
 2. `prompt/writer-sender-runtime.md` — 08:10 Writer/Sender
-3. `prompt/gpt-supervisor-runtime.md` — 08:20 GPT Supervisor (conditional rescue)
+3. `prompt/gpt-supervisor-runtime.md` — 08:20 Supervisor (conditional rescue)
 4. `prompt/recovery-policy.md` — 08:30 Mechanical Recovery
 
 Shared runtime config:
@@ -186,22 +186,22 @@ If you are maintaining or debugging the repository, read the full design files:
 
 ## Repository vs Runtime Boundary
 
-This repository is the design and skill-source repository for the daily brief workflow. It maintains the intended contract: `SKILL.md`, prompt files, config, templates, scripts, tests, docs, and reference cron-job design.
+This repository is the design and skill-source repository for the daily brief workflow. It maintains the intended contract: `SKILL.md`, prompt files, config, templates, scripts, tests, docs, and historical platform references.
 
-It is not the live HanaAgent runtime database. The runtime system controls active cron jobs, job IDs, enabled or disabled state, `nextRunAt` / `lastRunAt`, actor and executor routing, actual model routing, session logs, status cleanup, and email delivery results.
+It is not the live task database of any Agent platform. The platform that runs Daily Brief controls active scheduled tasks, job IDs, enabled or disabled state, `nextRunAt` / `lastRunAt`, actor and executor routing, actual model routing, session logs, status cleanup, and email delivery results.
 
 Source-of-truth rules:
 
 - For actual execution, runtime logs and active runtime records win.
 - For intended design and workflow contract, repository docs win.
-- `设计参考/cron-jobs.json` is a reference snapshot / desired-state example, not proof of what actually ran.
+- `设计参考/` holds historical point-in-time snapshots of platform task configurations, not proof of what actually ran.
 - Job ID differences between the repository reference and runtime logs are not automatically bugs.
-- Do not modify live HanaAgent runtime jobs from this repository unless the user explicitly asks for a system-side operation.
+- Do not modify live scheduled tasks on any Agent platform from this repository unless the user explicitly asks for a system-side operation.
 
 Important boundaries:
 
-- `设计参考/cron-jobs.json` is a reference copy only, not the live HanaAgent runtime source of truth.
-- Do not modify HanaAgent runtime core code from this repository.
+- `设计参考/` is reference only, not the live source of truth of any platform.
+- Do not modify Agent platform code from this repository.
 - Do not send email during tests unless the user explicitly asks for a live send.
 - Do not commit generated local artifacts such as `diff.diff` or `report.md`.
 
@@ -210,14 +210,14 @@ Important boundaries:
 The production runtime is split into four independent stages to prevent
 long-context final-write failures and preserve verified evidence:
 
-| Time | Stage | Agent | Prompt File |
-|------|-------|-------|-------------|
-| 08:00 | Collector | Agent A | `prompt/collector-runtime.md` |
-| 08:10 | Writer/Sender | Agent A | `prompt/writer-sender-runtime.md` |
-| 08:20 | GPT Supervisor (conditional rescue) | Agent A | `prompt/gpt-supervisor-runtime.md` |
-| 08:30 | Mechanical Recovery | Agent B | `prompt/recovery-policy.md` |
+| Time (default) | Stage | Prompt File |
+|------|-------|-------------|
+| 08:00 | Collector | `prompt/collector-runtime.md` |
+| 08:10 | Writer/Sender | `prompt/writer-sender-runtime.md` |
+| 08:20 | Supervisor (conditional rescue) | `prompt/gpt-supervisor-runtime.md` |
+| 08:30 | Mechanical Recovery | `prompt/recovery-policy.md` |
 
-The 08:20 GPT Supervisor is intended to be backed by a stronger GPT-class model in live runtime. In this repository, model routing is intentionally not hardcoded; the runtime agent configuration decides whether it uses a full or mini model.
+Which Agent / model runs each stage is decided by the scheduled tasks on your Agent platform (see `docs/deployment-modes.md`); a stronger model fits the Supervisor best. Nothing in this repository routes to a specific Agent or model.
 
 Structured evidence files (`evidence/YYYY-MM-DD/*.json`) are the boundary
 between collection and writing. The validator remains the hard gate. The
@@ -247,7 +247,7 @@ See `docs/four-stage-runtime-design.md` for full design details.
 - `prompt/daily-runtime.md`: legacy 08:00 combined runtime entry (pointing to new four-stage prompts).
 - `prompt/collector-runtime.md`: 08:00 Collector stage prompt.
 - `prompt/writer-sender-runtime.md`: 08:10 Writer/Sender stage prompt.
-- `prompt/gpt-supervisor-runtime.md`: 08:20 conditional GPT Supervisor rescue prompt.
+- `prompt/gpt-supervisor-runtime.md`: 08:20 conditional Supervisor rescue prompt (file name kept for compatibility).
 - `config/daily-runtime.config.json`: minimal routine daily runtime config (settings only; paths come from the runtime resolver).
 - `prompt/prompt.md`: full maintenance/debug prompt for the main controller.
 - `prompt/weekly-runtime.md`: short weekly recap runtime entry.
@@ -261,19 +261,17 @@ See `docs/four-stage-runtime-design.md` for full design details.
 - `tests/test-daily-brief-optimization.ps1`: local contract and validator tests.
 - `tests/test-status-update-contract.ps1`: status update contract tests (PatchJson/PatchJsonFile).
 - `tests/test-brief-written.ps1`: post-write verification tests.
-- `设计参考/cron-jobs.json`: reference cron-job configuration for design sync only (four-stage reference).
+- `设计参考/`: historical platform task snapshots and earlier per-Agent assignments (reference only; see `设计参考/README.md`).
 
 ## Self-Check Design
 
-The four-stage pipeline uses Agent A as the 08:00 Collector (Stage 1) and
-08:10 Writer/Sender (Stage 2) controller. The 08:20 GPT Supervisor
-(Stage 3, conditional rescue) uses Agent A. The 08:30 Mechanical Recovery
-(Stage 4) uses Agent B.
+The four stages are roles; the Agent executing each one is whatever your
+platform's scheduled task runs ("controller" = the Agent running the stage).
 
 - Collector: source collection, page verification, evidence JSON output.
 - Writer/Sender: read evidence, write brief, run post-write check,
   validator, P0/P1 self-check, and email delivery. No web search.
-- GPT Supervisor: conditional rescue. Only acts when earlier stages
+- Supervisor: conditional rescue. Only acts when earlier stages
   failed or produced no output. Same gate rules.
 - Mechanical Recovery: checks status, re-validates, calls
   send-if-ready.ps1 only when prior content approval exists. No

@@ -4,7 +4,7 @@
 
 .DESCRIPTION
   Single formal email delivery entry shared by Stages 2/3/4 (Writer/Sender,
-  GPT Supervisor, and Recovery). Checks status file for today (or specified
+  Supervisor, and Recovery). Checks status file for today (or specified
   date). Only sends when ALL conditions are met:
     brief_written=true
     validator_status=PASS

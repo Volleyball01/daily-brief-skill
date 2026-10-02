@@ -1,6 +1,6 @@
 # Writer Worker Contract
 
-本文件定义 daily-brief-skill 中所有外部 writer subagent（Agent A primary writer、Agent C fallback writer）的通用契约。Writer 只负责产出候选 Markdown 正文，不控制流程。
+本文件定义 daily-brief-skill 中所有外部 writer subagent（可选 `writer_pipeline.mode=pipeline` 下由 `writer_pipeline.primary_writer.agent_id` / `fallback_writer.agent_id` 配置的 primary / fallback writer）的通用契约。这些 agent id 只配置可选的写作子 Agent 链，不代表 Daily Brief 由哪个平台或主 Agent 运行。Writer 只负责产出候选 Markdown 正文，不控制流程。
 
 ## 角色定义
 
@@ -82,7 +82,7 @@ Controller 接收 writer 输出后必须检查：
 
 ## 同 Agent 自调用说明
 
-当前生产配置允许 `agent-a` controller 调用独立的 `agent-a` writer subagent。
+pipeline 模式允许运行阶段的 controller 调用与自己 agent id 相同的 writer subagent（`primary_writer.agent_id` 可以就是 controller 自己所在平台上的同一个 Agent）。
 这不是 controller 内联自写，而是一个 isolated writer session。
 
 即使 primary writer 与 controller 使用相同 agent_id，writer session 仍必须遵守本契约：

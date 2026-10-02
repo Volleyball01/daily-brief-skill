@@ -97,7 +97,7 @@ sources.json      → 来源汇总
     ```
     - send-if-ready 会重新验证全部门禁、重跑 validator，再通过 `runtime.email.command` 发送；发送成功后自行写入 `email_sent=true` / `sent_at`。
     - 输出 `DELIVERY_DISABLED_BY_CONFIG`（exit 3）表示用户在 config 关闭了自动发送（`send_if_ready.enabled=false`）：这是选择不是失败，不重试、不改状态、不发故障邮件，本阶段正常结束。
-    - 如果发送层失败（脚本执行失败、OpenHanako tool approval 被拒、SMTP/network 失败），send-if-ready 保持 `gate_status=SENDABLE`、`delivery_allowed=true`、`email_sent=false` 并记录 `error`；本阶段不重试，留给 Stage 3 / Stage 4 补发。不要把 `delivery_allowed` 改回 `false`。
+    - 如果发送层失败（脚本执行失败、Agent 平台工具审批被拒、SMTP/network 失败），send-if-ready 保持 `gate_status=SENDABLE`、`delivery_allowed=true`、`email_sent=false` 并记录 `error`；本阶段不重试，留给 Stage 3 / Stage 4 补发。不要把 `delivery_allowed` 改回 `false`。
     失败路径（validator FAIL 或自检 FAIL 导致未进入 SENDABLE）不执行本步，生成故障报告。
     - 调用方式：如果你已经处于 PowerShell session，直接用 `& '<script.ps1>' -Param ...`；只有在独立 shell / cron 环境中才需要 `pwsh -File '<script.ps1>' -Param ...` 启动嵌套 PowerShell。
 
@@ -161,7 +161,7 @@ sources.json      → 来源汇总
 - 不要在这个阶段反复长时间轮询：一次短暂重查即可，缺失问题交给后续阶段判断。
 - 不自作主张从记忆生成。
 - 设置 `writer_status=BLOCKED`，`delivery_allowed=false`，`blocked_at` / `blocked_reason` 如实记录。
-- 留给 GPT Supervisor（`schedule.supervisor`）决策。
+- 留给 Supervisor（`schedule.supervisor`）决策。
 
 ## 禁止操作
 
