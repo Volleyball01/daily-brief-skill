@@ -4,25 +4,25 @@
 
 .DESCRIPTION
   Validates the target profile directory, backs up the current canonical
-  configs to a temporary transaction backup, replaces both canonical files,
+  configs to a temporary transaction backup, replaces the canonical file,
   verifies profile.id and byte equality against the profile snapshot, and
   rolls back on any failure. The transaction backup is removed on success;
   git owns permanent history (config/profiles/.backup/ is gitignored).
 
   Switch only outside the daily run window (config schedule.collector
   through schedule.recovery, in the config timezone). This script does not modify any Agent platform's scheduled tasks or cron
-  job; it only swaps the two canonical JSON files in the repo.
+  job; it only swaps the single canonical JSON files in the repo.
 
 .PARAMETER Profile
   Profile id. Must match a directory under <ProfileRoot> containing exactly
-  daily-brief.config.json and daily-runtime.config.json.
+  daily-brief.config.json.
 
 .PARAMETER ProfileRoot
   Directory that holds profile subdirectories.
   Default: <repo>\config\profiles.
 
 .PARAMETER ConfigRoot
-  Directory holding the two canonical configs.
+  Directory holding the single canonical configs.
   Default: <repo>\config.
 
 .EXAMPLE
@@ -56,7 +56,7 @@ $repoRoot = Split-Path -Parent $scriptDir
 if ([string]::IsNullOrWhiteSpace($ProfileRoot)) { $ProfileRoot = Join-Path $repoRoot "config\profiles" }
 if ([string]::IsNullOrWhiteSpace($ConfigRoot)) { $ConfigRoot = Join-Path $repoRoot "config" }
 
-$canonicalNames = @("daily-brief.config.json", "daily-runtime.config.json")
+$canonicalNames = @("daily-brief.config.json")
 $profileDir = Join-Path $ProfileRoot $Profile
 
 function Test-JsonFile {
@@ -158,7 +158,7 @@ foreach ($name in $canonicalNames) {
 }
 
 # ---------------------------------------------------------------
-# 3. Replace both canonicals (deterministic temp name, then Move-Item)
+# 3. Replace canonical (deterministic temp name, then Move-Item)
 # ---------------------------------------------------------------
 try {
     foreach ($name in $canonicalNames) {

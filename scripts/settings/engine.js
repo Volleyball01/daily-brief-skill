@@ -297,6 +297,13 @@ function createConfigEngine(RULES) {
         const target = objs[0].value[ms[0].value];
         if (!Object.prototype.hasOwnProperty.call(objs[0].value, ms[0].value) || (rule.requireTrue && !(isObj(target) && target[rule.requireTrue] === true)))
           add(rule, ms[0].path, (rule.message || pathLabel(ms[0].path) + " 必须是 " + rule.object + " 的键。") + "（当前 " + fmtVal(ms[0].value) + "，可选：" + Object.keys(objs[0].value).join(" / ") + "）");
+      } else if (rule.kind === "recapOrder") {
+        const c = root.recap;
+        const mins = s => /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(s) ? Number(s.slice(0,2))*60+Number(s.slice(3)) : undefined;
+        if (c && c.monthly.enabled && c.archive.enabled) {
+          const m=mins(c.monthly.schedule.time), a=mins(c.archive.schedule.time);
+          if(m!==undefined && a!==undefined && m>=a-10) add(rule, tokenize(rule.path), rule.message);
+        }
       } else if (rule.kind === "ascendingTimes") {
         const mins = rule.paths.map(p => {
           const ms = resolve(root, p);

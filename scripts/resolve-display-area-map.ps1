@@ -4,7 +4,7 @@ param(
 )
 
 # Resolves the stable display_area -> location map from ALL profile configs
-# under config/profiles/*/daily-runtime.config.json.
+# under config/profiles/*/daily-brief.config.json.
 #
 # Why: weekly recap extracts weather from briefs written during the whole week,
 # but the active canonical config may have been switched to another profile
@@ -21,12 +21,12 @@ param(
 #   (profiles[] lists the profiles that declare it).
 # - Same display_area mapping to DIFFERENT locations (conflict) -> excluded
 #   from mappings and reported under conflicts; callers must NOT guess.
-# - A profile daily-runtime.config.json that exists but is invalid JSON or
+# - A profile daily-brief.config.json that exists but is invalid JSON or
 #   lacks a non-empty weather.locations[] -> exit 1 (fail closed).
 #
 # Output (stdout, or OutFile when given): UTF-8 no BOM JSON
 # {
-#   "source": "config/profiles/*/daily-runtime.config.json",
+#   "source": "config/profiles/*/daily-brief.config.json",
 #   "mappings": [ { "display_area": "...", "location": "...", "profiles": ["..."] } ],
 #   "conflicts": [ { "display_area": "...", "locations": ["..."], "profiles": ["..."] } ]
 # }
@@ -53,7 +53,7 @@ if (-not (Test-Path -LiteralPath $ProfilesRoot)) {
 $entries = [System.Collections.Generic.Dictionary[string, System.Collections.ArrayList]]::new([StringComparer]::Ordinal)
 $profileDirs = Get-ChildItem -LiteralPath $ProfilesRoot -Directory | Sort-Object Name
 foreach ($profileDir in $profileDirs) {
-    $configPath = Join-Path $profileDir.FullName "daily-runtime.config.json"
+    $configPath = Join-Path $profileDir.FullName "daily-brief.config.json"
     if (-not (Test-Path -LiteralPath $configPath)) { continue }
     $cfg = $null
     try {
@@ -105,7 +105,7 @@ foreach ($area in ($entries.Keys | Sort-Object)) {
 }
 
 $result = [PSCustomObject]@{
-    source    = "config/profiles/*/daily-runtime.config.json"
+    source    = "config/profiles/*/daily-brief.config.json"
     mappings  = @($mappings)
     conflicts = @($conflicts)
 }

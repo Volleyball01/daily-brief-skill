@@ -1,0 +1,89 @@
+# Issue #42: explicit config convergence; never called by runtime or Settings.
+param([Parameter(Mandatory)][string]$ConfigRoot, [switch]$Apply)
+$ErrorActionPreference = 'Stop'
+$enc = [Text.UTF8Encoding]::new($false)
+$root = [IO.Path]::GetFullPath($ConfigRoot)
+$brief = 'daily-brief.config.json'
+$runtime = 'daily-runtime.config.json'
+$dirs = @($root)
+if (Test-Path (Join-Path $root 'profiles')) {
+    $dirs += @(Get-ChildItem (Join-Path $root 'profiles') -Directory | Where-Object { -not $_.Name.StartsWith('.') } | ForEach-Object FullName)
+}
+$writes = @{}
+$oldPaths = @()
+$report = @()
+function Test-SharedEqual($a, $b) {
+    if ($a -is [System.Collections.IDictionary] -and $b -is [System.Collections.IDictionary]) {
+        foreach ($k in $b.Keys) { if ($a.Contains($k) -and -not (Test-SharedEqual $a[$k] $b[$k])) { return $false } }
+        return $true
+    }
+    return (($a | ConvertTo-Json -Depth 100 -Compress) -ceq ($b | ConvertTo-Json -Depth 100 -Compress))
+}
+foreach ($dir in $dirs) {
+    $bPath = Join-Path $dir $brief
+    $rPath = Join-Path $dir $runtime
+    $b = [IO.File]::ReadAllText($bPath, $enc) | ConvertFrom-Json -AsHashtable
+    if (-not (Test-Path -LiteralPath $rPath)) {
+        if (-not $b.Contains('recap')) { throw 'Incomplete layout: neither old runtime nor v2 recap contract exists.' }
+        $report += [pscustomobject]@{ profile = $b.profile.id; layout = 'canonical-v2'; topics = @($b.deep_reading.topic_queries).Count }
+        continue
+    }
+    $r = [IO.File]::ReadAllText($rPath, $enc) | ConvertFrom-Json -AsHashtable
+    # Do not silently choose a side for independently edited shared fields.
+    foreach ($key in @('profile','timezone','validator_timezone_id','schedule','output','weather','news','evidence','throttle','cleanup')) {
+        if (-not (Test-SharedEqual $b[$key] $r[$key])) { throw "Unresolved shared conflict: $key. Review before migration." }
+    }
+    $report += [pscustomobject]@{
+        profile = $b.profile.id; layout = 'legacy-pair'
+        old_runtime_topics = @($r.deep_reading.topic_queries).Count
+        old_full_topics = @($b.deep_reading.topic_queries).Count
+        new_canonical_topics = @($b.deep_reading.topic_queries).Count
+        selection_priority = @($b.deep_reading.selection_priority)
+        convergence = 'Full Topic Library and priority win explicitly; runtime-only fields retained. Full config wins other known stage metadata differences.'
+    }
+    foreach ($key in $r.Keys) { if (-not $b.Contains($key)) { $b[$key] = $r[$key] } }
+    foreach ($key in @('deep_reading','self_check','send_if_ready')) {
+        foreach ($leaf in $r[$key].Keys) { if (-not $b[$key].Contains($leaf)) { $b[$key][$leaf] = $r[$key][$leaf] } }
+    }
+    $b['recap'] = [ordered]@{
+        weekly = [ordered]@{ enabled = $true; schedule = [ordered]@{ weekday = 'Sunday'; time = '21:00' } }
+        monthly = [ordered]@{ enabled = $true; schedule = [ordered]@{ day_of_month = 1; time = '00:05' } }
+        archive = [ordered]@{ enabled = $true; schedule = [ordered]@{ day_of_month = 1; time = '01:00' } }
+    }
+    $writes[$bPath] = ($b | ConvertTo-Json -Depth 100) + "`n"
+    $oldPaths += $rPath
+}
+$report | ConvertTo-Json -Depth 100
+if (-not $Apply -or $writes.Count -eq 0) { return }
+# Stage the complete tree and validate before touching originals.
+$backup = Join-Path $root ('.backup/config-v2-' + [guid]::NewGuid().ToString('N'))
+$stage = Join-Path $backup 'staged'
+New-Item -ItemType Directory -Path $stage -Force | Out-Null
+foreach ($dir in $dirs) {
+    $relative = [IO.Path]::GetRelativePath($root, $dir)
+    $dest = Join-Path $stage $relative
+    New-Item -ItemType Directory -Path $dest -Force | Out-Null
+    $path = Join-Path $dir $brief
+    if ($writes.ContainsKey($path)) { [IO.File]::WriteAllText((Join-Path $dest $brief), $writes[$path], $enc) }
+    else { Copy-Item -LiteralPath $path -Destination (Join-Path $dest $brief) }
+}
+& pwsh -NoProfile -File (Join-Path $PSScriptRoot 'validate-config.ps1') -ConfigRoot $stage
+if ($LASTEXITCODE -ne 0) { throw 'Staged migration failed validation; originals unchanged.' }
+$saved = @{}
+foreach ($path in @($writes.Keys) + $oldPaths) {
+    $rel = [IO.Path]::GetRelativePath($root, $path)
+    $dest = Join-Path $backup ('original/' + $rel)
+    New-Item -ItemType Directory -Path (Split-Path $dest) -Force | Out-Null
+    Copy-Item -LiteralPath $path -Destination $dest
+    $saved[$path] = $dest
+}
+try {
+    foreach ($path in $writes.Keys) { [IO.File]::WriteAllText($path, $writes[$path], $enc) }
+    foreach ($path in $oldPaths) { Remove-Item -LiteralPath $path }
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'validate-config.ps1') -ConfigRoot $root
+    if ($LASTEXITCODE -ne 0) { throw 'Readback validation failed.' }
+} catch {
+    foreach ($path in $saved.Keys) { Copy-Item -LiteralPath $saved[$path] -Destination $path -Force }
+    throw
+}
+Write-Output "CONFIG_MIGRATION: PASS; originals retained under $backup. Roll back code and config together."

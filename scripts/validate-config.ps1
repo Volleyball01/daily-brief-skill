@@ -446,6 +446,17 @@ function Invoke-ConfigRules {
                         Add-Issue $Label $sev $rule.id $ms[0].Path "$msg（当前 $(Format-Value $key)，可选：$(@($obj.Keys) -join ' / ')）"
                     }
                 }
+                "recapOrder" {
+                    if ($Root.recap.monthly.enabled -and $Root.recap.archive.enabled) {
+                        $m = [string]$Root.recap.monthly.schedule.time
+                        $a = [string]$Root.recap.archive.schedule.time
+                        if ($m -match '^([01][0-9]|2[0-3]):[0-5][0-9]$' -and $a -match '^([01][0-9]|2[0-3]):[0-5][0-9]$') {
+                            $mm = [TimeSpan]::Parse($m).TotalMinutes
+                            $am = [TimeSpan]::Parse($a).TotalMinutes
+                            if ($mm -ge ($am - 10)) { Add-Issue $Label $sev $rule.id @('recap','monthly','schedule','time') $rule.message }
+                        }
+                    }
+                }
                 "ascendingTimes" {
                     # HH:mm values that must strictly increase within one day;
                     # malformed / missing values are left to their type rules.
@@ -527,6 +538,9 @@ else {
     # -----------------------------------------------------------
     if (-not (Test-Path -LiteralPath $ConfigRoot -PathType Container)) { Write-Output "USAGE_ERROR: config root not found: $ConfigRoot"; exit 2 }
     $profilesRoot = Join-Path $ConfigRoot "profiles"
+    if (Test-Path -LiteralPath (Join-Path $ConfigRoot 'daily-runtime.config.json')) {
+        Add-Issue 'config/daily-runtime.config.json' 'error' 'independent-runtime' @() 'Independent runtime authority is forbidden; use explicit migrate-config.ps1 first.'
+    }
     $profileIds = @()
     if (Test-Path -LiteralPath $profilesRoot -PathType Container) {
         $profileIds = @(Get-ChildItem -LiteralPath $profilesRoot -Directory | Where-Object { -not $_.Name.StartsWith(".") } | Sort-Object Name | Select-Object -ExpandProperty Name)
@@ -581,7 +595,7 @@ else {
     }
 
     if ($canonicals.Count -eq $CanonicalNames.Count) {
-        $a = $CanonicalNames[0]; $b = $CanonicalNames[1]
+        $a = $CanonicalNames[0]; $b = $CanonicalNames[0]
         foreach ($p in $Rules.cross_file_paths) {
             $segs = @($p -split '\.')
             $va = Get-ValueAtPath $canonicals[$a].Value $segs
