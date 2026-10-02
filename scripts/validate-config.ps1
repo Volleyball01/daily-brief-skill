@@ -446,6 +446,23 @@ function Invoke-ConfigRules {
                         Add-Issue $Label $sev $rule.id $ms[0].Path "$msg（当前 $(Format-Value $key)，可选：$(@($obj.Keys) -join ' / ')）"
                     }
                 }
+                "ascendingTimes" {
+                    # HH:mm values that must strictly increase within one day;
+                    # malformed / missing values are left to their type rules.
+                    $mins = foreach ($p in $rule.paths) {
+                        $ms = Resolve-RulePath $Root $p
+                        if ($ms.Count -ne 1 -or -not $ms[0].Exists -or $ms[0].Value -isnot [string] -or $ms[0].Value -notmatch '^([01][0-9]|2[0-3]):([0-5][0-9])$') { $null; continue }
+                        [int]$Matches[1] * 60 + [int]$Matches[2]
+                    }
+                    $mins = @($mins)
+                    if ($mins.Count -ne @($rule.paths).Count -or @($mins | Where-Object { $null -eq $_ }).Count) { continue }
+                    for ($n = 1; $n -lt $mins.Count; $n++) {
+                        if ($mins[$n] -le $mins[$n - 1]) {
+                            Add-Issue $Label $sev $rule.id (Split-RulePath $rule.paths[$n]) "$($rule.message)（$($rule.paths[$n - 1]) 与 $($rule.paths[$n])）"
+                            break
+                        }
+                    }
+                }
                 "noMachinePaths" {
                     $pats = @($Rules.machine_path_patterns | ForEach-Object { [PSCustomObject]@{ Re = (New-RegexFromSpec $_); Label = $_.label } })
                     $strings = [System.Collections.Generic.List[object]]::new()
@@ -571,6 +588,24 @@ else {
             $vb = Get-ValueAtPath $canonicals[$b].Value $segs
             if ((Format-Canonical $va.Value @() $null) -cne (Format-Canonical $vb.Value @() $null) -or $va.Exists -ne $vb.Exists) {
                 Add-Issue "config/$b" "error" "cross-file" $segs "$a 与 $b 的 $p 不一致，两份 canonical 必须相同。"
+            }
+        }
+
+        # Config authority: every registered preference lives in each of its
+        # files with one value (snapshots follow via the shared-drift check).
+        if ($Rules.Contains("preferences")) {
+            foreach ($item in $Rules.preferences.items) {
+                $files = if ($item.Contains("files")) { @($item.files) } else { @($Rules.preferences.default_files) }
+                $segs = @(([string]$item.id) -split '\.')
+                $first = $null; $firstName = $null
+                foreach ($name in $files) {
+                    if (-not $canonicals.ContainsKey($name)) { Add-Issue "config/$name" "error" "preference-registry" @() "偏好 $($item.id) 指向未知的配置文件 $name。"; continue }
+                    $v = Get-ValueAtPath $canonicals[$name].Value $segs
+                    if (-not $v.Exists) { Add-Issue "config/$name" "error" "preference-missing" $segs "偏好 $($item.id)（$($item.label)）必须写在 $name 中：运行流程从这里读取。"; continue }
+                    $text = Format-Canonical $v.Value @() $null
+                    if ($null -eq $first) { $first = $text; $firstName = $name }
+                    elseif ($text -cne $first) { Add-Issue "config/$name" "error" "preference-cross-file" $segs "偏好 $($item.id)（$($item.label)）在 $firstName 与 $name 中不一致（$first vs $text）。同一偏好只能有一个值。" }
+                }
             }
         }
     }

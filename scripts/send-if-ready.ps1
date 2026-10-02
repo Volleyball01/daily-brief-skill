@@ -30,8 +30,17 @@
   Stages 2 and 3 must persist the full SENDABLE status BEFORE calling this
   script; this script performs the final gate re-verification and send.
 
+  Automatic delivery is a user preference (config send_if_ready.enabled,
+  Issue #37 config authority). When it is false the script sends nothing,
+  leaves the status untouched (content approval stays valid) and exits 3
+  with DELIVERY_DISABLED_BY_CONFIG. Callers treat that as "by choice", not as
+  a failure: no retry, no status change.
+
+  Exit codes: 0 sent / already sent; 1 blocked or transport failure;
+  2 runtime / config error; 3 delivery disabled by config.
+
 .PARAMETER Date
-  Date in yyyy-MM-dd format. Defaults to today in JST.
+  Date in yyyy-MM-dd format. Defaults to today in the config timezone.
 
   Paths (status root, validator, email tool) come from the machine-local
   runtime contract (scripts/lib/runtime-paths.ps1). If runtime.local.json is
@@ -120,6 +129,13 @@ $status = Get-Content -LiteralPath $statusFile -Raw -Encoding UTF8 | ConvertFrom
 if ($status.email_sent -eq $true -and -not $Force.IsPresent) {
     Write-Output "EMAIL_ALREADY_SENT: email_sent=true for $Date."
     exit 0
+}
+
+# Config authority: the user turned automatic delivery off. Not a failure;
+# the status keeps its content approval and nothing is sent.
+if ($config.send_if_ready.enabled -eq $false) {
+    Write-Output "DELIVERY_DISABLED_BY_CONFIG: send_if_ready.enabled=false in '$ConfigPath'. Nothing was sent; the brief and the status are kept unchanged."
+    exit 3
 }
 
 # Defense-in-depth: manual review flag blocks sending even if other gate

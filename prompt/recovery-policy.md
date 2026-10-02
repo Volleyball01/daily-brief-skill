@@ -1,9 +1,14 @@
-# Recovery Policy — Daily Brief 08:30 Cron Job
+# Recovery Policy — Daily Brief Recovery Job
 
-本文件记录了 daily-brief 的 08:30 独立 recovery 设计，供 `scripts/recover-daily-brief.ps1` 及相关脚本参考。
+本文件记录了 daily-brief 的独立 recovery 设计（按 config `schedule.recovery` 运行），供 `scripts/recover-daily-brief.ps1` 及相关脚本参考。
 主任务 prompt 和 SKILL 不应包含以下细节。
 
 运行时路径：`recover-daily-brief.ps1` 内部按 SKILL.md「Local Runtime Contract」解析本机路径（`data_root` 派生的输出 / 状态目录、skill 内 validator 与 send-if-ready）。`runtime.local.json` 缺失或失效时，脚本发送桌面通知并以 `RUNTIME_CONFIG_ERROR` exit 2 结束，不猜测、不回退任何历史路径。Recovery 不需要邮件工具；补发时由 `send-if-ready.ps1` 自行检查并 fail closed。
+
+## 配置开关
+
+- `recovery.enabled=false`：脚本输出 `RECOVERY_DISABLED_BY_CONFIG` 并立即结束（exit 0），不检查、不发送、不通知。
+- `send_if_ready.enabled=false`（用户关闭自动发送）：已批准（SENDABLE）的简报保持未发送，输出 `AUTO_SEND_DISABLED`（exit 0），状态保留，不发失败通知。
 
 ## 职责范围
 
@@ -113,9 +118,9 @@ status 文件必须最后删除。
 - Recovery 无法确认邮件是否成功发送
 - 正式简报重新 validator 不通过
 
-## 08:00 主任务 vs 08:30 Recovery
+## 主任务 vs Recovery
 
-| 方面            | 08:00 主任务              | 08:30 Recovery                   |
+| 方面            | 主任务（`schedule.collector` 起）   | Recovery（`schedule.recovery`）    |
 | ------------- | ---------------------- | -------------------------------- |
 | Agent         | agent-a（Agent A） | minimax（Agent B） |
 | 职责            | 生成、校验、审查、发送、写状态        | 检查状态、可能恢复、成功清理、失败通知              |

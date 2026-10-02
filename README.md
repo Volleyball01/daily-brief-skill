@@ -2,7 +2,7 @@
 
 HanaAgent daily morning brief skill. This repository defines the prompt, config, template, validator, tests, and reference cron-job design for generating a Chinese morning brief.
 
-The current production workflow uses a four-stage runtime pipeline:
+The current production workflow uses a four-stage runtime pipeline (default times shown; the times are config `schedule.*`, and the scheduler on your Agent platform must match):
 
 1. 08:00 Collector
 2. 08:10 Writer/Sender
@@ -46,11 +46,31 @@ pwsh -File .\scripts\init-runtime.ps1 -DataRoot "<daily-brief 数据目录>" -Em
 pwsh -File .\scripts\init-runtime.ps1 -DataRoot "<daily-brief 数据目录>" -NoEmail
 ```
 
-- 文件位置：默认 `%APPDATA%\daily-brief\runtime.local.json`（Linux/macOS：`~/.config/daily-brief/runtime.local.json`）；设置环境变量 `DAILY_BRIEF_RUNTIME_CONFIG=<文件绝对路径>` 可覆盖（设置后若文件不存在直接报错，不回退默认位置）。
-- 可重复运行：已有配置合法且无变化时输出 `runtime.local.json: UNCHANGED`，不重写文件；只补问缺失/失效项。数据或工具搬家后重新运行即可。
-- 末尾会打印解析后的全部路径和检查结果（`INIT_RESULT: OK` / `FAIL`），用于真机验证。
+- 文件位置：`<用户目录>\.daily-brief\runtime.local.json`（所有系统同一写法：`~/.daily-brief/runtime.local.json`）。放在用户目录而不是 AppData，是因为 Windows 会把打包应用（如商店版 Agent）写进 AppData 的文件变成该应用私有的副本；用户目录不受影响，任何 Agent、资源管理器、普通终端看到的是同一份。设置环境变量 `DAILY_BRIEF_RUNTIME_CONFIG=<文件绝对路径>` 可覆盖（设置后若文件不存在直接报错，不回退默认位置）。
+- 可重复运行：已有配置合法且无变化时输出 `runtime.local.json: UNCHANGED`，不重写文件；只补问缺失/失效项。要修改已有文件（数据或工具搬家）需加 `-Update`，旧文件会备份为 `runtime.local.json.<时间>.bak`。
+- 末尾会打印 `AUTHORITY_PATH`、解析后的全部路径和检查结果（`INIT_RESULT: OK` / `FAIL`），包括文件是否真的落在所有进程可见的位置。
+
+### 从旧位置迁移（Issue #37 之前初始化过的电脑）
+
+旧版本把文件放在 `%APPDATA%\daily-brief\`（Linux/macOS：`~/.config/daily-brief/`），在打包 Agent 里初始化时还可能只存在于 `%LOCALAPPDATA%\Packages\<应用>\LocalCache\Roaming\daily-brief\`。新版本不再读取这些位置，只会在报错里指出它们：
+
+```powershell
+pwsh -File .\scripts\migrate-runtime.ps1          # 只检查并说明会做什么（不写入）
+pwsh -File .\scripts\migrate-runtime.ps1 -Apply   # 新位置不存在且旧副本一致时，逐字节复制过去
+```
+
+新位置已存在、旧副本之间或与新位置内容不同、旧副本无效时，一律停止并说明原因，由你或 Agent 决定；旧文件永远保留，确认新位置正常后可手动删除。可重复运行，迁移后再跑会显示 `already_migrated`。
 - `data_root` 必须已存在（全新空机器可加 `-CreateDataRoot`），且不能在 skill 目录内部（避免简报数据进入 Git）。
 - `runtime.local.json` 只允许 `schema_version`、`machine_id`、`data_root`、`tools.email_command`、时间戳和 `_` 开头的注释；写入 `skill_root`、派生目录或任何密钥都会被拒绝。模板见 `runtime.local.example.json`。
+
+### 环境检查（Doctor）
+
+```powershell
+pwsh -File .\scripts\doctor.ps1         # 人读的检查结果
+pwsh -File .\scripts\doctor.ps1 -Json   # 结构化结果（给设置窗口 / Agent）
+```
+
+只读检查这台电脑和当前进程：系统、PowerShell、本机运行配置（含旧位置副本）、数据目录、配置一致性、当前环境、邮件工具、浏览器、定时器、桌面通知、已安装的 Agent 工具等。状态分四级：正常 / 需要注意 / 无法确认 / 异常；「无法确认」表示当前进程看不到，不代表 Daily Brief 坏了，可选能力缺失也不会让整体变成异常。
 
 ### 日常运行
 
@@ -80,7 +100,7 @@ Run outside the daily 08:00–08:30 window (measured in the active config timezo
 - **偏好设置**：新闻地区优先顺序、优先参考的新闻来源、邮件标题（预览按当前环境时区的「今天」）、当前环境的天气附近参考地名。每项说明会影响什么，以及是「所有环境通用」还是「仅当前环境」。
 - **工程状态**：配置一致性、本机运行配置（runtime contract）、邮件发送工具、Agent 分工、发送门禁、设置备份、`config/` 的 Git 状态。只显示健康状态，分四级：正常 / 需要注意 / 无法确认 / 异常。「异常」只用于设置窗口自己负责的 `config/` 一致性；本机运行配置和邮件工具是从设置窗口这个进程检查的，读不到时显示「无法确认」，读到但有问题时显示「需要注意」，都不代表 Daily Brief 实际运行失败（例如在 Claude 打包环境里初始化的 `runtime.local.json`，普通 Windows 进程可能看不到，见 Issue #37）。需要修改时交给 Agent。
 
-窗口不提供 raw JSON 编辑。新闻条数、时效、深度阅读、自动发送等规则同时写在运行流程（`prompt/collector-runtime.md` 等）和 `tests/test-daily-brief-optimization.ps1` 里，在窗口中只展示、不直接修改。窗口里的「让 Agent 帮我调整」会说明原因，并生成一份修改请求（附当前设置），复制后粘贴到你自己的 Agent 对话里；不调用任何 API。
+窗口不提供 raw JSON 编辑。新闻条数、时效、深度阅读、自动发送、兜底检查等已经由配置统一控制（Issue #37：运行流程和脚本读取配置，不重复写数值），窗口目前只展示、下一版开放修改。窗口里的「让 Agent 帮我调整」会生成一份修改请求（附当前设置），复制后粘贴到你自己的 Agent 对话里；不调用任何 API。
 
 ### 保存与切换的安全规则
 
@@ -91,7 +111,7 @@ Run outside the daily 08:00–08:30 window (measured in the active config timezo
 - **备份 + 回滚**：写入前把每个将被覆盖的文件备份到 `config/.backup/<YYYY-MM-DD-HHmmss>/<相对路径>.<YYYY-MM-DD-HHmmss>.bak`；写入、逐字节回读、再次校验，任一步失败就从备份恢复全部文件。`config/.backup/` 已 gitignore，可随时清理。
 - **最小改动**：只替换被修改值在原文中的位置，保留缩进、换行符和内联数组写法，`git diff` 只出现真正改动的行。
 - **切换环境**：调用 `scripts/switch-profile.ps1`（校验 → 事务备份 → 替换 → 逐字节验证 → 失败回滚）。切换前先确认 canonical 与当前快照一致，避免切换覆盖掉未同步的修改；切换后再跑一次 `validate-config.ps1`。
-- **运行窗口**：每日 08:00–08:30（当前配置时区）内不允许保存或切换，包含 08:30 整分钟（08:30 兜底检查 `recover-daily-brief.ps1` 启动时读取配置），08:31 起恢复。
+- **运行窗口**：从 `schedule.collector` 到 `schedule.recovery`（当前配置时区，默认 08:00–08:30）内不允许保存或切换，包含兜底检查这一整分钟（`recover-daily-brief.ps1` 启动时读取配置），下一分钟起恢复。
 
 ### 校验规则与命令行
 
@@ -195,9 +215,12 @@ See `docs/four-stage-runtime-design.md` for full design details.
 
 - `SKILL.md`: skill contract, delivery gate, review policy, and failure policy.
 - `config/daily-brief.config.json`: timezone, evidence, weather/news/deep-reading budgets, validator/email contracts, self-check settings, and compatible reviewer fields (no machine paths).
-- `Daily Brief 设置.cmd` + `scripts/settings/`: the settings window (Issue #18) — local-only server (`settings-server.ps1`), UI, config engine, and `config-rules.json` (the single copy of the config validation rules).
+- `Daily Brief 设置.cmd` + `scripts/settings/`: the settings window (Issue #18) — local-only server (`settings-server.ps1`), UI, config engine, and `config-rules.json` (the single copy of the config validation rules and of the preference registry: which values are user preferences and who reads them).
 - `scripts/validate-config.ps1`: command-line config validator using the panel's rules, plus canonical/profile-snapshot consistency.
 - `scripts/init-runtime.ps1`: one-time, repeatable machine initialization for `runtime.local.json`.
+- `scripts/migrate-runtime.ps1`: moves a pre-Issue-#37 `runtime.local.json` to `~/.daily-brief/` (dry run unless `-Apply`).
+- `scripts/doctor.ps1`: read-only Environment Doctor (`-Json` for the structured `daily-brief/doctor@1` report).
+- `docs/portable-runtime-and-deployment.md`: architecture of the machine runtime, Doctor, config authority and OS glue.
 - `scripts/resolve-runtime.ps1` / `scripts/lib/runtime-paths.ps1`: local runtime contract — resolves every machine path or fails closed.
 - `runtime.local.example.json`: template of the machine-local runtime file (the real file is never committed).
 - `prompt/daily-runtime.md`: legacy 08:00 combined runtime entry (pointing to new four-stage prompts).
@@ -256,10 +279,17 @@ pwsh -File .\tests\test-weekly-paths.ps1
 pwsh -File .\tests\test-knowledge-append.ps1
 pwsh -File .\tests\test-knowledge-validate.ps1
 pwsh -File .\tests\test-runtime-paths.ps1
+pwsh -File .\tests\test-runtime-migration.ps1
+pwsh -File .\tests\test-doctor.ps1
+pwsh -File .\tests\test-config-authority.ps1
 pwsh -File .\tests\test-no-machine-paths.ps1
 pwsh -File .\tests\test-config-panel.ps1
 pwsh -File .\tests\test-settings-server.ps1
 pwsh -File .\tests\test-settings-engine.ps1
+pwsh -File .\tests\test-profile-switch.ps1
+pwsh -File .\tests\test-prompts-contract.ps1
+pwsh -File .\tests\test-stage2-3-contract.ps1
+pwsh -File .\tests\test-weekly-mixed-profile.ps1
 pwsh -File .\scripts\validate-config.ps1
 git diff --check
 ```

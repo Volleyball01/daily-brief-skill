@@ -277,6 +277,12 @@ try {
     $r = Invoke-Api GET "/api/health"
     Assert-True ($r.Json.config.status -eq "ok") "clean config must be ok. $($r.Content)"
     Assert-True ($r.Json.runtime.core.status -eq "unknown" -and $r.Json.runtime.sender.status -eq "unknown") "invisible runtime.local.json must be 'unknown' for core and sender, not an error. $($r.Content)"
+    # The structured Doctor report is served for the Phase C environment page.
+    $r = Invoke-Api GET "/api/doctor"
+    $rtCheck = @($r.Json.report.checks | Where-Object { $_.id -eq "runtime" })[0]
+    $cfgCheck = @($r.Json.report.checks | Where-Object { $_.id -eq "config" })[0]
+    Assert-True ($r.Status -eq 200 -and $r.Json.report.schema -eq "daily-brief/doctor@1") "GET /api/doctor must return the doctor@1 report. $($r.Content)"
+    Assert-True ($rtCheck.state -eq "override_missing" -and $cfgCheck.status -eq "ok" -and $cfgCheck.facts.config_root -eq $healthWs) "/api/doctor must check this window's config/ and the process' runtime override. $($r.Content)"
     $missing.Proc.Kill()
 
     $badRuntime = Join-Path $tempRoot "bad-runtime.local.json"
@@ -321,6 +327,36 @@ try {
     }
     Use-Server $main
     Write-Output "PASS: run window per profile timezone, 08:30 minute included ($($cases.Count) cases)"
+
+    # The window follows config schedule.* (config authority), not fixed times:
+    # move the whole schedule one hour later in every config file.
+    $lateWs = New-Workspace "window-late"
+    foreach ($f in Get-ChildItem -LiteralPath $lateWs -Recurse -File -Filter "*.config.json") {
+        $t = [IO.File]::ReadAllText($f.FullName, $utf8NoBom)
+        foreach ($p in @(@('"collector": "08:00"', '"collector": "09:00"'), @('"writer_sender": "08:10"', '"writer_sender": "09:10"'), @('"supervisor": "08:20"', '"supervisor": "09:20"'), @('"recovery": "08:30"', '"recovery": "09:30"'))) {
+            Assert-True ($t.Contains($p[0])) "test setup: schedule anchor $($p[0]) in $($f.Name)"
+            $t = $t.Replace($p[0], $p[1])
+        }
+        [IO.File]::WriteAllText($f.FullName, $t, $utf8NoBom)
+    }
+    $lateCases = @(
+        @{ clock = "2026-10-01T23:15:00Z"; inWindow = $false; label = "Tokyo 08:15 with schedule 09:00-09:30" },
+        @{ clock = "2026-10-02T00:30:30Z"; inWindow = $true; label = "Tokyo 09:30:30 with schedule 09:00-09:30" },
+        @{ clock = "2026-10-02T00:31:00Z"; inWindow = $false; label = "Tokyo 09:31 with schedule 09:00-09:30" }
+    )
+    foreach ($c in $lateCases) {
+        $s = Start-TestServer $lateWs @("-IdleSeconds", "60", "-ClockUtc", $c.clock)
+        Use-Server $s
+        $st = Get-State
+        Assert-True ([bool]$st.runWindow.inWindow -eq $c.inWindow -and $st.runWindow.start -eq "09:00" -and $st.runWindow.end -eq "09:30") "$($c.label): window must follow config schedule, got $($st.runWindow | ConvertTo-Json -Compress)."
+        if ($c.inWindow) {
+            $r = Invoke-Api POST "/api/save" @{ base = (Get-Base $st); writes = @{ "daily-brief.config.json" = [string]$st.files["daily-brief.config.json"].text } }
+            Assert-True ($r.Status -eq 423 -and $r.Json.message -match '09:00–09:30' -and $r.Json.message -match '09:31') "$($c.label): message must name the configured window. $($r.Content)"
+        }
+        $s.Proc.Kill()
+    }
+    Use-Server $main
+    Write-Output "PASS: run window follows config schedule ($($lateCases.Count) cases)"
 
     # ---------------------------------------------------------------
     # Lifetime: several windows share one service. Closing one must not stop

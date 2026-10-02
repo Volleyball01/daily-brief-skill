@@ -9,8 +9,8 @@
   rolls back on any failure. The transaction backup is removed on success;
   git owns permanent history (config/profiles/.backup/ is gitignored).
 
-  Switch only outside the daily run window (08:00-08:30 in the config
-  timezone). This script does not modify any live HanaAgent runtime or cron
+  Switch only outside the daily run window (config schedule.collector
+  through schedule.recovery, in the config timezone). This script does not modify any live HanaAgent runtime or cron
   job; it only swaps the two canonical JSON files in the repo.
 
 .PARAMETER Profile
@@ -226,5 +226,5 @@ if (-not $verifyOk) {
 Remove-BackupDir -BackupDir $backupDir
 
 Write-Output "SWITCH_OK: profile='$Profile' both canonical configs updated."
-Write-Output "NOTE: switch outside the daily run window (08:00-08:30 config timezone); git owns permanent history."
+Write-Output "NOTE: switch outside the daily run window (config schedule.collector through schedule.recovery, config timezone); git owns permanent history."
 exit 0

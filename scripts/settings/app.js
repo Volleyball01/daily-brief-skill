@@ -223,10 +223,13 @@ async function checkExternalChanges() {
 function settingDefs() {
   const E = S.engine;
   const list = (v, empty) => (Array.isArray(v) && v.length ? v.join("、") : empty);
+  // Registered preferences are written to every file the registry lists
+  // (config-rules.json "preferences"), so one value stays the only value.
+  const files = (id) => E.preferenceFiles(id) || [RUNTIME, BRIEF];
   const defs = [
-    { id: "region", label: "新闻地区优先顺序", files: [RUNTIME, BRIEF], path: ["news", "region_order"], fmt: v => (v || []).join(" → ") },
-    { id: "sources", label: "优先参考的新闻来源", files: [RUNTIME], path: ["news", "preferred_sources"], fmt: v => list(v, "（空）") },
-    { id: "subject", label: "邮件标题", files: [BRIEF, RUNTIME], path: ["email", "subject_format"], fmt: v => "「" + formatNetDate(String(v || ""), briefToday()) + "」" }
+    { id: "region", label: "新闻地区优先顺序", files: files("news.region_order"), path: ["news", "region_order"], fmt: v => (v || []).join(" → ") },
+    { id: "sources", label: "优先参考的新闻来源", files: files("news.preferred_sources"), path: ["news", "preferred_sources"], fmt: v => list(v, "（空）") },
+    { id: "subject", label: "邮件标题", files: files("email.subject_format"), path: ["email", "subject_format"], fmt: v => "「" + formatNetDate(String(v || ""), briefToday()) + "」" }
   ];
   const locs = E.getPath(S.orig[RUNTIME], ["weather", "locations"]) || [];
   locs.forEach((l, i) => defs.push({
@@ -291,8 +294,9 @@ function renderBanners() {
     area.append(el("div", { class: "banner err" }, el("span", null, "配置文件无法读取：" + S.loadError + " 请让 Agent 协助修复，修复前无法修改设置。")));
   }
   if (S.runWindow && S.runWindow.inWindow) {
+    const w = S.runWindow;
     area.append(el("div", { class: "banner warn" }, el("span", null,
-      "现在是 " + S.runWindow.localTime + "，在 Daily Brief 每日运行时段 08:00–08:30 内（含 08:30 兜底检查启动的这一分钟）。为了不影响今天的简报，08:31 起才能保存或切换环境。")));
+      "现在是 " + w.localTime + "，在 Daily Brief 每日运行时段 " + w.start + "–" + w.end + " 内（含 " + w.end + " 兜底检查启动的这一分钟）。为了不影响今天的简报，" + w.resume + " 起才能保存或切换环境。")));
   }
   if (S.staleExternal) {
     area.append(el("div", { class: "banner err" },
@@ -357,10 +361,15 @@ function renderDaily() {
   const dr = E.getPath(rt, ["deep_reading"]) || {};
   const topics = (dr.topic_queries || []).map(t => t.topic);
   const areas = ((E.getPath(rt, ["weather", "locations"]) || []).map(l => l.display_area)).join("、");
-  const autoSend = E.getPath(rt, ["email", "enabled"]) !== false && E.getPath(br, ["send_if_ready", "enabled"]) !== false;
-  const recovery = E.getPath(br, ["recovery"]) || {};
+  // Every value below is read from config (config-rules.json "preferences");
+  // the window states what the run will do, it does not restate defaults.
+  const autoSend = E.getPath(br, ["send_if_ready", "enabled"]) !== false;
+  const recoveryOn = E.getPath(br, ["recovery", "enabled"]) !== false;
+  const recoveryAt = E.getPath(br, ["schedule", "recovery"]) || "";
+  const drOn = dr.enabled !== false;
   const subject = formatNetDate(String(E.getPath(br, ["email", "subject_format"]) || ""), briefToday());
   const t = n.timeliness || {};
+  const regions = (n.region_order || []).slice(0, 2).join("、");
 
   const row = (icon, title, text) => el("div", { class: "digest-row" },
     el("div", { class: "digest-icon", svg: icon }),
@@ -368,12 +377,16 @@ function renderDaily() {
 
   const digest = el("div", { class: "card digest" },
     row(ICON.sun, "天气 · " + areas, "气温、分时段降水概率、天气警报和带伞建议。"),
-    row(ICON.news, "新闻 · 约 " + n.count_target + " 条", "日本、中国和世界的重要新闻，都会打开原始页面核实；特别重大时最多 " + n.count_max + " 条。" + (t.recent_hours ? "只选最近 " + hoursLabel(t.recent_hours) + "内有实质进展的。" : "")),
-    row(ICON.book, "深度阅读 · 每天 " + (dr.count_target != null ? dr.count_target : 1) + " 篇", "一篇值得花时间读的长文或研究报告，" + (dr.dedupe_days ? dr.dedupe_days + " 天内不重复推荐。" : "") + (topics.length ? "关注：" + topics.join("、") + "。" : "")),
+    row(ICON.news, "新闻 · 约 " + n.count_target + " 条", (regions ? regions + "和世界的" : "") + "重要新闻，都会打开原始页面核实；特别重大时最多 " + n.count_max + " 条。" + (t.recent_hours ? "只选最近 " + hoursLabel(t.recent_hours) + "内有实质进展的。" : "")),
+    drOn
+      ? row(ICON.book, "深度阅读 · 每天 " + dr.count_target + " 篇", "值得花时间读的长文或研究报告，" + (dr.dedupe_days ? dr.dedupe_days + " 天内不重复推荐。" : "") + (topics.length ? "关注：" + topics.join("、") + "。" : ""))
+      : row(ICON.book, "深度阅读 · 已关闭", "简报不包含深度阅读推荐。"),
     row(ICON.mail, autoSend ? "邮件 · 自动发送" : "邮件 · 不自动发送", autoSend ? "检查通过后自动发到你的邮箱，标题如「" + subject + "」。" : "简报只生成文件，不自动发送邮件。"),
-    row(ICON.shield, "兜底 · 每天 " + (recovery.time || "08:30") + " 自动检查", "早上没发出去的简报会自动补发；需要你处理时会弹出提醒。"),
+    recoveryOn
+      ? row(ICON.shield, "兜底 · 每天 " + recoveryAt + " 自动检查", "早上没发出去的简报会自动补发；需要你处理时会弹出提醒。")
+      : row(ICON.shield, "兜底 · 已关闭", "不做自动兜底检查和补发。"),
     el("div", { class: "note" },
-      el("span", null, "这几项暂时不能在这里直接改。 ",
+      el("span", null, "这几项由配置统一控制，下一版会在这里开放修改。 ",
         el("button", { class: "linkbtn", type: "button", onclick: openAgentRequest }, "让 Agent 帮我调整"))));
 
   p.append(
@@ -387,7 +400,8 @@ function agentRequestText(wish) {
   const E = S.engine, rt = S.orig[RUNTIME] || {}, br = S.orig[BRIEF] || {};
   const n = E.getPath(rt, ["news"]) || {}, dr = E.getPath(rt, ["deep_reading"]) || {}, t = n.timeliness || {};
   const cur = S.profiles.find(p => p.id === S.activeId);
-  const autoSend = E.getPath(rt, ["email", "enabled"]) !== false && E.getPath(br, ["send_if_ready", "enabled"]) !== false;
+  const autoSend = E.getPath(br, ["send_if_ready", "enabled"]) !== false;
+  const sch = br.schedule || {};
   return [
     "请帮我调整 Daily Brief（daily-brief-skill 仓库）的简报规则。",
     "",
@@ -396,17 +410,17 @@ function agentRequestText(wish) {
     "",
     "当前设置（当前环境：" + (cur ? cur.name : S.activeId) + "，时区 " + (br.timezone || "") + "）：",
     "- 新闻：约 " + n.count_target + " 条，最多 " + n.count_max + " 条" + (t.recent_hours ? "；只选最近 " + t.recent_hours + " 小时内有实质进展的" : ""),
-    "- 深度阅读：每天 " + (dr.count_target != null ? dr.count_target : 1) + " 篇" + (dr.dedupe_days ? "，" + dr.dedupe_days + " 天内不重复" : ""),
+    "- 深度阅读：" + (dr.enabled === false ? "已关闭" : "每天 " + dr.count_target + " 篇" + (dr.dedupe_days ? "，" + dr.dedupe_days + " 天内不重复" : "")),
     "- 邮件：" + (autoSend ? "检查通过后自动发送" : "不自动发送"),
-    "- 兜底检查：每天 " + ((br.recovery && br.recovery.time) || "08:30"),
+    "- 兜底检查：" + ((br.recovery && br.recovery.enabled === false) ? "已关闭" : "每天 " + (sch.recovery || "")),
     "",
-    "为什么不能在设置窗口里直接改：这些值目前同时写在 config（config/daily-runtime.config.json、config/daily-brief.config.json 及 config/profiles/*/ 快照）、",
-    "运行流程（如 prompt/collector-runtime.md）和测试（tests/test-daily-brief-optimization.ps1）里，只改 config 不能保证生效。",
+    "这些是用户偏好，唯一的来源是配置（登记在 scripts/settings/config-rules.json 的 preferences 中）：运行流程和脚本读取配置，不重复写具体数值。",
     "",
     "请：",
-    "1. 先说明需要改哪些文件、会有什么影响，我确认后再改；",
-    "2. 共享字段同步到所有 Profile 快照，改完运行 pwsh -File scripts/validate-config.ps1 和相关测试；",
-    "3. 不要在每日 08:00–08:30（当前配置时区，含 08:30 这一分钟）内修改配置。"
+    "1. 先说明会改哪些值、有什么影响，我确认后再改；",
+    "2. 只改配置：同一偏好在 config/daily-brief.config.json、config/daily-runtime.config.json（按 preferences 登记的文件）以及全部 config/profiles/*/ 快照中保持同一个值；",
+    "3. 改完运行 pwsh -File scripts/validate-config.ps1 和 pwsh -File tests/test-config-authority.ps1；",
+    "4. 不要在每日运行时段 " + (sch.collector || "") + "–" + (sch.recovery || "") + "（当前配置时区，含 " + (sch.recovery || "") + " 这一分钟）内修改配置；改了 schedule 还需要同步到运行平台的定时任务。"
   ].join("\n");
 }
 
@@ -416,9 +430,9 @@ function openAgentRequest() {
     el("h2", null, "让 Agent 帮我调整"),
     el("p", null, "新闻条数、时效、深度阅读、自动发送和兜底检查，暂时不能在这里直接改："),
     el("ul", { class: "reason-list" },
-      el("li", null, "这些规则不只写在配置文件里，还写在 Daily Brief 的运行流程和测试中；"),
-      el("li", null, "只改配置文件，简报不一定照做，还可能让测试失败；"),
-      el("li", null, "所以需要由 Agent 把几处一起改好、跑完测试。")),
+      el("li", null, "它们已经由配置统一控制，简报会按配置执行；"),
+      el("li", null, "设置窗口还没有开放这些选项的修改界面（下一版开放）；"),
+      el("li", null, "现在可以让 Agent 按配置修改，并跑一遍校验。")),
     el("p", null, "写下你想要的效果，复制这份修改请求，粘贴到你自己的 Agent 对话里即可。"),
     wish,
     actions(
@@ -674,7 +688,7 @@ function renderEng() {
     const writer = wp.mode === "pipeline"
       ? "写作 Agent 链（" + [wp.primary_writer && wp.primary_writer.agent_name, wp.fallback_writer && wp.fallback_writer.agent_name, "主控"].filter(Boolean).join(" → ") + "）"
       : "由主控直接写作";
-    check("info", "Agent 分工", "主控：" + (mc.agent_name || mc.agent_id) + " · 写作：" + writer + (rc.agent_id ? " · " + (rc.time || "") + " 兜底检查：" + rc.agent_id : "") + "。");
+    check("info", "Agent 分工", "主控：" + (mc.agent_name || mc.agent_id) + " · 写作：" + writer + (rc.agent_id ? " · " + ((br.schedule && br.schedule.recovery) || "") + " 兜底检查：" + rc.agent_id : "") + "。");
     const selfCheck = E.getPath(rt, ["self_check", "required"]) !== false;
     const reviewer = E.getPath(br, ["reviewer", "required"]) === true;
     check("info", "发送门禁", "格式校验（validator）通过" + (selfCheck ? "、主控自检通过" : "") + "，才会发送邮件。" + (reviewer ? "另需审稿 Agent 通过。" : "日常不使用阻塞式审稿 Agent。"));

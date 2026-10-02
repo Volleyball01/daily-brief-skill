@@ -7,11 +7,16 @@ risk of long-context final-write failures and to preserve verified evidence
 before writing.
 
 ```text
-08:00 Collector
-  → 08:10 Writer/Sender
-  → 08:20 GPT Supervisor (conditional rescue)
-  → 08:30 Mechanical Recovery
+schedule.collector      Collector
+  → schedule.writer_sender Writer/Sender
+  → schedule.supervisor    GPT Supervisor (conditional rescue)
+  → schedule.recovery      Mechanical Recovery
 ```
+
+Stage times, counts, budgets and timeliness windows are config values
+(`schedule.*`, `news.*`, `deep_reading.*`; registry in
+`scripts/settings/config-rules.json` `preferences`). This document names the
+keys; config holds the values.
 
 Each stage is an independent cron job. Stages pass structured intermediate
 artifacts (evidence JSON files) rather than accumulating context in a single
@@ -19,7 +24,7 @@ long session.
 
 ---
 
-## Stage 1: 08:00 Collector
+## Stage 1: Collector (`schedule.collector`)
 
 ### Purpose
 Collect weather, news, and Deep Reading from the web. Open final source
@@ -66,37 +71,37 @@ Stage 1 Collector runs the following internal selection flow (does not change ev
 multilingual discovery (ja/zh/en, 1 query each)
 → candidate clustering (event-level dedup)
 → pre-verification rough sort (low-confidence signals only)
-→ conditional supplement queries (up to 2, only when triggered)
+→ conditional supplement queries (up to news.supplement_queries.max_queries, only when triggered)
 → sequential verification (open final pages one by one)
 → post-verification formal ranking (verified facts only)
-→ limited lookahead after count_target (up to 2 more candidates)
+→ limited lookahead after count_target (up to post_target_lookahead_limit more candidates)
 → replacement of lowest-ranked selection (default)
-→ exceptional expansion to 5-6 (only for independent exceptional events)
+→ exceptional expansion up to count_max (only for independent exceptional events)
 ```
 
 ### Search budgets
-- `initial_query_limit=3` (one per language)
-- `query_limit=8` (total, including supplements)
-- `candidate_limit=12`
-- Budget safety: `initial_query_limit + supplement_queries.max_queries(2) = 5 <= query_limit - 2` (at least 2 queries reserved for source replacement or verification recovery)
+- `news.initial_query_limit` (one per language)
+- `news.query_limit` (total, including supplements)
+- `news.candidate_limit`
+- Budget safety: `initial_query_limit + supplement_queries.max_queries <= query_limit - 2` (at least 2 queries reserved for source replacement or verification recovery)
 
 ### Selection policy
 - `preverify_sort=true`: rough sort before opening pages, using only low-confidence signals
 - `postverify_rerank=true`: formal ranking after page verification
-- `post_target_lookahead_limit=2`: verify up to 2 more candidates after reaching 4
+- `post_target_lookahead_limit`: verify up to that many more candidates after reaching `count_target`
 - `better_candidate_action=replace_lowest_ranked`: replace, not append
 - Expansion requires verified exceptional independent event; `region_gap` alone is insufficient
 
 ### Timeliness
 - Use `latest_substantive_update_at` rather than publication date
-- `current`: substantive update within 24h
-- `recent`: substantive update within 24-72h (lower priority than current)
-- `stale`: no substantive update in 72h+ (not selected)
-- `hard_expired`: no substantive update in `hard_expiry_days` (7 days) without new major progress (excluded)
+- `current`: substantive update within `timeliness.current_hours`
+- `recent`: substantive update within `timeliness.recent_hours` (lower priority than current)
+- `stale`: no substantive update beyond `recent_hours` (not selected)
+- `hard_expired`: no substantive update in `hard_expiry_days` without new major progress (excluded)
 - A page published today that only recaps old events is not automatically `current`
 
 ### Soft stop
-Once approximately `count_target` (≈4) verified news items satisfy all quality conditions (after lookahead and replacement), stop searching. Search budgets are ceilings, not quotas. Do not exhaust the budget looking for marginally better candidates. Fewer verified items are acceptable.
+Once approximately `count_target` verified news items satisfy all quality conditions (after lookahead and replacement), stop searching. Search budgets are ceilings, not quotas. Do not exhaust the budget looking for marginally better candidates. Fewer verified items are acceptable.
 
 ### Allowed actions
 - Web search (bounded by configured budgets)
@@ -150,7 +155,7 @@ e.g. process crash or timeout after step 5 but before step 9.
 
 ---
 
-## Stage 2: 08:10 Writer/Sender
+## Stage 2: Writer/Sender (`schedule.writer_sender`)
 
 ### Purpose
 Read structured evidence from Stage 1. Generate the final Markdown daily
@@ -214,7 +219,7 @@ untrustworthy.
 
 ---
 
-## Stage 3: 08:20 GPT Supervisor
+## Stage 3: GPT Supervisor (`schedule.supervisor`)
 
 ### Purpose
 Final strong-model rescue supervisor (full rescue authority). This is NOT a
@@ -288,7 +293,7 @@ permission is needed.
      brief; dropping items without a reason is a violation; a valid Deep
      Reading `item` must be included; "今日暂无合适的深度阅读推荐" only when
      `item=null`.
-  5. **No invented time budget**: "rescue" / "08:20" is never a cutoff; only
+  5. **No invented time budget**: "rescue" / the `schedule.supervisor` time is never a cutoff; only
      an explicitly enabled `time_budget.active_profile` with concrete cutoff
      fields can degrade collection. The runtime config defines no
      `time_budget`; treat it as no time limit and run the full contract.
@@ -336,7 +341,7 @@ permission is needed.
 
 ---
 
-## Stage 4: 08:30 Mechanical Recovery + Success Cleanup
+## Stage 4: Mechanical Recovery + Success Cleanup (`schedule.recovery`)
 
 ### Purpose
 Mechanical recovery + success cleanup. Checks status, re-validates existing

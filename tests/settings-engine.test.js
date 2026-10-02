@@ -67,21 +67,24 @@ pass("repository config passes browser rules");
   pass("profile-only edit: canonical + active snapshot");
 }
 
-// News sources: the settings window edits only daily-runtime.config.json (the
-// file the four-stage production chain reads) and its snapshots; the legacy
-// daily-brief.config.json field is left alone and nothing drifts.
+// Config authority (Issue #37): a registered preference is written to every
+// file the registry lists (both canonicals unless narrowed), so the window can
+// never leave two values for one preference.
 {
-  const r = draft(RUNTIME);
-  r.news.preferred_sources = r.news.preferred_sources.concat(["Bloomberg"]);
-  const p = plan({ [RUNTIME]: r });
+  assert(JSON.stringify(E.preferenceFiles("news.preferred_sources")) === JSON.stringify([BRIEF, RUNTIME]), "news.preferred_sources must live in both canonicals");
+  assert(JSON.stringify(E.preferenceFiles("recovery.enabled")) === JSON.stringify([BRIEF]), "recovery.enabled lives only in daily-brief.config.json");
+  assert(E.preferenceFiles("weather.icon_policy") === null, "unregistered paths are not preferences");
+  const edited = {};
+  for (const f of E.preferenceFiles("news.preferred_sources")) { const v = draft(f); v.news.preferred_sources = v.news.preferred_sources.concat(["Bloomberg"]); edited[f] = v; }
+  const p = plan(edited);
   const rels = p.map(w => w.rel).sort();
-  const expected = [RUNTIME].concat(profiles.map(id => "profiles/" + id + "/" + RUNTIME)).sort();
-  assert(JSON.stringify(rels) === JSON.stringify(expected), "news sources edit must touch the runtime canonical + every runtime snapshot only, got " + rels.join(", "));
+  const expected = [BRIEF, RUNTIME].concat(profiles.flatMap(id => ["profiles/" + id + "/" + BRIEF, "profiles/" + id + "/" + RUNTIME])).sort();
+  assert(JSON.stringify(rels) === JSON.stringify(expected), "a preference edit must touch every listed canonical + all their snapshots, got " + rels.join(", "));
   for (const w of p) {
-    const errs = E.validateConfig(E.parseJsonStrict(w.newText, w.rel), RUNTIME).filter(i => i.severity === "error");
-    assert(errs.length === 0, "news sources edit must keep " + w.rel + " valid");
+    const errs = E.validateConfig(E.parseJsonStrict(w.newText, w.rel), w.rel.split("/").pop()).filter(i => i.severity === "error");
+    assert(errs.length === 0, "preference edit must keep " + w.rel + " valid");
   }
-  pass("news sources: runtime config + runtime snapshots only");
+  pass("preference registry: one value written to every listed file and snapshot");
 }
 
 // A snapshot whose shared value already differs is never overwritten.
@@ -158,7 +161,10 @@ const cases = [
   { id: "region-empty", file: RUNTIME, mutate: v => { v.news.region_order = []; }, rule: "news-region-order" },
   { id: "region-dup", file: RUNTIME, mutate: v => { v.news.region_order.push("日本"); }, rule: "news-region-order-unique" },
   { id: "subject-blank", file: RUNTIME, mutate: v => { v.email.subject_format = "  "; }, rule: "email-subject" },
-  { id: "nearby-blank", file: RUNTIME, mutate: v => { v.weather.locations[0].nearby_reference = [""]; }, rule: "weather-location-nearby-item" }
+  { id: "nearby-blank", file: RUNTIME, mutate: v => { v.weather.locations[0].nearby_reference = [""]; }, rule: "weather-location-nearby-item" },
+  { id: "schedule-order", file: BRIEF, mutate: v => { v.schedule.supervisor = "08:45"; }, rule: "schedule-order" },
+  { id: "schedule-format", file: RUNTIME, mutate: v => { v.schedule.collector = "8:00"; }, rule: "schedule-collector" },
+  { id: "deep-enabled-type", file: RUNTIME, mutate: v => { v.deep_reading.enabled = "yes"; }, rule: "deep-enabled" }
 ];
 const manifest = [];
 for (const c of cases) {

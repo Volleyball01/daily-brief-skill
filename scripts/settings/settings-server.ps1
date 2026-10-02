@@ -48,7 +48,8 @@
   timers in hidden windows to about once a minute. Default 180.
 
 .PARAMETER SkipRunWindowCheck
-  Tests only: allow writes inside the 08:00-08:30 run window.
+  Tests only: allow writes inside the daily run window
+  (schedule.collector through schedule.recovery).
 
 .PARAMETER ClockUtc
   Tests only: pretend the current UTC time is this ISO-8601 instant when
@@ -81,6 +82,9 @@ $RepoRoot = Split-Path -Parent $ScriptsDir
 $Validator = Join-Path $ScriptsDir "validate-config.ps1"
 $Switcher = Join-Path $ScriptsDir "switch-profile.ps1"
 $Resolver = Join-Path $ScriptsDir "resolve-runtime.ps1"
+$Doctor = Join-Path $ScriptsDir "doctor.ps1"
+. (Join-Path (Join-Path $ScriptsDir "lib") "runtime-paths.ps1")
+. (Join-Path (Join-Path $ScriptsDir "lib") "machine-context.ps1")
 
 $StaticFiles = @{
     "/"                  = @("index.html", "text/html; charset=utf-8")
@@ -159,13 +163,20 @@ function Get-ActiveSettings {
     return $brief
 }
 
-# Daily run window in the active config timezone (SKILL.md: 08:00-08:30).
-# The window includes the whole 08:30 minute: the 08:30 recovery job
+# Daily run window in the active config timezone: from schedule.collector
+# through schedule.recovery (config authority, Issue #37 Phase B). The window
+# includes the whole recovery minute: the recovery job
 # (scripts/recover-daily-brief.ps1) reads config when it starts, so writes are
-# allowed again from 08:31.
+# allowed again from the next minute.
 function Get-UtcNow {
     if ($ClockUtc) { return [DateTimeOffset]::Parse($ClockUtc, [Globalization.CultureInfo]::InvariantCulture).UtcDateTime }
     return [DateTime]::UtcNow
+}
+
+function ConvertTo-Minutes {
+    param([string]$HHmm)
+    if ($HHmm -notmatch '^([01][0-9]|2[0-3]):([0-5][0-9])$') { throw "not HH:mm: '$HHmm'" }
+    return [int]$Matches[1] * 60 + [int]$Matches[2]
 }
 
 function Get-RunWindow {
@@ -174,14 +185,20 @@ function Get-RunWindow {
         $cfg = Get-ActiveSettings
         $zoneId = [string]$cfg.validator_timezone_id
         if ([string]::IsNullOrWhiteSpace($zoneId)) { $zoneId = [string]$cfg.timezone }
+        $start = ConvertTo-Minutes ([string]$cfg.schedule.collector)
+        $end = ConvertTo-Minutes ([string]$cfg.schedule.recovery)
+        if ($end -lt $start) { throw "schedule.recovery is before schedule.collector" }
         $tz = [TimeZoneInfo]::FindSystemTimeZoneById($zoneId)
         $now = [TimeZoneInfo]::ConvertTimeFromUtc((Get-UtcNow), $tz)
     }
     catch {
-        return [ordered]@{ known = $false; inWindow = $false; localTime = ""; zone = $zoneId }
+        # Unreadable schedule / zone: config validation fails too, and that
+        # gate already blocks saving and switching.
+        return [ordered]@{ known = $false; inWindow = $false; localTime = ""; zone = $zoneId; start = ""; end = ""; resume = "" }
     }
     $minutes = $now.Hour * 60 + $now.Minute
-    return [ordered]@{ known = $true; inWindow = ($minutes -ge 480 -and $minutes -le 510); localTime = $now.ToString("HH:mm"); zone = $zoneId }
+    $fmt = { param($m) "{0:D2}:{1:D2}" -f ([int][math]::Floor($m / 60) % 24), ($m % 60) }
+    return [ordered]@{ known = $true; inWindow = ($minutes -ge $start -and $minutes -le $end); localTime = $now.ToString("HH:mm"); zone = $zoneId; start = (& $fmt $start); end = (& $fmt $end); resume = (& $fmt ($end + 1)) }
 }
 
 function Invoke-Validator {
@@ -208,7 +225,7 @@ function Test-Base {
 function Test-RunWindowBlocked {
     $w = Get-RunWindow
     if ($w.inWindow -and -not $SkipRunWindowCheck) {
-        return (New-Result 423 ([ordered]@{ ok = $false; code = "run_window"; message = "现在是 $($w.localTime)（$($w.zone)），在 Daily Brief 每日运行时段 08:00–08:30 内（含 08:30 兜底检查启动的这一分钟）。为了不影响今天的简报，请 08:31 之后再保存或切换。" }))
+        return (New-Result 423 ([ordered]@{ ok = $false; code = "run_window"; message = "现在是 $($w.localTime)（$($w.zone)），在 Daily Brief 每日运行时段 $($w.start)–$($w.end) 内（含 $($w.end) 兜底检查启动的这一分钟）。为了不影响今天的简报，请 $($w.resume) 之后再保存或切换。" }))
     }
     return $null
 }
@@ -244,15 +261,17 @@ function Get-Health {
     # never as "Daily Brief is broken".
     #   ok        resolved
     #   unknown   runtime.local.json not visible from this process
-    #   attention visible but rejected (invalid content, missing data_root, no email tool, ...)
+    #   attention visible but rejected (invalid content, missing data_root, no
+    #             email tool, only a pre-#37 copy that still needs migrating ...)
     $runtime = [ordered]@{}
     foreach ($stage in @("core", "sender")) {
         $out = @(& pwsh -NoProfile -File $Resolver -Stage $stage 2>&1 | ForEach-Object { [string]$_ })
         $code = $LASTEXITCODE
         $message = if ($code -eq 0) { "" } else { [string](@($out | Where-Object { $_ -match 'RUNTIME_CONFIG_ERROR' }) + $out + "")[0] }
         $status = if ($code -eq 0) { "ok" }
-            elseif ($message -match 'runtime config not found|cannot determine the user config directory') { "unknown" }
             elseif ($stage -eq "sender" -and $runtime.core.status -ne "ok") { "unknown" }
+            elseif ($message -match 'location used before Issue #37') { "attention" }
+            elseif ($message -match 'runtime config not found|cannot determine the user home directory') { "unknown" }
             else { "attention" }
         $runtime[$stage] = [ordered]@{ ok = ($code -eq 0); status = $status; message = $message }
     }
@@ -271,6 +290,24 @@ function Get-Health {
     }
 
     return (New-Result 200 ([ordered]@{ ok = $true; config = $config; runtime = $runtime; git = $git; backups = $backups }))
+}
+
+# Structured Environment Doctor report (scripts/doctor.ps1, schema
+# daily-brief/doctor@1). Read-only; the Phase C environment page renders it.
+function Get-Doctor {
+    # Through a UTF-8 file, not stdout: a child's console output is decoded
+    # with the console code page, which garbles the Chinese report when the
+    # server runs from the launcher (verified on Windows).
+    $file = Join-Path ([IO.Path]::GetTempPath()) ("daily-brief-doctor-" + [guid]::NewGuid().ToString("N") + ".json")
+    try {
+        $out = @(& pwsh -NoProfile -File $Doctor -OutFile $file -ConfigRoot $ConfigRoot 2>&1 | ForEach-Object { [string]$_ })
+        try { $report = [IO.File]::ReadAllText($file, $Utf8NoBom) | ConvertFrom-Json -AsHashtable -ErrorAction Stop }
+        catch { return (New-Result 500 ([ordered]@{ ok = $false; code = "doctor_failed"; message = "环境检查没有完成：$(($out | Select-Object -Last 1))" })) }
+        return (New-Result 200 ([ordered]@{ ok = $true; report = $report }))
+    }
+    finally {
+        Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+    }
 }
 
 function Invoke-Save {
@@ -468,21 +505,12 @@ $InstanceFile = Join-Path ([IO.Path]::GetTempPath()) "daily-brief-settings-$inst
 
 function Open-AppWindow {
     param([string]$Url)
-    # Chrome first (the user's everyday browser), Edge as the always-present
-    # Windows fallback, then whatever the system default is.
-    $candidates = @(
-        "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
-        "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
-        "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe",
-        "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
-        "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
-        "$env:LOCALAPPDATA\Microsoft\Edge\Application\msedge.exe"
-    )
-    foreach ($exe in $candidates) {
-        if ($exe -and (Test-Path -LiteralPath $exe -PathType Leaf)) {
-            Start-Process -FilePath $exe -ArgumentList @("--app=$Url", "--window-size=1160,880")
-            return
-        }
+    # Browser discovery is OS glue shared with the Doctor
+    # (scripts/lib/machine-context.ps1); fall back to the system default.
+    $browser = Find-DailyBriefAppBrowser
+    if ($browser) {
+        Start-Process -FilePath $browser.Path -ArgumentList @("--app=$Url", "--window-size=1160,880")
+        return
     }
     Start-Process $Url
 }
@@ -581,6 +609,7 @@ try {
                     $result = switch ("$($req.Method) $($req.Path)") {
                         "GET /api/state" { Get-State }
                         "GET /api/health" { Get-Health }
+                        "GET /api/doctor" { Get-Doctor }
                         "POST /api/save" { Invoke-Save $body }
                         "POST /api/switch-profile" { Invoke-Switch $body }
                         "POST /api/ping" { New-Result 200 @{ ok = $true } }

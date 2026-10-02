@@ -26,11 +26,16 @@ function Assert-True {
 
 try {
     $config = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    Assert-True ($config.news.count_min -eq 0) "news.count_min must be 0 so verified scarcity is not contradictory."
-    Assert-True ($config.news.count_target -eq 4) "news.count_target must remain 4."
-    Assert-True ($config.news.initial_query_limit -eq 3) "news.initial_query_limit must be 3 (one per language: ja/zh/en)."
-    Assert-True ($config.news.query_limit -eq 8) "news.query_limit must cap discovery at eight queries."
-    Assert-True ($config.news.candidate_limit -eq 12) "news.candidate_limit must cap verification effort at 12."
+    # Counts, budgets, timeliness and switches are user preferences / run
+    # parameters (config authority, Issue #37): tests/test-config-authority.ps1
+    # checks that config is their only source and that behavior follows it.
+    # Here only the contract and the true invariants are asserted, not today's
+    # production values.
+    Assert-True ($config.news.count_min -ge 0 -and $config.news.count_min -le $config.news.count_target) "news.count_min must be within [0, count_target] so verified scarcity is not contradictory."
+    Assert-True ($config.news.count_target -ge 1 -and $config.news.count_target -le $config.news.count_max) "news.count_target must be within [1, count_max]."
+    Assert-True ($config.news.initial_query_limit -eq @($config.news.discovery_queries.PSObject.Properties).Count) "news.initial_query_limit must equal the number of discovery languages (one first-round query per language)."
+    Assert-True ($config.news.query_limit -ge $config.news.initial_query_limit) "news.query_limit must cover the first round."
+    Assert-True ($config.news.candidate_limit -ge $config.news.count_max) "news.candidate_limit must allow verifying count_max items."
     # New: tri-lingual discovery_queries structure
     Assert-True ($null -ne $config.news.discovery_queries.ja) "news.discovery_queries.ja must exist."
     Assert-True ($null -ne $config.news.discovery_queries.zh) "news.discovery_queries.zh must exist."
@@ -40,7 +45,7 @@ try {
     Assert-True ($config.news.discovery_queries.en.Count -ge 1) "news.discovery_queries.en must have at least 1 query."
     # New: supplement_queries structure
     Assert-True ($config.news.supplement_queries.enabled -eq $true) "news.supplement_queries must be enabled."
-    Assert-True ($config.news.supplement_queries.max_queries -eq 2) "news.supplement_queries.max_queries must be 2."
+    Assert-True ($config.news.supplement_queries.max_queries -ge 0) "news.supplement_queries.max_queries must be >= 0."
     Assert-True ($config.news.supplement_queries.triggers.Count -ge 3) "news.supplement_queries.triggers must have at least 3 entries."
     Assert-True ($config.news.supplement_queries.queries.Count -ge 2) "news.supplement_queries.queries must have at least 2 available queries."
     # Budget safety: initial_query_limit + max_queries <= query_limit - 2
@@ -48,27 +53,24 @@ try {
     # New: selection_policy structure
     Assert-True ($config.news.selection_policy.preverify_sort -eq $true) "news.selection_policy.preverify_sort must be true."
     Assert-True ($config.news.selection_policy.postverify_rerank -eq $true) "news.selection_policy.postverify_rerank must be true."
-    Assert-True ($config.news.selection_policy.post_target_lookahead_limit -eq 2) "news.selection_policy.post_target_lookahead_limit must be 2."
+    Assert-True ($config.news.selection_policy.post_target_lookahead_limit -ge 0) "news.selection_policy.post_target_lookahead_limit must be >= 0."
     Assert-True ($config.news.selection_policy.better_candidate_action -eq "replace_lowest_ranked") "news.selection_policy.better_candidate_action must be replace_lowest_ranked."
     Assert-True ($config.news.selection_policy.expansion.enabled -eq $true) "news.selection_policy.expansion must be enabled."
     Assert-True ($config.news.selection_policy.expansion.max_count -eq $config.news.count_max) "news.selection_policy.expansion.max_count must equal count_max."
     Assert-True ($config.news.selection_policy.expansion.region_gap_alone_is_insufficient -eq $true) "news.selection_policy.expansion.region_gap_alone_is_insufficient must be true."
     Assert-True ($config.news.selection_policy.expansion.requires_verified_exceptional_independent_event -eq $true) "news.selection_policy.expansion.requires_verified_exceptional_independent_event must be true."
     # New: timeliness structure
-    Assert-True ($config.news.timeliness.current_hours -eq 24) "news.timeliness.current_hours must be 24."
-    Assert-True ($config.news.timeliness.recent_hours -eq 72) "news.timeliness.recent_hours must be 72."
-    Assert-True ($config.news.timeliness.hard_expiry_days -eq 7) "news.timeliness.hard_expiry_days must be 7."
+    Assert-True ($config.news.timeliness.current_hours -ge 1 -and $config.news.timeliness.current_hours -le $config.news.timeliness.recent_hours) "news.timeliness.current_hours must be within [1, recent_hours]."
+    Assert-True ($config.news.timeliness.hard_expiry_days -ge 1) "news.timeliness.hard_expiry_days must be >= 1."
     Assert-True ($config.news.timeliness.recent_hours -lt ($config.news.timeliness.hard_expiry_days * 24)) "recent_hours must be less than hard_expiry_days * 24."
     Assert-True ($config.news.timeliness.use_latest_substantive_update -eq $true) "news.timeliness.use_latest_substantive_update must be true."
-    Assert-True ($config.deep_reading.enabled -eq $true) "deep_reading must be enabled."
-    Assert-True ($config.deep_reading.count_min -eq 0) "deep_reading.count_min must be 0 so zero recommendations is valid."
-    Assert-True ($config.deep_reading.count_target -eq 1) "deep_reading.count_target must be 1."
-    Assert-True ($config.deep_reading.count_max -eq 1) "deep_reading.count_max must be 1."
-    Assert-True ($config.deep_reading.freshness_days -eq 30) "deep_reading.freshness_days must be 30."
-    Assert-True ($config.deep_reading.dedupe_days -eq 7) "deep_reading.dedupe_days must be 7 to reduce dedup cost."
-    Assert-True ($config.deep_reading.initial_query_limit -eq 2) "deep_reading.initial_query_limit must start with two queries."
-    Assert-True ($config.deep_reading.query_limit -eq 2) "deep_reading.query_limit must cap discovery at two queries."
-    Assert-True ($config.deep_reading.candidate_limit -eq 3) "deep_reading.candidate_limit must be 3."
+    Assert-True ($config.deep_reading.enabled -is [bool]) "deep_reading.enabled must be a boolean switch."
+    Assert-True ($config.deep_reading.count_min -ge 0 -and $config.deep_reading.count_min -le $config.deep_reading.count_target) "deep_reading.count_min must be within [0, count_target]."
+    Assert-True ($config.deep_reading.count_target -le $config.deep_reading.count_max) "deep_reading.count_target must be <= count_max."
+    Assert-True ($config.deep_reading.freshness_days -ge 1) "deep_reading.freshness_days must be >= 1."
+    Assert-True ($config.deep_reading.dedupe_days -ge 0) "deep_reading.dedupe_days must be >= 0."
+    Assert-True ($config.deep_reading.initial_query_limit -le $config.deep_reading.query_limit) "deep_reading.initial_query_limit must be <= query_limit."
+    Assert-True ($config.deep_reading.candidate_limit -ge 1) "deep_reading.candidate_limit must be >= 1."
     # time_budget: active profile is relaxed (stable mode, no time limit)
     Assert-True ($config.time_budget.active_profile -eq "relaxed") "time_budget.active_profile must be 'relaxed' for stable agent-a controller."
     Assert-True ($config.time_budget.profiles.relaxed.enabled -eq $true) "time_budget profile 'relaxed' must be selectable."
@@ -125,15 +127,16 @@ try {
     Assert-True ($config.status.initial.delivery_allowed -eq $false) "Initial delivery_allowed must be false."
 
     # New: send-if-ready config assertions
-    Assert-True ($config.send_if_ready.enabled -eq $true) "send-if-ready must be enabled."
+    Assert-True ($config.send_if_ready.enabled -is [bool]) "send_if_ready.enabled (automatic delivery) must be a boolean preference."
     Assert-True ($config.send_if_ready.is_sub_action_of_recovery -eq $true) "send-if-ready must remain a sub-action of recovery."
     Assert-True ($config.send_if_ready.shared_delivery_entry -eq $true) "send-if-ready must be the shared delivery entry for Stage 2/3/4."
     Assert-True (-not ($config.send_if_ready.PSObject.Properties.Name -contains "command")) "send-if-ready path must be self-discovered, not configured."
     Assert-True ($config.send_if_ready.command_contract -match "<runtime\.send_if_ready\.command>") "send-if-ready command contract must reference the resolved runtime path."
 
     # New: recovery config assertions
-    Assert-True ($config.recovery.enabled -eq $true) "Recovery must be enabled."
-    Assert-True ($config.recovery.time -eq "08:30") "Recovery time must be 08:30."
+    Assert-True ($config.recovery.enabled -is [bool]) "recovery.enabled must be a boolean preference."
+    Assert-True (-not ($config.recovery.PSObject.Properties.Name -contains "time")) "recovery.time moved to schedule.recovery (one source for the recovery time)."
+    Assert-True ($config.schedule.recovery -match '^([01][0-9]|2[0-3]):[0-5][0-9]$') "schedule.recovery must be HH:mm."
     Assert-True ($config.recovery.agent_id -eq "minimax") "Recovery agent must be minimax."
     Assert-True ($config.recovery.delete_status_on_success -eq $true) "Recovery must delete status on success."
     Assert-True ($config.recovery.keep_status_on_failure -eq $true) "Recovery must keep status on failure."
@@ -307,7 +310,7 @@ try {
     Assert-True ($prompt -match "## 📖 今日值得读") "Prompt must require a separate Deep Reading section."
     Assert-True ($prompt -match "按本地星期轮换起始主题") "Prompt must rotate Deep Reading topics."
     Assert-True ($prompt -match "dedupe_days") "Prompt must skip recently recommended URLs."
-    Assert-True ($prompt -match "立即停止；通常为 1 条") "Prompt must stop Deep Reading research at target without quota filling."
+    Assert-True ($prompt -match '找到 `deep_reading\.count_target` 条 YES 后立即停止') "Prompt must stop Deep Reading research at the configured target without quota filling."
 
     # Phase guardrails
     Assert-True ($prompt -match '阶段时间预算') "Prompt must contain phase guardrail section."
@@ -380,8 +383,8 @@ try {
     Assert-True ($prompt -match '例外扩容|扩容到 5-6|异常重大') "Prompt must define exceptional expansion path."
     Assert-True ($prompt -match '地区缺口不能|region_gap.*不能') "Prompt must not allow region_gap alone to trigger expansion."
     Assert-True ($prompt -match 'latest_substantive_update_at|最新实质性进展') "Prompt must use latest substantive update for timeliness."
-    Assert-True ($prompt -match '24 小时内.*current|current.*24') "Prompt must define current recency class."
-    Assert-True ($prompt -match '24-72.*recent|recent.*24-72') "Prompt must define recent recency class."
+    Assert-True ($prompt -match 'current_hours.*current') "Prompt must define the current recency class from news.timeliness.current_hours."
+    Assert-True ($prompt -match 'recent_hours.*recent') "Prompt must define the recent recency class from news.timeliness.recent_hours."
     Assert-True ($prompt -match 'stale.*不入选|不入选.*stale') "Prompt must define stale recency class."
     Assert-True ($prompt -match '页面今天发布.*回顾旧事件|不得自动归为 current') "Prompt must not auto-classify recap pages as current."
 
@@ -396,7 +399,7 @@ try {
     Assert-True ($skill -match 'Phase Guardrails') "Skill must contain Phase Guardrails section."
     Assert-True ($skill -match 'run_started_at') "Skill must mention run_started_at."
     Assert-True ($skill -match 'elapsed_seconds') "Skill must mention elapsed_seconds."
-    Assert-True ($skill -match 'count_min = 0') "Skill must state count_min=0 means zero DR is valid."
+    Assert-True ($skill -match 'deep_reading\.count_min` is 0, zero recommendations is a valid outcome') "Skill must state that count_min 0 makes zero DR valid (without restating the value)."
     Assert-True ($skill -match 'knowledge/deep_reading\.jsonl') "Skill must use knowledge jsonl for dedup."
     Assert-True ($skill -match 'Stop immediately after finding') "Skill must stop DR immediately after count_target is met."
     Assert-True ($skill -match 'weather\.jsonl') "Skill must mention weather.jsonl."
@@ -507,16 +510,16 @@ try {
     Assert-True ($skill -match 'ja.*zh.*en|三种语言') "SKILL.md must mention ja/zh/en language coverage."
     Assert-True ($skill -match 'Pre.Verification Rough Sort|核验前粗排') "SKILL.md must define pre-verification rough sort."
     Assert-True ($skill -match 'Conditional Supplement Queries|条件补充') "SKILL.md must define conditional supplement queries."
-    Assert-True ($skill -match 'max_queries.*\(2\)|最多.*2 条') "SKILL.md must cap supplement queries at 2."
+    Assert-True ($skill -match 'At most `news\.supplement_queries\.max_queries` supplement queries') "SKILL.md must cap supplement queries by the configured key."
     Assert-True ($skill -match 'Post.Verification Formal Ranking|核验后正式排序') "SKILL.md must define post-verification formal ranking."
     Assert-True ($skill -match 'Limited lookahead|有限前瞻|post_target_lookahead') "SKILL.md must define limited lookahead after target."
     Assert-True ($skill -match 'Replace by default|替换最低|replace_lowest') "SKILL.md must define default replacement (not append)."
     Assert-True ($skill -match 'Exceptional expansion|扩容|5-6') "SKILL.md must define exceptional expansion path."
     Assert-True ($skill -match 'region_gap.*alone is insufficient|地区缺口不能') "SKILL.md must state region_gap alone does not trigger expansion."
     Assert-True ($skill -match 'latest_substantive_update_at|实质性') "SKILL.md must use latest substantive update for timeliness."
-    Assert-True ($skill -match '24h.*current|current.*24h') "SKILL.md must define current timeliness class (24h)."
-    Assert-True ($skill -match '24-72h.*recent|recent.*24-72') "SKILL.md must define recent timeliness class (24-72h)."
-    Assert-True ($skill -match 'over 72h.*stale|stale.*72') "SKILL.md must define stale timeliness class (over 72h)."
+    Assert-True ($skill -match 'current_hours` = `current`') "SKILL.md must define the current timeliness class from config."
+    Assert-True ($skill -match 'recent_hours` = `recent`') "SKILL.md must define the recent timeliness class from config."
+    Assert-True ($skill -match 'over `recent_hours` without new development = `stale`') "SKILL.md must define the stale timeliness class from config."
     Assert-True ($skill -match 'published today.*recaps old|not automatically.*current') "SKILL.md must not auto-classify recap pages as current."
     Assert-True ($skill -match 'event.*dedup|event.*cluster|按事件去重') "SKILL.md must deduplicate by event, not URL."
 
@@ -534,7 +537,7 @@ try {
     Assert-True ($callGuide -match "--markdown") "Call guide must use --markdown."
     Assert-True ($callGuide -notmatch "(?<!-)-Subject") "Call guide must not use single-dash -Subject."
     Assert-True ($callGuide -match "validator 是硬门禁") "Call guide must state validator is hard gate."
-    Assert-True ($callGuide -match "Agent A是 08:00 主控|Agent A.*08:00") "Call guide must state agent-a is main controller."
+    Assert-True ($callGuide -match "Agent A负责 Collector") "Call guide must state agent-a is main controller."
     Assert-True ($callGuide -match "日常 reviewer 子代理不在主链路中") "Call guide must remove routine reviewer subagents."
     Assert-True ($callGuide -match "validator_pass_controller_self_check_pass") "Call guide must document controller self-check delivery reason."
     Assert-True ($callGuide -notmatch "reviewer_unavailable") "Call guide must not keep reviewer-unavailable as routine path."
@@ -1122,7 +1125,7 @@ try {
     Assert-True ($collectorContent -match '三种语言都必须') "collector-runtime must enforce all three languages."
     # New: Conditional supplement queries
     Assert-True ($collectorContent -match '条件补充搜索|supplement_queries') "collector-runtime must define conditional supplement queries."
-    Assert-True ($collectorContent -match '最多执行 2 条') "collector-runtime cap supplement queries at 2."
+    Assert-True ($collectorContent -match '最多执行 `news\.supplement_queries\.max_queries` 条') "collector-runtime must cap supplement queries by the configured key."
     Assert-True ($collectorContent -match '预算安全') "collector-runtime must define budget safety check."
     # New: Pre-verification rough sort
     Assert-True ($collectorContent -match '核验前粗排|pre.verification') "collector-runtime must define pre-verification rough sort."
@@ -1132,7 +1135,7 @@ try {
     Assert-True ($collectorContent -match '实质性时效|最新实质性进展') "collector-runtime must rank by substantive timeliness."
     # New: Limited lookahead after target
     Assert-True ($collectorContent -match '有限前瞻|locahead.*limit|post_target_lookahead') "collector-runtime must define limited lookahead after count_target."
-    Assert-True ($collectorContent -match '最多再核验.*2') "collector-runtime cap lookahead at 2 candidates."
+    Assert-True ($collectorContent -match '最多再核验 `news\.selection_policy\.post_target_lookahead_limit`') "collector-runtime must cap lookahead by the configured key."
     # New: Default replacement
     Assert-True ($collectorContent -match '替换|replace_lowest') "collector-runtime must define default replacement action."
     Assert-True ($collectorContent -match '默认替换|替换当前最低') "collector-runtime must prefer replacement over appending."
@@ -1224,21 +1227,11 @@ try {
     # ============================================================
     # M3: Runtime Config News Budget Assertions
     # ============================================================
-    # Both full config and runtime config must agree on search budgets
-    Assert-True ($runtimeConfig2.news.count_target -eq 4) "Runtime config news.count_target must be 4."
-    Assert-True ($runtimeConfig2.news.count_max -eq 6) "Runtime config news.count_max must be 6."
-    Assert-True ($runtimeConfig2.news.allow_fewer_if_unverified -eq $true) "Runtime config news.allow_fewer_if_unverified must be true."
-    Assert-True ($runtimeConfig2.news.initial_query_limit -eq 3) "Runtime config news.initial_query_limit must be 3."
-    Assert-True ($runtimeConfig2.news.query_limit -eq 8) "Runtime config news.query_limit must be 8."
-    Assert-True ($runtimeConfig2.news.candidate_limit -eq 12) "Runtime config news.candidate_limit must be 12."
-
-    # Full config must have same values
-    Assert-True ($config.news.count_target -eq 4) "Full config news.count_target must be 4."
-    Assert-True ($config.news.count_max -eq 6) "Full config news.count_max must be 6."
-    Assert-True ($config.news.allow_fewer_if_unverified -eq $true) "Full config news.allow_fewer_if_unverified must be true."
-    Assert-True ($config.news.initial_query_limit -eq 3) "Full config news.initial_query_limit must be 3."
-    Assert-True ($config.news.query_limit -eq 8) "Full config news.query_limit must be 8."
-    Assert-True ($config.news.candidate_limit -eq 12) "Full config news.candidate_limit must be 12."
+    # Both full config and runtime config must agree on search budgets (one
+    # value per preference; validate-config rule preference-cross-file).
+    foreach ($k in @("count_target", "count_max", "allow_fewer_if_unverified", "initial_query_limit", "query_limit", "candidate_limit")) {
+        Assert-True ($runtimeConfig2.news.$k -eq $config.news.$k) "Runtime and full config must agree on news.$k."
+    }
 
     # New: Config consistency - both configs must have identical tri-lingual structure and selection policy
     Assert-True ($null -ne $runtimeConfig2.news.discovery_queries.ja) "Runtime config discovery_queries.ja must exist."
@@ -1356,8 +1349,8 @@ try {
         Assert-True (-not ($holder.PSObject.Properties.Name -contains $parts[-1])) "Runtime config must not carry machine path '$pathKey' (resolved via scripts/resolve-runtime.ps1)."
     }
     Assert-True ($runtimeConfig.runtime_paths.resolver -eq "scripts/resolve-runtime.ps1") "Runtime config must point agents to the runtime resolver."
-    Assert-True ($runtimeConfig.news.count_target -eq 4) "Runtime config news.count_target must be 4."
-    Assert-True ($runtimeConfig.deep_reading.count_target -eq 1) "Runtime config deep_reading.count_target must be 1."
+    Assert-True ($runtimeConfig.news.count_target -eq $config.news.count_target) "Runtime and full config must agree on news.count_target."
+    Assert-True ($runtimeConfig.deep_reading.count_target -eq $config.deep_reading.count_target) "Runtime and full config must agree on deep_reading.count_target."
     Assert-True ($runtimeConfig.deep_reading.failure_is_nonfatal -eq $true) "Runtime config deep_reading.failure_is_nonfatal must be true."
     Assert-True ($runtimeConfig.self_check.required -eq $true) "Runtime config must require controller self-check."
     Assert-True ($runtimeConfig.self_check.scope -eq "P0/P1 only") "Runtime config self-check scope must be P0/P1 only."

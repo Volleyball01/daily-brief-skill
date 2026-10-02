@@ -318,7 +318,10 @@ $deepReadingSectionMatch = [regex]::Match(
 
 if ($deepReadingSectionMatch.Success) {
     $deepReadingContent = $deepReadingSectionMatch.Groups["body"].Value
-    $noDeepReadingMessage = $deepReadingContent -match "今日暂无合适的深度阅读推荐"
+    # No-recommendation markers: nothing qualified today, or Deep Reading is
+    # turned off in config (deep_reading.enabled=false). The section heading
+    # itself stays required either way.
+    $noDeepReadingMessage = $deepReadingContent -match "今日暂无合适的深度阅读推荐|今日未启用深度阅读推荐"
 
     $mutexCheck = $noDeepReadingMessage -and ($deepReadingContent -match "(?m)^-\s+\*\*")
     if ($mutexCheck) {
