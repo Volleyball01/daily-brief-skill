@@ -127,6 +127,11 @@ try {
     [System.IO.File]::WriteAllText($m.Authority, "{ broken", $utf8NoBom)
     $r = Invoke-Doctor
     Assert-True ((Get-Check $r.Report 'runtime').state -eq 'invalid' -and $r.ExitCode -eq 1) "Case 4: a broken runtime file must be invalid / error"
+    $m = New-Machine "invalid-semantic"
+    Write-Runtime $m.Authority (Join-Path $m.Root "vanished") $m.Mail
+    Write-Runtime $m.Legacy (Join-Path $m.Root "vanished") $m.Mail
+    $r = Invoke-Doctor
+    Assert-True ((Get-Check $r.Report 'legacy_runtime').state -eq 'target_invalid') "Case 4: an authority that parses but does not validate must not look already_migrated to legacy_runtime"
 
     Write-Output "[Case 5] packaged process that cannot see the runtime: unknown, not error"
     $m = New-Machine "packaged" -Package "ExampleAgent_1.0.0.0_x64__abcdefghijk"

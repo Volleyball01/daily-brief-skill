@@ -18,6 +18,8 @@
       the meantime wins), is read back, validated and resolved.
     - Legacy files are never deleted or changed.
     - Re-running after success reports already_migrated and changes nothing.
+    - A target that exists but does not pass full validation (unparseable or
+      semantically invalid) is target_invalid, whatever the legacy copies say.
 #>
 
 function Get-DailyBriefRuntimeMigrationPlan {
@@ -70,6 +72,12 @@ function Get-DailyBriefRuntimeMigrationPlan {
     if ($targetState -eq 'unreadable') {
         $state = 'target_invalid'
         $reasons.Add("the file at the target location cannot be parsed ($targetError); fix or remove it by hand. Nothing is copied over it.")
+    }
+    elseif ($targetState -eq 'present-invalid') {
+        # Matching legacy settings prove nothing about a target that does not
+        # validate: never report no_legacy / already_migrated for it.
+        $state = 'target_invalid'
+        $reasons.Add("the file at the target location is not a valid runtime config ($targetError); fix it by hand. Nothing is copied over it.")
     }
     elseif ($targetState -ne 'missing') {
         if ($legacy.Count -eq 0) {

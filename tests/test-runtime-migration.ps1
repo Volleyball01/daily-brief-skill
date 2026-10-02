@@ -115,6 +115,21 @@ try {
     Assert-True ($r.ExitCode -eq 1 -and $r.Text -match 'MIGRATION_STATE: target_invalid') "Case 3: migrate must refuse to touch an unreadable target"
     Assert-True ((Get-Content -LiteralPath $m.Authority -Raw) -eq "{ not json") "Case 3: the unreadable target must not be overwritten"
 
+    Write-Output "[Case 3b] authority parses but does not validate (data_root gone): target_invalid, never no_legacy / already_migrated"
+    $m = New-Machine "c3b"
+    $gone = Join-Path $m.Root "vanished"
+    Write-Runtime $m.Authority $gone
+    $authSha = Get-Sha $m.Authority
+    $r = Invoke-Child $migrateScript @("-Apply")
+    Assert-True ($r.ExitCode -eq 1 -and $r.Text -match 'MIGRATION_STATE: target_invalid' -and $r.Text -match 'data_root does not exist') "Case 3b: a semantically invalid authority without legacy must be target_invalid, not no_legacy. $($r.Text)"
+    Write-Runtime $m.Legacy $gone
+    $legacySha = Get-Sha $m.Legacy
+    $j = (Invoke-Child $migrateScript @("-Apply", "-Json")).Text | ConvertFrom-Json
+    Assert-True ($j.state -eq 'target_invalid' -and $j.target.state -eq 'present-invalid' -and $j.target.error -match 'data_root does not exist') "Case 3b: a legacy copy with the same settings must not turn an invalid authority into already_migrated. $($j | ConvertTo-Json -Depth 5 -Compress)"
+    Assert-True ($j.legacy[0].matches_target -eq $true) "Case 3b: fixture must really have matching fingerprints"
+    Assert-True ((Get-Sha $m.Authority) -eq $authSha -and (Get-Sha $m.Legacy) -eq $legacySha) "Case 3b: neither the authority nor the legacy copy may change"
+    Assert-True (-not (Test-Path -LiteralPath $gone)) "Case 3b: no substitute data_root may be created"
+
     Write-Output "[Case 4] legacy %APPDATA% copy only: explained, not read; dry run; apply; idempotent"
     $m = New-Machine "c4"
     Write-Runtime $m.Legacy $m.Data -MachineId "legacy-box"

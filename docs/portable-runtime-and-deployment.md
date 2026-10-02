@@ -132,7 +132,9 @@ names the copies and the migration command. `scripts/migrate-runtime.ps1`:
   agrees, preferring the `appdata` copy; byte-for-byte, no-overwrite move,
   read back, validated, then resolved;
 - fails closed (exit 1) on `conflict` (copies disagree, or the existing
-  target differs), `legacy_invalid`, `target_invalid`, `target_exists`
+  target differs), `legacy_invalid`, `target_invalid` (the existing target
+  cannot be parsed or does not validate, e.g. its `data_root` is gone),
+  `target_exists`
   (appeared mid-way), `refused` (packaged process, redirected target);
 - never deletes or edits legacy files; re-running reports `already_migrated`.
 
