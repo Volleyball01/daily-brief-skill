@@ -34,7 +34,7 @@ function Write-ProfileConfig {
         weather               = @{ locations = $Locations }
     }
     [System.IO.File]::WriteAllText(
-        (Join-Path $ProfileDir "daily-runtime.config.json"),
+        (Join-Path $ProfileDir "daily-brief.config.json"),
         ($cfg | ConvertTo-Json -Depth 8),
         $utf8NoBom
     )
@@ -77,7 +77,7 @@ try {
     Assert-True ($recap -match "config/profiles/\*") "weekly-recap must aggregate config/profiles/*."
     Assert-True ($recap -match "conflicts") "weekly-recap must handle conflicts."
     Assert-True ($recap -match "不得猜测") "weekly-recap must forbid guessing on conflict."
-    Assert-True ($recap -notmatch "config/daily-runtime\.config\.json.*weather\.locations\[\]" -and $recap -match "不能只用当前 canonical") "weekly-recap must not map against the current canonical only."
+    Assert-True ($recap -notmatch "config/daily-brief\.config\.json.*weather\.locations\[\]" -and $recap -match "不能只用当前 canonical") "weekly-recap must not map against the current canonical only."
     Write-Output "  PASS"
 
     # ============================================================
@@ -174,7 +174,7 @@ try {
     $case5Root = Join-Path $tempRoot "case5"
     $case5Profiles = Join-Path $case5Root "profiles"
     New-Item -ItemType Directory -Path (Join-Path $case5Profiles "bad-profile") -Force | Out-Null
-    [System.IO.File]::WriteAllText((Join-Path $case5Profiles "bad-profile\daily-runtime.config.json"), "not json", $utf8NoBom)
+    [System.IO.File]::WriteAllText((Join-Path $case5Profiles "bad-profile\daily-brief.config.json"), "not json", $utf8NoBom)
     $r5 = Invoke-Resolver -ProfilesRoot $case5Profiles
     Assert-True ($r5.ExitCode -ne 0) "Resolver must exit non-zero on invalid profile config."
     Assert-True ($r5.StdOut -match "ERROR") "Resolver must report the invalid profile."

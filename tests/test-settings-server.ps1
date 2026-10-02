@@ -151,7 +151,7 @@ try {
     # ---------------------------------------------------------------
     $state = Get-State
     $rels = @($state.files.Keys)
-    Assert-True ($rels.Count -eq 8) "state must list 2 canonicals + 3 profiles x 2 snapshots, got $($rels.Count)."
+    Assert-True ($rels.Count -eq 4) "state must list 1 canonical + 3 Profile snapshots, got $($rels.Count)."
     $disk = Get-Hashes
     foreach ($rel in $rels) { Assert-True ($state.files[$rel].sha -eq $disk[$rel]) "state sha for $rel must match disk." }
     Write-Output "PASS: state"
@@ -173,7 +173,7 @@ try {
     $dirs = Get-BackupDirs
     Assert-True ($dirs.Count -eq 1) "exactly one backup folder expected."
     $baks = @(Get-ChildItem -LiteralPath $dirs[0].FullName -Recurse -File)
-    Assert-True ($baks.Count -eq 8 -and @($baks | Where-Object { $_.Name -notmatch '\.\d{4}-\d{2}-\d{2}-\d{6}\.bak$' }).Count -eq 0) "8 timestamped .bak files expected, got: $($baks.Name -join ', ')"
+    Assert-True ($baks.Count -eq 4 -and @($baks | Where-Object { $_.Name -notmatch '\.\d{4}-\d{2}-\d{2}-\d{6}\.bak$' }).Count -eq 0) "4 timestamped .bak files expected, got: $($baks.Name -join ', ')"
     foreach ($b in $baks) {
         $rel = $b.FullName.Substring($dirs[0].FullName.Length + 1).Replace('\', '/') -replace '\.\d{4}-\d{2}-\d{2}-\d{6}\.bak$', ''
         Assert-True ((Get-FileHash -LiteralPath $b.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -eq $before[$rel]) "backup of $rel must equal the pre-save file."
@@ -216,7 +216,7 @@ try {
     # open handle without FILE_SHARE_DELETE makes replacing that one file fail.
     if ($IsWindows) {
         $state = Get-State
-        $locked = Join-Path $ws "profiles/$active/daily-runtime.config.json"
+        $locked = Join-Path $ws "profiles/$active/daily-brief.config.json"
         $handle = [IO.File]::Open($locked, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
         try {
             $r = Invoke-Api POST "/api/save" @{ base = (Get-Base $state); writes = (New-Writes $state $rels $subjectNew $subjectOld) }
@@ -245,10 +245,10 @@ try {
     $target = @(Get-ChildItem -LiteralPath (Join-Path $ws "profiles") -Directory | Where-Object { $_.Name -ne $active -and -not $_.Name.StartsWith(".") })[0].Name
     $r = Invoke-Api POST "/api/switch-profile" @{ profile = $target; base = (Get-Base $state) }
     Assert-True ($r.Status -eq 200 -and $r.Json.ok) "switch must succeed. $($r.Content)"
-    foreach ($name in @("daily-brief.config.json", "daily-runtime.config.json")) {
+    foreach ($name in @("daily-brief.config.json")) {
         Assert-True ((Get-FileHash (Join-Path $ws $name)).Hash -eq (Get-FileHash (Join-Path $ws "profiles/$target/$name")).Hash) "$name must equal the $target snapshot after switching."
     }
-    Assert-True ((Get-Content (Join-Path $ws "daily-runtime.config.json") -Raw | ConvertFrom-Json).profile.id -eq $target) "profile.id must be $target."
+    Assert-True ((Get-Content (Join-Path $ws "daily-brief.config.json") -Raw | ConvertFrom-Json).profile.id -eq $target) "profile.id must be $target."
     Assert-True ((Get-Content (Join-Path $ws "daily-brief.config.json") -Raw).Contains($subjectNew)) "shared edits must survive the switch."
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $ws "profiles/.backup"))) "switch-profile transaction backup must be cleaned up."
     Write-Output "PASS: profile switch"

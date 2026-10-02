@@ -209,7 +209,7 @@ config (canonicals + Profile snapshots, one value)
 
 The registry is `scripts/settings/config-rules.json` -> `preferences.items`:
 `{ id (dotted path), label, user_facing, files?, consumers[] }`. `files`
-defaults to both canonicals; `consumers` are the prompts / scripts that read
+defaults to the sole canonical; `consumers` are the prompts / scripts that read
 the key.
 
 | Group | Keys |
@@ -251,12 +251,9 @@ Behavior that follows the switches:
 favor of `send_if_ready.enabled`; the legacy full config's
 `news.preferred_sources` now equals the runtime list the window edits.
 
-Not registered (changed through the "adjust complex settings" Agent request, not the window):
-`deep_reading.topic_queries` / `selection_priority` and the query lists
-differ between the two canonicals - the runtime copy drives the four-stage
-chain, the full copy is read only by the legacy `prompt/prompt.md`. They are
-content lists rather than scalar preferences and converge when topics become
-a setting. `time_budget`, `throttle` and agent assignments are engineering
+Issue #42 converges the old runtime 4-topic and full 6-topic lists onto the full
+6-topic library and priority. Topic/query editors use the sole canonical plus
+Profile snapshots. See [Config & Settings v2](config-settings-v2.md). `time_budget`, `throttle` and agent assignments are engineering
 configuration, not user preferences.
 
 ## 6. Entry points: production vs legacy

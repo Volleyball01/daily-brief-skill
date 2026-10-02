@@ -46,7 +46,7 @@ Shared files (this skill, `config/`, profiles, prompts) contain **no machine pat
 
 ## Config Authority
 
-User preferences and run parameters have exactly one source: config. They are registered in `scripts/settings/config-rules.json` (`preferences`): news counts and timeliness, region order and preferred sources, Deep Reading on/off / counts / freshness / dedupe, automatic delivery (`send_if_ready.enabled`), the email subject, the daily `schedule.*` and `recovery.enabled`, plus the search budgets. Prompts, scripts and this file refer to these keys and never restate their values; `scripts/validate-config.ps1` keeps every copy of a preference equal across both canonicals and all Profile snapshots.
+User preferences and run parameters have exactly one source: config. They are registered in `scripts/settings/config-rules.json` (`preferences`): news counts and timeliness, region order and preferred sources, Deep Reading on/off / counts / freshness / dedupe, automatic delivery (`send_if_ready.enabled`), the email subject, the daily `schedule.*` and `recovery.enabled`, plus the search budgets. Prompts, scripts and this file refer to these keys and never restate their values; `scripts/validate-config.ps1` keeps every copy of a preference equal across the sole canonical and all Profile snapshots.
 
 - `deep_reading.enabled=false`: no Deep Reading search; the brief keeps the `## 📖 今日值得读` heading with the single line `今日未启用深度阅读推荐。`.
 - `send_if_ready.enabled=false`: the formal brief is generated and approved as usual but not sent. `send-if-ready.ps1` prints `DELIVERY_DISABLED_BY_CONFIG` and exits 3 without touching status; stages treat it as the user's choice (no retry, no status change, no failure email); recovery reports `AUTO_SEND_DISABLED`.
@@ -375,7 +375,7 @@ All weekly/monthly date and time decisions use the `timezone` field of the activ
 
 Daily Brief supports 3 switchable profiles (`japan-osaka` / `china-home` / `china-suzhou`). Each profile is a directory under `config/profiles/<id>/` holding one complete snapshot of the canonical config (`daily-brief.config.json`); switching overwrites the canonical with the snapshot, no merge logic.
 
-- Switch entry: `pwsh -File scripts/switch-profile.ps1 -Profile <id>` (validate → temp backup → replace both canonicals → verify `profile.id` + byte equality → rollback on failure). The backup is transaction-only and removed on success; git owns permanent history (`config/profiles/.backup/` is gitignored).
+- Switch entry: `pwsh -File scripts/switch-profile.ps1 -Profile <id>` (validate → temp backup → replace canonical → verify `profile.id` + byte equality → rollback on failure). The backup is transaction-only and removed on success; git owns permanent history (`config/profiles/.backup/` is gitignored).
 - Canonicals after a switch are byte-identical to the profile snapshot; do not hand-edit profile metadata.
 - Switch only outside the daily run window (`schedule.collector` through `schedule.recovery`, config timezone); the script prints a reminder. Switching is a manual, low-frequency operation and must not run concurrently — two simultaneous switches can overwrite each other mid-swap; run one switch at a time and let it finish.
 - Differences between profiles are limited to `profile.*`, `timezone`, `validator_timezone_id`, and `weather.locations[]`; all other sections must stay identical.
@@ -457,7 +457,7 @@ Deep Reading is independent from News and answers "what is worth reading careful
 
 - Prefer content within `freshness_days`.
 - Evergreen content is allowed when configured, but state that it is not today's news and explain its durable value.
-- Use `deep_reading.topic_queries` for topic-to-query mapping; rotate topics by `selection_priority` order. Do not guess topics from the flat `discovery_queries` list.
+- Use `deep_reading.topic_queries` for topic-to-query mapping; order by `selection_priority`, then append unlisted topics in library order (empty priority uses library order). Rotate topics by local weekday, modulo the nonempty ordered library. Do not guess topics from flat `discovery_queries`. An empty Topic Library is valid: do not restore defaults; use independent general discovery fallback within the existing budget, or emit legal null if no query/candidate exists. Disabled Deep Reading skips both.
 - `preferred_sources` are quality hints, not definitive sources; always open the final source page for verification. World Bank / Our World in Data / Pew / The Pudding are high-quality candidates but still require final page verification.
 - Rotate the starting topics by local weekday instead of searching every topic daily.
 - Before web research, deduplicate using `knowledge/deep_reading.jsonl`. If the jsonl does not exist or is unreadable, fall back to scanning recent briefs within `dedupe_days` and skip previously recommended URLs.

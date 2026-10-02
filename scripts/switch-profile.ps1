@@ -11,7 +11,7 @@
 
   Switch only outside the daily run window (config schedule.collector
   through schedule.recovery, in the config timezone). This script does not modify any Agent platform's scheduled tasks or cron
-  job; it only swaps the single canonical JSON files in the repo.
+  job; it only swaps the single canonical JSON file in the repo.
 
 .PARAMETER Profile
   Profile id. Must match a directory under <ProfileRoot> containing exactly
@@ -22,7 +22,7 @@
   Default: <repo>\config\profiles.
 
 .PARAMETER ConfigRoot
-  Directory holding the single canonical configs.
+  Directory holding the single canonical config.
   Default: <repo>\config.
 
 .EXAMPLE

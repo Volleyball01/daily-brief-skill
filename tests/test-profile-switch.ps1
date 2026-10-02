@@ -65,7 +65,6 @@ function New-ProfileDir {
     $dir = Join-Path $ProfileRoot $Id
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
     Write-JsonFile (Join-Path $dir "daily-brief.config.json") (New-TestConfig $Id "Test $Id")
-    Write-JsonFile (Join-Path $dir "daily-runtime.config.json") (New-TestConfig $Id "Test $Id")
 }
 
 try {
@@ -81,17 +80,13 @@ try {
         New-ProfileDir $profileRoot $id
     }
     # badjson: overwrite one file with invalid JSON
-    [IO.File]::WriteAllText((Join-Path $profileRoot "badjson\daily-runtime.config.json"), '{"profile": {', $utf8NoBom)
+    [IO.File]::WriteAllText((Join-Path $profileRoot "badjson\daily-brief.config.json"), '{"profile": {', $utf8NoBom)
     # gamma: profile.id intentionally mismatched (delta)
     Write-JsonFile (Join-Path $profileRoot "gamma\daily-brief.config.json") (New-TestConfig "delta" "Mismatch")
-    Write-JsonFile (Join-Path $profileRoot "gamma\daily-runtime.config.json") (New-TestConfig "delta" "Mismatch")
 
     $canonicalBrief = Join-Path $configRoot "daily-brief.config.json"
-    $canonicalRuntime = Join-Path $configRoot "daily-runtime.config.json"
     $snapshotBrief = Join-Path $profileRoot "alpha\daily-brief.config.json"
-    $snapshotRuntime = Join-Path $profileRoot "alpha\daily-runtime.config.json"
     [IO.File]::Copy($snapshotBrief, $canonicalBrief, $true)
-    [IO.File]::Copy($snapshotRuntime, $canonicalRuntime, $true)
 
     $backupParent = Join-Path $profileRoot ".backup"
 
@@ -103,7 +98,6 @@ try {
     Assert-True ($r1.ExitCode -eq 0) "Case 1 must exit 0. stdout=$($r1.Output)"
     Assert-True ($r1.Output -match "SWITCH_OK") "Case 1 must print SWITCH_OK."
     Assert-True (Get-SameBytes $canonicalBrief (Join-Path $profileRoot "beta\daily-brief.config.json")) "Case 1 canonical brief must byte-equal beta snapshot."
-    Assert-True (Get-SameBytes $canonicalRuntime (Join-Path $profileRoot "beta\daily-runtime.config.json")) "Case 1 canonical runtime must byte-equal beta snapshot."
     $parsedBrief = Get-Content -LiteralPath $canonicalBrief -Raw -Encoding UTF8 | ConvertFrom-Json
     Assert-True ($parsedBrief.profile.id -eq "beta") "Case 1 canonical profile.id must be beta."
     Assert-True (-not (Test-Path -LiteralPath $backupParent)) "Case 1 transaction backup must be removed on success."
@@ -140,28 +134,26 @@ try {
     # Case 5: Rollback on replacement failure (temp path blocked by a directory)
     # ============================================================
     Write-Output "[Case 5] Rollback on replacement failure..."
-    New-Item -ItemType Directory -Path (Join-Path $configRoot "daily-runtime.config.json.switch-tmp") -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $configRoot "daily-brief.config.json.switch-tmp") -Force | Out-Null
     $r5 = Invoke-Switch -Profile "beta" -ProfileRoot $profileRoot -ConfigRoot $configRoot
     Assert-True ($r5.ExitCode -eq 2) "Case 5 must exit 2. stdout=$($r5.Output)"
     Assert-True ($r5.Output -match "ROLLED_BACK") "Case 5 must print ROLLED_BACK."
     $parsed5 = Get-Content -LiteralPath $canonicalBrief -Raw -Encoding UTF8 | ConvertFrom-Json
     Assert-True ($parsed5.profile.id -eq "beta") "Case 5 rollback must restore the pre-switch canonical (beta)."
     Assert-True (Get-SameBytes $canonicalBrief (Join-Path $profileRoot "beta\daily-brief.config.json")) "Case 5 canonical must byte-equal the pre-switch snapshot."
-    Assert-True (Get-SameBytes $canonicalRuntime (Join-Path $profileRoot "beta\daily-runtime.config.json")) "Case 5 runtime canonical must byte-equal the pre-switch snapshot."
     Assert-True (-not (Test-Path -LiteralPath $backupParent)) "Case 5 transaction backup must be removed after successful rollback."
-    Remove-Item -LiteralPath (Join-Path $configRoot "daily-runtime.config.json.switch-tmp") -Force
+    Remove-Item -LiteralPath (Join-Path $configRoot "daily-brief.config.json.switch-tmp") -Force
 
     # ============================================================
-    # Case 6: Dual-config consistency after switch
+    # Case 6: Canonical/snapshot consistency after switch
     # ============================================================
-    Write-Output "[Case 6] Dual-config consistency..."
+    Assert-True (-not (Test-Path (Join-Path $configRoot "daily-runtime.config.json"))) "Switch must not recreate runtime authority."
+    Write-Output "[Case 6] Canonical/snapshot consistency..."
     $r6 = Invoke-Switch -Profile "alpha" -ProfileRoot $profileRoot -ConfigRoot $configRoot
     Assert-True ($r6.ExitCode -eq 0) "Case 6 must exit 0. stdout=$($r6.Output)"
     $parsed6a = Get-Content -LiteralPath $canonicalBrief -Raw -Encoding UTF8 | ConvertFrom-Json
-    $parsed6b = Get-Content -LiteralPath $canonicalRuntime -Raw -Encoding UTF8 | ConvertFrom-Json
-    Assert-True ($parsed6a.profile.id -eq "alpha" -and $parsed6b.profile.id -eq "alpha") "Case 6 both canonicals must carry the same profile.id."
+    Assert-True ($parsed6a.profile.id -eq "alpha") "Case 6 canonical must carry the target profile.id."
     Assert-True (Get-SameBytes $canonicalBrief $snapshotBrief) "Case 6 canonical brief must byte-equal alpha snapshot."
-    Assert-True (Get-SameBytes $canonicalRuntime $snapshotRuntime) "Case 6 canonical runtime must byte-equal alpha snapshot."
     Assert-True (-not (Test-Path -LiteralPath $backupParent)) "Case 6 no transaction backup must remain."
 
     Write-Output ""

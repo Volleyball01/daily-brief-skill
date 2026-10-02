@@ -12,7 +12,7 @@ const { createConfigEngine, subjectTools: T, settingsGate } = require(path.join(
 const rules = JSON.parse(fs.readFileSync(path.join(repo, "scripts/settings/config-rules.json"), "utf8"));
 const E = createConfigEngine(rules);
 
-const BRIEF = "daily-brief.config.json", RUNTIME = "daily-runtime.config.json";
+const BRIEF = "daily-brief.config.json", RUNTIME = "daily-brief.config.json";
 function assert(cond, msg) { if (!cond) { console.log("FAIL: " + msg); process.exit(1); } }
 function pass(msg) { console.log("PASS: " + msg); }
 function read(rel) { const text = fs.readFileSync(path.join(repo, "config", rel), "utf8"); return { text, value: E.parseJsonStrict(text, rel) }; }
@@ -26,7 +26,7 @@ function changedLines(a, b) {
 // Workspace as the settings window builds it.
 const ws = { files: {} };
 const profiles = fs.readdirSync(path.join(repo, "config/profiles"), { withFileTypes: true }).filter(d => d.isDirectory() && !d.name.startsWith(".")).map(d => d.name).sort();
-for (const name of [BRIEF, RUNTIME]) {
+for (const name of [BRIEF]) {
   ws.files[name] = { canonical: read(name), snapshots: {} };
   for (const id of profiles) ws.files[name].snapshots[id] = read("profiles/" + id + "/" + name);
 }
@@ -35,7 +35,7 @@ const draft = (name) => E.clone(ws.files[name].canonical.value);
 const plan = (edited) => E.planWrites(ws, Object.fromEntries(Object.entries(edited).map(([n, v]) => [n, E.diffValues(ws.files[n].canonical.value, v)])));
 
 // Real config passes the browser rules.
-for (const name of [BRIEF, RUNTIME]) {
+for (const name of [BRIEF]) {
   const errs = E.validateConfig(ws.files[name].canonical.value, name).filter(i => i.severity === "error");
   assert(errs.length === 0, name + " must pass browser rules: " + JSON.stringify(errs));
 }
@@ -46,13 +46,13 @@ pass("repository config passes browser rules");
   const b = draft(BRIEF), r = draft(RUNTIME);
   for (const v of [b, r]) { const o = v.news.region_order; [o[0], o[1]] = [o[1], o[0]]; }
   const p = plan({ [BRIEF]: b, [RUNTIME]: r });
-  assert(p.length === 2 * (1 + profiles.length), "shared edit must touch 2 canonicals + all snapshots, got " + p.length);
+  assert(p.length === (1 + profiles.length), "shared edit must touch 1 canonical + all snapshots, got " + p.length);
   for (const w of p) {
     const n = changedLines(w.entry.text, w.newText);
     assert(n >= 1 && n <= 2, "region swap must change only the region lines (1 inline / 2 multi-line) in " + w.rel + ", changed " + n);
   }
   const rt = p.find(w => w.rel === RUNTIME);
-  assert(/"region_order": \["中国", "日本",/.test(rt.newText), "inline array must stay inline in " + RUNTIME);
+  assert(JSON.parse(rt.newText).news.region_order[0] === "中国", "region order must change");
   pass("shared edit: all snapshots, minimal diff, formatting kept");
 }
 
@@ -62,23 +62,23 @@ pass("repository config passes browser rules");
   for (const v of [b, r]) v.weather.locations[0].nearby_reference = (v.weather.locations[0].nearby_reference || []).concat(["测试地名"]);
   const p = plan({ [BRIEF]: b, [RUNTIME]: r });
   const rels = p.map(w => w.rel).sort();
-  const expected = [BRIEF, RUNTIME, "profiles/" + active + "/" + BRIEF, "profiles/" + active + "/" + RUNTIME].sort();
-  assert(JSON.stringify(rels) === JSON.stringify(expected), "profile edit must touch canonicals + active snapshot only, got " + rels.join(", "));
+  const expected = [BRIEF, "profiles/" + active + "/" + BRIEF].sort();
+  assert(JSON.stringify(rels) === JSON.stringify(expected), "profile edit must touch canonical + active snapshot only, got " + rels.join(", "));
   pass("profile-only edit: canonical + active snapshot");
 }
 
 // Config authority (Issue #37): a registered preference is written to every
-// file the registry lists (both canonicals unless narrowed), so the window can
+// file the registry lists (canonical unless narrowed), so the window can
 // never leave two values for one preference.
 {
-  assert(JSON.stringify(E.preferenceFiles("news.preferred_sources")) === JSON.stringify([BRIEF, RUNTIME]), "news.preferred_sources must live in both canonicals");
+  assert(JSON.stringify(E.preferenceFiles("news.preferred_sources")) === JSON.stringify([BRIEF]), "news.preferred_sources must live in canonical");
   assert(JSON.stringify(E.preferenceFiles("recovery.enabled")) === JSON.stringify([BRIEF]), "recovery.enabled lives only in daily-brief.config.json");
   assert(E.preferenceFiles("weather.icon_policy") === null, "unregistered paths are not preferences");
   const edited = {};
   for (const f of E.preferenceFiles("news.preferred_sources")) { const v = draft(f); v.news.preferred_sources = v.news.preferred_sources.concat(["Bloomberg"]); edited[f] = v; }
   const p = plan(edited);
   const rels = p.map(w => w.rel).sort();
-  const expected = [BRIEF, RUNTIME].concat(profiles.flatMap(id => ["profiles/" + id + "/" + BRIEF, "profiles/" + id + "/" + RUNTIME])).sort();
+  const expected = [BRIEF].concat(profiles.flatMap(id => ["profiles/" + id + "/" + BRIEF])).sort();
   assert(JSON.stringify(rels) === JSON.stringify(expected), "a preference edit must touch every listed canonical + all their snapshots, got " + rels.join(", "));
   for (const w of p) {
     const errs = E.validateConfig(E.parseJsonStrict(w.newText, w.rel), w.rel.split("/").pop()).filter(i => i.severity === "error");

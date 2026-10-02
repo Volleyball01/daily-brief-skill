@@ -21,7 +21,7 @@ const H = require(path.join(repo, "scripts/settings/handoff.js"));
 const rules = JSON.parse(fs.readFileSync(path.join(repo, "scripts/settings/config-rules.json"), "utf8"));
 const E = createConfigEngine(rules);
 
-const BRIEF = "daily-brief.config.json", RUNTIME = "daily-runtime.config.json";
+const BRIEF = "daily-brief.config.json", RUNTIME = "daily-brief.config.json";
 function assert(cond, msg) { if (!cond) { console.log("FAIL: " + msg); process.exit(1); } }
 function pass(msg) { console.log("PASS: " + msg); }
 function read(rel) { const text = fs.readFileSync(path.join(ws, rel), "utf8"); return { text, value: E.parseJsonStrict(text, rel) }; }
@@ -55,14 +55,14 @@ function read(rel) { const text = fs.readFileSync(path.join(ws, rel), "utf8"); r
 // ---------------------------------------------------------------------
 const wsModel = { files: {} };
 const profiles = fs.readdirSync(path.join(ws, "profiles"), { withFileTypes: true }).filter(d => d.isDirectory() && !d.name.startsWith(".")).map(d => d.name).sort();
-for (const name of [BRIEF, RUNTIME]) {
+for (const name of [BRIEF]) {
   wsModel.files[name] = { canonical: read(name), snapshots: {} };
   for (const id of profiles) wsModel.files[name].snapshots[id] = read("profiles/" + id + "/" + name);
 }
 const orig = { [BRIEF]: wsModel.files[BRIEF].canonical.value, [RUNTIME]: wsModel.files[RUNTIME].canonical.value };
 const draft = { [BRIEF]: E.clone(orig[BRIEF]), [RUNTIME]: E.clone(orig[RUNTIME]) };
 const setPref = (id, v) => { for (const f of E.windowPreference(id).files) E.setPreference(draft[f], id, v); };
-const plan = () => E.planWrites(wsModel, Object.fromEntries([BRIEF, RUNTIME].map(f => [f, E.diffValues(orig[f], draft[f])])));
+const plan = () => E.planWrites(wsModel, Object.fromEntries([BRIEF].map(f => [f, E.diffValues(orig[f], draft[f])])));
 {
   const n = orig[RUNTIME].news, dr = orig[RUNTIME].deep_reading, t = n.timeliness;
   const sch = orig[BRIEF].schedule;
@@ -89,18 +89,18 @@ const plan = () => E.planWrites(wsModel, Object.fromEntries([BRIEF, RUNTIME].map
   for (const k of ["collector", "writer_sender", "supervisor", "recovery"]) setPref("schedule." + k, shift(sch[k], 60));
 
   // linked: expansion.max_count follows count_max in every file carrying it
-  for (const f of [BRIEF, RUNTIME]) assert(draft[f].news.selection_policy.expansion.max_count === n.count_max + 2, "count_max must carry news.selection_policy.expansion.max_count in " + f);
+  for (const f of [BRIEF]) assert(draft[f].news.selection_policy.expansion.max_count === n.count_max + 2, "count_max must carry news.selection_policy.expansion.max_count in " + f);
   // recovery.enabled lives only in the brief config
-  assert(!("recovery" in draft[RUNTIME]), "recovery.enabled must not be added to the runtime config");
+  assert(draft[BRIEF].recovery.enabled === false, "recovery switch lives in canonical config");
 
-  for (const f of [BRIEF, RUNTIME]) {
+  for (const f of [BRIEF]) {
     const errs = E.validateConfig(draft[f], f).filter(i => i.severity === "error");
     assert(errs.length === 0, "UI edits must keep " + f + " valid: " + JSON.stringify(errs));
   }
   const p = plan();
   const rels = p.map(w => w.rel).sort();
-  const expected = [BRIEF, RUNTIME].concat(profiles.flatMap(id => ["profiles/" + id + "/" + BRIEF, "profiles/" + id + "/" + RUNTIME])).sort();
-  assert(JSON.stringify(rels) === JSON.stringify(expected), "shared preference edits must reach both canonicals and every snapshot, got " + rels.join(", "));
+  const expected = [BRIEF].concat(profiles.flatMap(id => ["profiles/" + id + "/" + BRIEF])).sort();
+  assert(JSON.stringify(rels) === JSON.stringify(expected), "shared preference edits must reach canonical and every snapshot, got " + rels.join(", "));
   for (const w of p) {
     const v = E.parseJsonStrict(w.newText, w.rel);
     assert(v.news.count_target === n.count_target + 1 && v.news.selection_policy.expansion.max_count === n.count_max + 2, w.rel + " must carry the new news counts");
