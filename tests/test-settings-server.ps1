@@ -277,6 +277,12 @@ try {
     $r = Invoke-Api GET "/api/health"
     Assert-True ($r.Json.config.status -eq "ok") "clean config must be ok. $($r.Content)"
     Assert-True ($r.Json.runtime.core.status -eq "unknown" -and $r.Json.runtime.sender.status -eq "unknown") "invisible runtime.local.json must be 'unknown' for core and sender, not an error. $($r.Content)"
+    # The structured Doctor report is served for the Phase C environment page.
+    $r = Invoke-Api GET "/api/doctor"
+    $rtCheck = @($r.Json.report.checks | Where-Object { $_.id -eq "runtime" })[0]
+    $cfgCheck = @($r.Json.report.checks | Where-Object { $_.id -eq "config" })[0]
+    Assert-True ($r.Status -eq 200 -and $r.Json.report.schema -eq "daily-brief/doctor@1") "GET /api/doctor must return the doctor@1 report. $($r.Content)"
+    Assert-True ($rtCheck.state -eq "override_missing" -and $cfgCheck.status -eq "ok" -and $cfgCheck.facts.config_root -eq $healthWs) "/api/doctor must check this window's config/ and the process' runtime override. $($r.Content)"
     $missing.Proc.Kill()
 
     $badRuntime = Join-Path $tempRoot "bad-runtime.local.json"

@@ -63,6 +63,15 @@ pwsh -File .\scripts\migrate-runtime.ps1 -Apply   # 新位置不存在且旧副�
 - `data_root` 必须已存在（全新空机器可加 `-CreateDataRoot`），且不能在 skill 目录内部（避免简报数据进入 Git）。
 - `runtime.local.json` 只允许 `schema_version`、`machine_id`、`data_root`、`tools.email_command`、时间戳和 `_` 开头的注释；写入 `skill_root`、派生目录或任何密钥都会被拒绝。模板见 `runtime.local.example.json`。
 
+### 环境检查（Doctor）
+
+```powershell
+pwsh -File .\scripts\doctor.ps1         # 人读的检查结果
+pwsh -File .\scripts\doctor.ps1 -Json   # 结构化结果（给设置窗口 / Agent）
+```
+
+只读检查这台电脑和当前进程：系统、PowerShell、本机运行配置（含旧位置副本）、数据目录、配置一致性、当前环境、邮件工具、浏览器、定时器、桌面通知、已安装的 Agent 工具等。状态分四级：正常 / 需要注意 / 无法确认 / 异常；「无法确认」表示当前进程看不到，不代表 Daily Brief 坏了，可选能力缺失也不会让整体变成异常。
+
 ### 日常运行
 
 Agent 在每个阶段开始时执行一次 `scripts/resolve-runtime.ps1 -Stage <stage>`，用它输出的 JSON（`<runtime.*>`）作为全部路径来源；`send-if-ready.ps1` 与 `recover-daily-brief.ps1` 内部使用同一套解析。只有正式发送（`sender`）要求邮件工具，其他阶段缺少邮件工具时仍可运行。日常不执行完整 preflight。
@@ -268,6 +277,7 @@ pwsh -File .\tests\test-knowledge-append.ps1
 pwsh -File .\tests\test-knowledge-validate.ps1
 pwsh -File .\tests\test-runtime-paths.ps1
 pwsh -File .\tests\test-runtime-migration.ps1
+pwsh -File .\tests\test-doctor.ps1
 pwsh -File .\tests\test-no-machine-paths.ps1
 pwsh -File .\tests\test-config-panel.ps1
 pwsh -File .\tests\test-settings-server.ps1

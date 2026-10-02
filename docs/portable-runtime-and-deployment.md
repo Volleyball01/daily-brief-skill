@@ -125,3 +125,52 @@ Agent decision.
 Production adoption is an explicit step: before the first scheduled run on
 new code, run the migration (or init) on that machine and confirm with the
 Doctor; until then every stage fails closed with the migration hint.
+
+## 4. Environment Doctor
+
+`scripts/doctor.ps1` (CLI) / `scripts/lib/doctor.ps1` (`Invoke-DailyBriefDoctor`)
+/ settings server `GET /api/doctor` return the same read-only report,
+schema `daily-brief/doctor@1`:
+
+```text
+{ schema, generated_at, skill_root, overall, overall_label, counts, labels,
+  context: { platform, packaged, package_full_name, simulated_roots,
+             runtime_path, runtime_source },
+  checks: [ { id, category, title, required, status, label, state,
+              summary, facts, next_step } ] }
+```
+
+Status vocabulary is the one the settings window introduced (PR #39):
+
+| status | label | meaning |
+|--------|-------|---------|
+| `ok` | 正常 | works |
+| `attention` | 需要注意 | works, something to look at (e.g. legacy copy left, uncommitted changes, unverified platform) |
+| `unknown` | 无法确认 | cannot be observed from this process / by a script (packaged process, Agent-provided web search, Agent-platform schedules) |
+| `error` | 异常 | definitively broken for anything that reads it (invalid runtime file, not initialized at the authority, config/ inconsistent) |
+
+`overall` is the worst status among **required** checks only; optional
+capabilities are reported but never change it, so a missing browser or git
+never reads as "Daily Brief is broken". Exit code: 1 only for `overall=error`.
+
+| Check | Required | What it observes |
+|-------|----------|------------------|
+| `platform` | yes | OS / architecture; non-Windows is `attention` (unverified) |
+| `execution_context` | yes | packaged / unpackaged process, simulated roots |
+| `shell` | yes | PowerShell 7+ |
+| `runtime` | yes | resolution at the authority; states `ok` / `not_initialized` / `needs_migration` / `invalid` / `override_missing` / `not_visible` |
+| `data_root` | yes | data directory and derived subdirectories |
+| `config` | yes | `validate-config.ps1` (rules + canonical / snapshot consistency) |
+| `profile` | yes | active Location Profile and its snapshot |
+| `email` | while auto-send is on | email tool configured and visible |
+| `legacy_runtime` | no | migration plan state of pre-#37 copies |
+| `git`, `browser`, `scheduler`, `notification` | no | OS capabilities |
+| `web_search` | no | always `unknown`: provided by the executing Agent |
+| `agent_tools` | no | facts only: `detected` / `not_detected` / `unknown` per known Agent CLI or home folder |
+| `skill_repo` | no | branch, head, uncommitted changes |
+
+Agent tools are detected as facts (command on PATH, `~/.<tool>` folder).
+There is no adapter, no API, no control of any Agent, and nothing in Core
+depends on which Agent runs a stage. The Doctor writes nothing and makes no
+network calls; it is cheap enough (~3 s) for on-demand use, not part of the
+daily run.

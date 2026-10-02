@@ -133,6 +133,28 @@ function Get-DailyBriefFinalPath {
     }
 }
 
+function Find-DailyBriefAppBrowser {
+    <#
+      Browser for the settings window's app mode: Chrome first (everyday
+      browser), Edge as the always-present Windows fallback. Returns
+      { Name, Path } or $null (callers then use the system default). Windows
+      paths only; other platforms return $null until adapted.
+    #>
+    if (-not $IsWindows) { return $null }
+    $candidates = @(
+        @{ Name = 'chrome'; Path = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" },
+        @{ Name = 'chrome'; Path = "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe" },
+        @{ Name = 'chrome'; Path = "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe" },
+        @{ Name = 'edge'; Path = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe" },
+        @{ Name = 'edge'; Path = "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe" },
+        @{ Name = 'edge'; Path = "$env:LOCALAPPDATA\Microsoft\Edge\Application\msedge.exe" }
+    )
+    foreach ($c in $candidates) {
+        if ($c.Path -and -not $c.Path.StartsWith('\') -and (Test-Path -LiteralPath $c.Path -PathType Leaf)) { return [pscustomobject]$c }
+    }
+    return $null
+}
+
 function Test-DailyBriefRuntimeVisibility {
     <#
       After writing runtime state, classify where it landed:

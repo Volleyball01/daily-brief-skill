@@ -81,6 +81,9 @@ $RepoRoot = Split-Path -Parent $ScriptsDir
 $Validator = Join-Path $ScriptsDir "validate-config.ps1"
 $Switcher = Join-Path $ScriptsDir "switch-profile.ps1"
 $Resolver = Join-Path $ScriptsDir "resolve-runtime.ps1"
+$Doctor = Join-Path $ScriptsDir "doctor.ps1"
+. (Join-Path (Join-Path $ScriptsDir "lib") "runtime-paths.ps1")
+. (Join-Path (Join-Path $ScriptsDir "lib") "machine-context.ps1")
 
 $StaticFiles = @{
     "/"                  = @("index.html", "text/html; charset=utf-8")
@@ -273,6 +276,15 @@ function Get-Health {
     }
 
     return (New-Result 200 ([ordered]@{ ok = $true; config = $config; runtime = $runtime; git = $git; backups = $backups }))
+}
+
+# Structured Environment Doctor report (scripts/doctor.ps1, schema
+# daily-brief/doctor@1). Read-only; the Phase C environment page renders it.
+function Get-Doctor {
+    $out = @(& pwsh -NoProfile -File $Doctor -Json -ConfigRoot $ConfigRoot 2>&1 | ForEach-Object { [string]$_ })
+    try { $report = ($out -join "`n") | ConvertFrom-Json -AsHashtable -ErrorAction Stop }
+    catch { return (New-Result 500 ([ordered]@{ ok = $false; code = "doctor_failed"; message = "环境检查没有完成：$(($out | Select-Object -Last 1))" })) }
+    return (New-Result 200 ([ordered]@{ ok = $true; report = $report }))
 }
 
 function Invoke-Save {
@@ -470,21 +482,12 @@ $InstanceFile = Join-Path ([IO.Path]::GetTempPath()) "daily-brief-settings-$inst
 
 function Open-AppWindow {
     param([string]$Url)
-    # Chrome first (the user's everyday browser), Edge as the always-present
-    # Windows fallback, then whatever the system default is.
-    $candidates = @(
-        "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
-        "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
-        "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe",
-        "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
-        "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
-        "$env:LOCALAPPDATA\Microsoft\Edge\Application\msedge.exe"
-    )
-    foreach ($exe in $candidates) {
-        if ($exe -and (Test-Path -LiteralPath $exe -PathType Leaf)) {
-            Start-Process -FilePath $exe -ArgumentList @("--app=$Url", "--window-size=1160,880")
-            return
-        }
+    # Browser discovery is OS glue shared with the Doctor
+    # (scripts/lib/machine-context.ps1); fall back to the system default.
+    $browser = Find-DailyBriefAppBrowser
+    if ($browser) {
+        Start-Process -FilePath $browser.Path -ArgumentList @("--app=$Url", "--window-size=1160,880")
+        return
     }
     Start-Process $Url
 }
@@ -583,6 +586,7 @@ try {
                     $result = switch ("$($req.Method) $($req.Path)") {
                         "GET /api/state" { Get-State }
                         "GET /api/health" { Get-Health }
+                        "GET /api/doctor" { Get-Doctor }
                         "POST /api/save" { Invoke-Save $body }
                         "POST /api/switch-profile" { Invoke-Switch $body }
                         "POST /api/ping" { New-Result 200 @{ ok = $true } }
