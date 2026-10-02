@@ -54,7 +54,8 @@ const ICON = {
   grip: '<svg viewBox="0 0 12 12"><circle cx="4" cy="2.5" r="1.1"/><circle cx="8" cy="2.5" r="1.1"/><circle cx="4" cy="6" r="1.1"/><circle cx="8" cy="6" r="1.1"/><circle cx="4" cy="9.5" r="1.1"/><circle cx="8" cy="9.5" r="1.1"/></svg>',
   check: '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
   alert: '<svg viewBox="0 0 24 24"><path d="M12 8v5M12 16.5v.5"/><circle cx="12" cy="12" r="9"/></svg>',
-  dots: '<svg viewBox="0 0 24 24"><path d="M7 12h.01M12 12h.01M17 12h.01"/></svg>'
+  dots: '<svg viewBox="0 0 24 24"><path d="M7 12h.01M12 12h.01M17 12h.01"/></svg>',
+  question: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6M12 17v.01"/></svg>'
 };
 
 function toast(msg) {
@@ -80,52 +81,12 @@ function tzInfo(tz) {
   } catch (e) { return { now: "", offset: "" }; }
 }
 
-// .NET custom date format → preview text (only what the email subject uses).
-function formatNetDate(fmt, d) {
-  const p2 = (n) => String(n).padStart(2, "0");
-  let out = "";
-  for (let i = 0; i < fmt.length;) {
-    const rest = fmt.slice(i);
-    if (rest[0] === "'" || rest[0] === '"') {
-      const q = rest[0]; let j = 1, lit = "";
-      while (j < rest.length && rest[j] !== q) { if (rest[j] === "\\" && j + 1 < rest.length) j++; lit += rest[j]; j++; }
-      out += lit; i += j + 1; continue;
-    }
-    if (rest[0] === "\\" && rest.length > 1) { out += rest[1]; i += 2; continue; }
-    let m;
-    if ((m = /^y+/.exec(rest))) { out += m[0].length <= 2 ? p2(d.getFullYear() % 100) : String(d.getFullYear()).padStart(m[0].length, "0"); i += m[0].length; continue; }
-    if ((m = /^M+/.exec(rest))) { out += m[0].length === 1 ? d.getMonth() + 1 : p2(d.getMonth() + 1); i += m[0].length; continue; }
-    if ((m = /^d+/.exec(rest)) && m[0].length <= 2) { out += m[0].length === 1 ? d.getDate() : p2(d.getDate()); i += m[0].length; continue; }
-    out += rest[0]; i++;
-  }
-  return out;
-}
+const { todayInZone, formatNetDate, DATE_STYLES, buildSubject, parseSubject } = window.subjectTools;
 
-// Email subject = title text + date, in either order.
-const DATE_STYLES = [
-  { id: "full", fmt: "yyyy年MM月dd日" },
-  { id: "iso", fmt: "yyyy-MM-dd" },
-  { id: "short", fmt: "M月d日" }
-];
-function quoteLiteral(s) { return /[A-Za-z\\'"%:/]/.test(s) ? "'" + s.replace(/\\/g, "\\\\").replace(/'/g, "\\'") + "'" : s; }
-function unquoteLiteral(s) { const m = /^'((?:[^'\\]|\\.)*)'$/.exec(s); return m ? m[1].replace(/\\(.)/g, "$1") : s; }
-function buildSubject(m) {
-  const style = DATE_STYLES.find(s => s.id === m.style) || DATE_STYLES[0];
-  const lit = quoteLiteral(m.text.trim());
-  return m.pos === "before" ? style.fmt + " " + lit : lit + " " + style.fmt;
-}
-function parseSubject(fmt) {
-  for (const s of DATE_STYLES) {
-    for (const pos of ["before", "after"]) {
-      let raw = null;
-      if (pos === "before" && fmt.startsWith(s.fmt + " ")) raw = fmt.slice(s.fmt.length + 1);
-      if (pos === "after" && fmt.endsWith(" " + s.fmt)) raw = fmt.slice(0, -s.fmt.length - 1);
-      if (raw == null) continue;
-      const m = { text: unquoteLiteral(raw), style: s.id, pos };
-      if (m.text.trim() && buildSubject(m) === fmt) return m;
-    }
-  }
-  return null;
+// Date the Daily Brief run would use right now: active profile timezone.
+function briefToday() {
+  const tz = (S.orig[BRIEF] && S.orig[BRIEF].timezone) || undefined;
+  try { return todayInZone(tz); } catch (e) { return todayInZone(undefined); }
 }
 
 // ---------------------------------------------------------------
@@ -133,6 +94,11 @@ function parseSubject(fmt) {
 // ---------------------------------------------------------------
 
 function initToken() {
+  try { S.clientId = sessionStorage.getItem("daily-brief-settings-client") || ""; } catch (e) { S.clientId = ""; }
+  if (!/^[0-9a-f]{16,64}$/.test(S.clientId)) {
+    S.clientId = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+    try { sessionStorage.setItem("daily-brief-settings-client", S.clientId); } catch (e) { /* ignore */ }
+  }
   const m = /[#&]t=([0-9a-f]+)/.exec(location.hash);
   if (m) {
     S.token = m[1];
@@ -148,7 +114,7 @@ async function api(method, path, body) {
   try {
     res = await fetch(path, {
       method, cache: "no-store",
-      headers: Object.assign({ "X-Settings-Token": S.token || "" }, body ? { "Content-Type": "application/json" } : {}),
+      headers: Object.assign({ "X-Settings-Token": S.token || "", "X-Settings-Client": S.clientId }, body ? { "Content-Type": "application/json" } : {}),
       body: body ? JSON.stringify(body) : undefined
     });
   } catch (e) {
@@ -258,7 +224,7 @@ function settingDefs() {
   const defs = [
     { id: "region", label: "新闻地区优先顺序", files: [RUNTIME, BRIEF], path: ["news", "region_order"], fmt: v => (v || []).join(" → ") },
     { id: "sources", label: "优先参考的新闻来源", files: [RUNTIME], path: ["news", "preferred_sources"], fmt: v => list(v, "（空）") },
-    { id: "subject", label: "邮件标题", files: [BRIEF, RUNTIME], path: ["email", "subject_format"], fmt: v => "「" + formatNetDate(String(v || ""), new Date()) + "」" }
+    { id: "subject", label: "邮件标题", files: [BRIEF, RUNTIME], path: ["email", "subject_format"], fmt: v => "「" + formatNetDate(String(v || ""), briefToday()) + "」" }
   ];
   const locs = E.getPath(S.orig[RUNTIME], ["weather", "locations"]) || [];
   locs.forEach((l, i) => defs.push({
@@ -324,7 +290,7 @@ function renderBanners() {
   }
   if (S.runWindow && S.runWindow.inWindow) {
     area.append(el("div", { class: "banner warn" }, el("span", null,
-      "现在是 " + S.runWindow.localTime + "，Daily Brief 正在生成今天的简报（08:00–08:30）。为了不影响它，08:30 之后才能保存或切换环境。")));
+      "现在是 " + S.runWindow.localTime + "，在 Daily Brief 每日运行时段 08:00–08:30 内（含 08:30 兜底检查启动的这一分钟）。为了不影响今天的简报，08:31 起才能保存或切换环境。")));
   }
   if (S.staleExternal) {
     area.append(el("div", { class: "banner err" },
@@ -379,7 +345,7 @@ function renderDaily() {
   const areas = ((E.getPath(rt, ["weather", "locations"]) || []).map(l => l.display_area)).join("、");
   const autoSend = E.getPath(rt, ["email", "enabled"]) !== false && E.getPath(br, ["send_if_ready", "enabled"]) !== false;
   const recovery = E.getPath(br, ["recovery"]) || {};
-  const subject = formatNetDate(String(E.getPath(br, ["email", "subject_format"]) || ""), new Date());
+  const subject = formatNetDate(String(E.getPath(br, ["email", "subject_format"]) || ""), briefToday());
   const t = n.timeliness || {};
 
   const row = (icon, title, text) => el("div", { class: "digest-row" },
@@ -393,25 +359,59 @@ function renderDaily() {
     row(ICON.mail, autoSend ? "邮件 · 自动发送" : "邮件 · 不自动发送", autoSend ? "检查通过后自动发到你的邮箱，标题如「" + subject + "」。" : "简报只生成文件，不自动发送邮件。"),
     row(ICON.shield, "兜底 · 每天 " + (recovery.time || "08:30") + " 自动检查", "早上没发出去的简报会自动补发；需要你处理时会弹出提醒。"),
     el("div", { class: "note" },
-      el("span", null, "条数、时效和发送规则写在 Daily Brief 的运行流程里，改动需要同时调整流程和测试。想改的话，把想要的效果告诉 Agent 即可。 ",
-        el("button", { class: "linkbtn", type: "button", onclick: () => copyText(agentRequestText(), "已复制，可以直接发给 Agent") }, "复制一段说明给 Agent"))));
+      el("span", null, "这几项暂时不能在这里直接改。 ",
+        el("button", { class: "linkbtn", type: "button", onclick: openAgentRequest }, "让 Agent 帮我调整"))));
 
   p.append(
     section("当前环境", "简报按这里的地点取天气、按这里的时区算日期。每个环境的设置都会各自保留。", envs),
     section("每天早上你会收到", "当前环境下，简报的内容和发送方式。", digest));
 }
 
-function agentRequestText() {
+// The handoff is just a prompt the user pastes into their own Agent
+// conversation (no API / CLI / deeplink).
+function agentRequestText(wish) {
+  const E = S.engine, rt = S.orig[RUNTIME] || {}, br = S.orig[BRIEF] || {};
+  const n = E.getPath(rt, ["news"]) || {}, dr = E.getPath(rt, ["deep_reading"]) || {}, t = n.timeliness || {};
+  const cur = S.profiles.find(p => p.id === S.activeId);
+  const autoSend = E.getPath(rt, ["email", "enabled"]) !== false && E.getPath(br, ["send_if_ready", "enabled"]) !== false;
   return [
-    "我想调整 Daily Brief 的简报内容：",
-    "（在这里写你想要的效果，例如：新闻改成每天 5 条 / 暂停深度阅读 / 暂停自动发送）",
+    "请帮我调整 Daily Brief（daily-brief-skill 仓库）的简报规则。",
     "",
-    "背景：这些规则同时写在 config/daily-runtime.config.json、config/daily-brief.config.json（及 config/profiles/*/ 快照）、",
-    "prompt/collector-runtime.md 等运行流程和 tests/test-daily-brief-optimization.ps1 里，请一起修改，",
-    "改完运行 scripts/validate-config.ps1 和相关测试，并避开 08:00–08:30 运行窗口。"
+    "我想要的效果：",
+    wish && wish.trim() ? wish.trim() : "（在这里写你想要的效果，例如：新闻改成每天 5 条 / 暂停深度阅读 / 暂停自动发送）",
+    "",
+    "当前设置（当前环境：" + (cur ? cur.name : S.activeId) + "，时区 " + (br.timezone || "") + "）：",
+    "- 新闻：约 " + n.count_target + " 条，最多 " + n.count_max + " 条" + (t.recent_hours ? "；只选最近 " + t.recent_hours + " 小时内有实质进展的" : ""),
+    "- 深度阅读：每天 " + (dr.count_target != null ? dr.count_target : 1) + " 篇" + (dr.dedupe_days ? "，" + dr.dedupe_days + " 天内不重复" : ""),
+    "- 邮件：" + (autoSend ? "检查通过后自动发送" : "不自动发送"),
+    "- 兜底检查：每天 " + ((br.recovery && br.recovery.time) || "08:30"),
+    "",
+    "为什么不能在设置窗口里直接改：这些值目前同时写在 config（config/daily-runtime.config.json、config/daily-brief.config.json 及 config/profiles/*/ 快照）、",
+    "运行流程（如 prompt/collector-runtime.md）和测试（tests/test-daily-brief-optimization.ps1）里，只改 config 不能保证生效。",
+    "",
+    "请：",
+    "1. 先说明需要改哪些文件、会有什么影响，我确认后再改；",
+    "2. 共享字段同步到所有 Profile 快照，改完运行 pwsh -File scripts/validate-config.ps1 和相关测试；",
+    "3. 不要在每日 08:00–08:30（当前配置时区，含 08:30 这一分钟）内修改配置。"
   ].join("\n");
 }
 
+function openAgentRequest() {
+  const wish = el("textarea", { class: "request-in", id: "agent-wish", "aria-label": "你想要的效果", placeholder: "例如：新闻改成每天 5 条；周末暂停深度阅读" });
+  openDialog(
+    el("h2", null, "让 Agent 帮我调整"),
+    el("p", null, "新闻条数、时效、深度阅读、自动发送和兜底检查，暂时不能在这里直接改："),
+    el("ul", { class: "reason-list" },
+      el("li", null, "这些规则不只写在配置文件里，还写在 Daily Brief 的运行流程和测试中；"),
+      el("li", null, "只改配置文件，简报不一定照做，还可能让测试失败；"),
+      el("li", null, "所以需要由 Agent 把几处一起改好、跑完测试。")),
+    el("p", null, "写下你想要的效果，复制这份修改请求，粘贴到你自己的 Agent 对话里即可。"),
+    wish,
+    actions(
+      el("button", { class: "btn ghost", type: "button", onclick: closeDialog }, "取消"),
+      el("button", { class: "btn primary", type: "button", onclick: async () => { await copyText(agentRequestText(wish.value), "修改请求已复制，粘贴到你的 Agent 对话里即可"); closeDialog(); } }, "复制修改请求")));
+  setTimeout(() => wish.focus(), 0);
+}
 // ---------------------------------------------------------------
 // Render: 偏好设置
 // ---------------------------------------------------------------
@@ -541,7 +541,7 @@ function chipEditor(id, items, onChange, placeholder) {
 function subjectBlock(def) {
   const orig = String(readSetting(def, "orig") || "");
   const draft = String(readSetting(def, "draft") || "");
-  const today = new Date();
+  const today = briefToday();
   const model = S.subjectModel || { text: "早间简报", style: "full", pos: "before" };
   const custom = !S.subjectModel;
   const apply = (patch) => {
@@ -573,20 +573,53 @@ function subjectBlock(def) {
 // Render: 工程状态
 // ---------------------------------------------------------------
 
+// Four levels. "err" is reserved for what this window is authoritative for
+// (the config/ files it manages). The machine-local runtime is only seen from
+// this settings process, which may not be the process context the Daily Brief
+// jobs run in, so problems there are "unknown" (cannot see it) or "warn"
+// (sees something odd) — never "Daily Brief is broken".
+const LEVEL_RANK = { ok: 0, warn: 1, unknown: 2, err: 3 };
+const LEVEL_WORD = { ok: "正常", warn: "需要注意", unknown: "无法确认", err: "异常" };
+
+function healthChecks() {
+  const h = S.health;
+  if (!h || h.error) return null;
+  const nProfiles = S.profiles.length;
+  const cfg = h.config, core = h.runtime.core, sender = h.runtime.sender;
+  const cfgLv = cfg.status === "error" ? "err" : cfg.status === "unknown" ? "unknown" : "ok";
+  const coreLv = { ok: "ok", unknown: "unknown", attention: "warn" }[core.status] || "unknown";
+  const senderLv = { ok: "ok", unknown: "unknown", attention: "warn" }[sender.status] || "unknown";
+  return [
+    { lv: cfgLv, title: "配置一致性",
+      desc: { ok: "两份配置文件与 " + nProfiles + " 个环境快照一致，全部校验规则通过。",
+        err: "发现 " + cfg.issues.length + " 个问题。为避免扩大影响，保存和切换环境已暂停，请让 Agent 协助修复。",
+        unknown: "校验没能完成，暂时无法确认配置是否一致。可以点「重新检查」，仍不行请让 Agent 协助。" }[cfgLv],
+      tech: cfgLv === "ok" ? null : cfg.issues.concat([cfg.summary]) },
+    { lv: coreLv, title: "本机运行配置",
+      desc: { ok: "设置窗口能读到本机运行配置，数据目录、校验脚本等路径都能找到。",
+        unknown: "设置窗口当前无法确认本机运行配置。这不一定代表 Daily Brief 已停止运行；如果每天的简报都正常，可以继续使用，需要排查时请让 Agent 协助。",
+        warn: "设置窗口读到的本机运行配置有问题。这不一定影响 Daily Brief 的实际运行；如果每天的简报都正常，可以先继续使用，需要排查时请让 Agent 协助。" }[coreLv],
+      tech: coreLv === "ok" ? null : [core.message] },
+    { lv: senderLv, title: "邮件发送工具",
+      desc: { ok: "设置窗口确认邮件发送工具可用。",
+        unknown: "设置窗口当前无法确认邮件发送工具。这不一定代表邮件发送有问题；如果每天都能收到简报邮件，可以继续使用。",
+        warn: "设置窗口没有找到可用的邮件发送工具。这不一定代表邮件发送已经失败；如果每天都能收到简报邮件，可以先继续使用，需要排查时请让 Agent 协助。" }[senderLv],
+      tech: senderLv === "ok" ? null : [sender.message] }
+  ];
+}
+
 function healthLevel() {
   const h = S.health;
   if (!h) return "loading";
-  if (h.error) return "err";
-  if (!h.config.ok || !h.runtime.core.ok) return "err";
-  if (!h.runtime.sender.ok) return "warn";
-  return "ok";
+  if (h.error) return "unknown";
+  return healthChecks().reduce((acc, c) => (LEVEL_RANK[c.lv] > LEVEL_RANK[acc] ? c.lv : acc), "ok");
 }
 
 function renderChip() {
   const c = $("#health-chip");
   const lv = S.loadError ? "err" : healthLevel();
   c.dataset.state = lv;
-  c.querySelector(".label").textContent = { loading: "正在检查…", ok: "运行状态正常", warn: "有一项需要留意", err: "需要处理" }[lv];
+  c.querySelector(".label").textContent = { loading: "正在检查…", ok: "运行状态正常", warn: "有项目需要注意", unknown: "部分状态无法确认", err: "需要处理" }[lv];
 }
 
 function renderEng() {
@@ -596,31 +629,32 @@ function renderEng() {
   const lv = healthLevel();
   const E = S.engine;
   const rt = S.orig[RUNTIME] || {}, br = S.orig[BRIEF] || {};
+  const checks = healthChecks();
+  const count = (l) => (checks ? checks.filter(c => c.lv === l).length : 0);
 
-  const problems = h && !h.error ? [!h.config.ok, !h.runtime.core.ok, !h.runtime.sender.ok].filter(Boolean).length : 0;
+  const heroTitle = {
+    loading: "正在检查工程状态…",
+    ok: "工程配置正常",
+    warn: "有 " + count("warn") + " 项需要注意",
+    unknown: h && h.error ? "暂时无法完成检查" : "有 " + count("unknown") + " 项无法确认" + (count("warn") ? "，" + count("warn") + " 项需要注意" : ""),
+    err: "有 " + count("err") + " 项异常需要处理"
+  }[lv];
+  const heroText = lv === "loading" ? "正在运行配置校验和本机环境检查，大约需要几秒。"
+    : h && h.error ? h.error
+    : lv === "unknown" ? "「无法确认」只代表设置窗口看不到，不代表 Daily Brief 出了问题。需要排查时，请让 Agent 协助。"
+    : "这些由项目代码和 Agent 维护，不在这里直接修改。需要调整时，请让 Agent 协助。";
   const hero = el("div", { class: "status-hero " + lv },
-    el("div", { class: "big-dot", svg: lv === "ok" ? ICON.check : lv === "loading" ? ICON.dots : ICON.alert }),
-    el("div", null,
-      el("h3", null, { loading: "正在检查工程状态…", ok: "工程配置正常", warn: "有 1 项需要留意", err: h && h.error ? "无法完成检查" : "有 " + problems + " 项需要处理" }[lv]),
-      el("p", null, lv === "loading" ? "正在运行配置校验和本机环境检查，大约需要几秒。" : h && h.error ? h.error : "这些由项目代码和 Agent 维护，不在这里直接修改。需要调整时，请让 Agent 协助。")));
+    el("div", { class: "big-dot", svg: lv === "ok" ? ICON.check : lv === "loading" ? ICON.dots : lv === "unknown" ? ICON.question : ICON.alert }),
+    el("div", null, el("h3", null, heroTitle), el("p", null, heroText)));
 
   const items = [];
-  const check = (state, title, desc, tech) => items.push(el("li", { class: state },
-    el("span", { class: "sdot" }), el("span", { class: "t" }, title), el("span", { class: "d" }, desc),
+  const check = (state, title, desc, tech, word) => items.push(el("li", { class: state },
+    el("span", { class: "sdot" }),
+    el("span", { class: "t" }, title, word ? el("span", { class: "lv-tag " + state }, word) : null),
+    el("span", { class: "d" }, desc),
     tech && tech.length ? el("details", { class: "tech" }, el("summary", null, "技术细节"), el("pre", null, tech.join("\n"))) : null));
 
-  if (h && !h.error) {
-    const nProfiles = S.profiles.length;
-    check(h.config.ok ? "ok" : "err", "配置一致性",
-      h.config.ok ? "两份配置文件与 " + nProfiles + " 个环境快照一致，全部校验规则通过。" : "发现 " + h.config.issues.length + " 个问题。保存和切换环境已暂停，请让 Agent 协助修复。",
-      h.config.ok ? null : h.config.issues.concat([h.config.summary]));
-    check(h.runtime.core.ok ? "ok" : "err", "本机运行环境",
-      h.runtime.core.ok ? "数据目录、校验脚本等本机路径都能找到。" : "本机运行配置（runtime.local.json）不完整，简报会在开始时停止。",
-      h.runtime.core.ok ? null : [h.runtime.core.message]);
-    check(h.runtime.sender.ok ? "ok" : "warn", "邮件发送工具",
-      h.runtime.sender.ok ? "可用。" : "找不到邮件发送工具：简报仍会生成，但不会自动发送。",
-      h.runtime.sender.ok ? null : [h.runtime.sender.message]);
-  }
+  if (checks) for (const c of checks) check(c.lv, c.title, c.desc, c.tech, c.lv === "ok" ? null : LEVEL_WORD[c.lv]);
   if (!S.loadError && br.main_controller) {
     const mc = br.main_controller, wp = br.writer_pipeline || {}, rc = br.recovery || {};
     const writer = wp.mode === "pipeline"
@@ -644,21 +678,24 @@ function renderEng() {
         el("span", null, "这里只做检查，不会修改任何文件。"),
         el("span", null,
           el("button", { class: "btn small ghost", type: "button", onclick: refreshHealth, disabled: !h }, "重新检查"), " ",
-          el("button", { class: "btn small", type: "button", disabled: !h, onclick: () => copyText(statusText(), "状态已复制，可以发给 Agent") }, "复制状态给 Agent"))))));
+          el("button", { class: "btn small", type: "button", disabled: !h, onclick: () => copyText(statusText(), "状态已复制，可以粘贴给你的 Agent") }, "复制状态给 Agent"))))));
 }
 
 function statusText() {
   const h = S.health;
-  const lines = ["Daily Brief 工程状态（设置窗口 " + new Date().toLocaleString("zh-CN") + "）", "当前环境：" + S.activeId];
-  if (!h || h.error) { lines.push("检查失败：" + (h && h.error)); return lines.join("\n"); }
-  lines.push("配置一致性：" + (h.config.ok ? "正常" : "异常"));
-  for (const i of h.config.issues) lines.push("  " + i);
-  lines.push("本机运行环境：" + (h.runtime.core.ok ? "正常" : "异常 " + h.runtime.core.message));
-  lines.push("邮件发送工具：" + (h.runtime.sender.ok ? "可用" : "不可用 " + h.runtime.sender.message));
+  const lines = [
+    "Daily Brief 工程状态（来自设置窗口，" + new Date().toLocaleString("zh-CN") + "）",
+    "当前环境：" + S.activeId,
+    "说明：本机运行配置和邮件工具是从设置窗口这个进程检查的；「无法确认」不等于 Daily Brief 实际运行失败。"
+  ];
+  if (!h || h.error) { lines.push("检查未完成：" + (h && h.error)); return lines.join("\n"); }
+  for (const c of healthChecks()) {
+    lines.push(c.title + "：" + LEVEL_WORD[c.lv]);
+    if (c.tech) for (const t of c.tech) if (t) lines.push("  " + t);
+  }
   if (h.git) lines.push("config/ 未提交改动：" + h.git.changedFiles + " 个文件");
   return lines.join("\n");
 }
-
 // ---------------------------------------------------------------
 // Dialog flows
 // ---------------------------------------------------------------
@@ -801,7 +838,7 @@ async function main() {
   $("#dialog").addEventListener("cancel", (e) => { if (S.busy) e.preventDefault(); });
   window.addEventListener("beforeunload", (e) => { if (changedDefs().length) { e.preventDefault(); e.returnValue = ""; } });
   window.addEventListener("pagehide", () => {
-    try { fetch("/api/bye", { method: "POST", keepalive: true, headers: { "X-Settings-Token": S.token || "" } }); } catch (e) { /* ignore */ }
+    try { fetch("/api/bye", { method: "POST", keepalive: true, headers: { "X-Settings-Token": S.token || "", "X-Settings-Client": S.clientId } }); } catch (e) { /* ignore */ }
   });
   window.addEventListener("focus", () => { checkExternalChanges().catch(() => {}); });
   let saved = "daily";
@@ -818,7 +855,7 @@ async function main() {
     if (!S.gone) { S.loadError = S.loadError || e.message; renderAll(); }
   }
   refreshHealth().catch(() => {});
-  setInterval(() => { if (!S.gone) api("POST", "/api/ping").catch(() => {}); }, 20000);
+  setInterval(() => { if (!S.gone) api("POST", "/api/ping").catch(() => {}); }, 15000);
 }
 
 main();

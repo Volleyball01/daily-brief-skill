@@ -8,7 +8,7 @@ const path = require("path");
 
 const repo = path.resolve(__dirname, "..");
 const outDir = process.argv[2];
-const { createConfigEngine } = require(path.join(repo, "scripts/settings/engine.js"));
+const { createConfigEngine, subjectTools: T } = require(path.join(repo, "scripts/settings/engine.js"));
 const rules = JSON.parse(fs.readFileSync(path.join(repo, "scripts/settings/config-rules.json"), "utf8"));
 const E = createConfigEngine(rules);
 
@@ -67,6 +67,23 @@ pass("repository config passes browser rules");
   pass("profile-only edit: canonical + active snapshot");
 }
 
+// News sources: the settings window edits only daily-runtime.config.json (the
+// file the four-stage production chain reads) and its snapshots; the legacy
+// daily-brief.config.json field is left alone and nothing drifts.
+{
+  const r = draft(RUNTIME);
+  r.news.preferred_sources = r.news.preferred_sources.concat(["Bloomberg"]);
+  const p = plan({ [RUNTIME]: r });
+  const rels = p.map(w => w.rel).sort();
+  const expected = [RUNTIME].concat(profiles.map(id => "profiles/" + id + "/" + RUNTIME)).sort();
+  assert(JSON.stringify(rels) === JSON.stringify(expected), "news sources edit must touch the runtime canonical + every runtime snapshot only, got " + rels.join(", "));
+  for (const w of p) {
+    const errs = E.validateConfig(E.parseJsonStrict(w.newText, w.rel), RUNTIME).filter(i => i.severity === "error");
+    assert(errs.length === 0, "news sources edit must keep " + w.rel + " valid");
+  }
+  pass("news sources: runtime config + runtime snapshots only");
+}
+
 // A snapshot whose shared value already differs is never overwritten.
 {
   const other = profiles.find(id => id !== active);
@@ -79,6 +96,32 @@ pass("repository config passes browser rules");
   snap.value = saved;
   assert(threw, "planWrites must refuse when a snapshot's current value differs from canonical.");
   pass("drifted snapshot is not overwritten");
+}
+
+// Email subject preview uses the active profile's timezone, not the browser's.
+{
+  const same = (a, b) => a.y === b.y && a.m === b.m && a.d === b.d;
+  // 2026-10-01 15:30 UTC = Tokyo 10-02 00:30, Shanghai 10-01 23:30.
+  const t1 = Date.UTC(2026, 9, 1, 15, 30);
+  assert(same(T.todayInZone("Asia/Tokyo", t1), { y: 2026, m: 10, d: 2 }), "Tokyo must already be 10-02 at 15:30Z");
+  assert(same(T.todayInZone("Asia/Shanghai", t1), { y: 2026, m: 10, d: 1 }), "Shanghai must still be 10-01 at 15:30Z");
+  // 2026-12-31 15:10 UTC: Tokyo is in the new year, Shanghai is not.
+  const t2 = Date.UTC(2026, 11, 31, 15, 10);
+  assert(same(T.todayInZone("Asia/Tokyo", t2), { y: 2027, m: 1, d: 1 }), "Tokyo must be 2027-01-01 at 2026-12-31 15:10Z");
+  assert(same(T.todayInZone("Asia/Shanghai", t2), { y: 2026, m: 12, d: 31 }), "Shanghai must be 2026-12-31 at 15:10Z");
+
+  const d = { y: 2026, m: 10, d: 2 };
+  const cfgFmt = ws.files[BRIEF].canonical.value.email.subject_format;
+  assert(T.formatNetDate(cfgFmt, d) === "2026年10月02日 早间简报", "current subject format must preview as 2026年10月02日 早间简报, got " + T.formatNetDate(cfgFmt, d));
+  assert(T.formatNetDate("M月d日 早间简报", d) === "10月2日 早间简报", "short style preview");
+  assert(T.formatNetDate("'Daily Brief' yyyy-MM-dd", d) === "Daily Brief 2026-10-02", "quoted literal preview");
+  const parsed = T.parseSubject(cfgFmt);
+  assert(parsed && parsed.text === "早间简报" && parsed.style === "full" && parsed.pos === "before", "current subject format must parse into the builder model");
+  assert(T.buildSubject(parsed) === cfgFmt, "unchanged builder model must reproduce the exact config string (no diff)");
+  const latin = T.buildSubject({ text: "Morning Brief", style: "iso", pos: "after" });
+  assert(latin === "'Morning Brief' yyyy-MM-dd", "letters in the title must be quoted so .NET does not treat them as format codes, got " + latin);
+  assert(T.formatNetDate(latin, d) === "Morning Brief 2026-10-02", "quoted title must preview literally");
+  pass("subject preview: profile timezone across midnight / new year, .NET format round trip");
 }
 
 // Rule parity fixtures: browser engine result + file for validate-config.ps1.

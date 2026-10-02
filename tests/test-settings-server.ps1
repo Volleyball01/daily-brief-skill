@@ -5,7 +5,9 @@ param()
 # Starts scripts/settings/settings-server.ps1 against a temp copy of config/
 # (never the real one) and drives its HTTP API the way the settings window
 # does: load state, save with the external-change guard, staged validation,
-# backup and rollback, and profile switching through switch-profile.ps1.
+# backup and rollback, profile switching through switch-profile.ps1, the
+# 08:00-08:30 run window per profile timezone, health levels, and the
+# multi-window service lifetime.
 
 $ErrorActionPreference = "Stop"
 
@@ -16,6 +18,8 @@ $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ("daily-brief-settings-server-" + [guid]::NewGuid().ToString("N"))
 $ws = Join-Path $tempRoot "config"
 $proc = $null
+$procs = [System.Collections.Generic.List[System.Diagnostics.Process]]::new()
+$script:client = "a1" * 8
 
 function Assert-True {
     param([bool]$Condition, [string]$Message)
@@ -39,7 +43,7 @@ function Test-SameHashes {
 
 function Invoke-Api {
     param([string]$Method, [string]$Path, $Body, [hashtable]$Headers)
-    if ($null -eq $Headers) { $Headers = @{ "X-Settings-Token" = $script:token } }
+    if ($null -eq $Headers) { $Headers = @{ "X-Settings-Token" = $script:token; "X-Settings-Client" = $script:client } }
     $req = @{ Uri = "$script:base$Path"; Method = $Method; Headers = $Headers; SkipHttpErrorCheck = $true }
     if ($null -ne $Body) {
         $req.Body = $utf8NoBom.GetBytes((ConvertTo-Json -InputObject $Body -Depth 10 -Compress))
@@ -76,6 +80,39 @@ function New-Writes {
     return $w
 }
 
+# Starts a server on $ConfigRoot; returns {Proc, Base, Token, Url}. $EnvVars
+# are set only for the server process.
+function Start-TestServer {
+    param([string]$ConfigRoot, [string[]]$Extra = @(), [hashtable]$EnvVars = @{})
+    $name = [guid]::NewGuid().ToString("N")
+    $readyFile = Join-Path $tempRoot "$name.ready.json"
+    $saved = @{}
+    foreach ($k in $EnvVars.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $EnvVars[$k]) }
+    try {
+        $p = Start-Process -FilePath "pwsh" -PassThru -NoNewWindow `
+            -RedirectStandardOutput (Join-Path $tempRoot "$name.out") -RedirectStandardError (Join-Path $tempRoot "$name.err") `
+            -ArgumentList (@("-NoProfile", "-File", $server, "-ConfigRoot", $ConfigRoot, "-NoBrowser", "-ReadyFile", $readyFile) + $Extra)
+    }
+    finally {
+        foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+    }
+    $procs.Add($p)
+    for ($i = 0; $i -lt 150 -and -not (Test-Path -LiteralPath $readyFile); $i++) { Start-Sleep -Milliseconds 100 }
+    Assert-True (Test-Path -LiteralPath $readyFile) "server must start and write its ready file."
+    $info = [IO.File]::ReadAllText($readyFile, $utf8NoBom) | ConvertFrom-Json
+    return [pscustomobject]@{ Proc = $p; Base = "http://127.0.0.1:$($info.port)"; Token = [string]$info.token; Url = [string]$info.url }
+}
+
+function Use-Server { param($S) $script:base = $S.Base; $script:token = $S.Token }
+
+function New-Workspace {
+    param([string]$Name)
+    $dst = Join-Path $tempRoot $Name
+    New-Item -ItemType Directory -Path $dst -Force | Out-Null
+    Copy-Item -Path (Join-Path $repoRoot "config/*") -Destination $dst -Recurse -Exclude ".backup"
+    return $dst
+}
+
 function Get-BackupDirs {
     $b = Join-Path $ws ".backup"
     if (-not (Test-Path -LiteralPath $b)) { return @() }
@@ -87,16 +124,11 @@ try {
     Copy-Item -Path (Join-Path $repoRoot "config") -Destination $tempRoot -Recurse
     if (Test-Path -LiteralPath (Join-Path $ws ".backup")) { Remove-Item -LiteralPath (Join-Path $ws ".backup") -Recurse -Force }
 
-    $ready = Join-Path $tempRoot "ready.json"
-    $proc = Start-Process -FilePath "pwsh" -PassThru -NoNewWindow `
-        -RedirectStandardOutput (Join-Path $tempRoot "server.out") -RedirectStandardError (Join-Path $tempRoot "server.err") `
-        -ArgumentList @("-NoProfile", "-File", $server, "-ConfigRoot", $ws, "-NoBrowser", "-ReadyFile", $ready, "-IdleSeconds", "120", "-SkipRunWindowCheck")
-    for ($i = 0; $i -lt 150 -and -not (Test-Path -LiteralPath $ready); $i++) { Start-Sleep -Milliseconds 100 }
-    Assert-True (Test-Path -LiteralPath $ready) "server must start and write its ready file."
-    $info = [IO.File]::ReadAllText($ready, $utf8NoBom) | ConvertFrom-Json
-    $script:base = "http://127.0.0.1:$($info.port)"
-    $script:token = [string]$info.token
-    Assert-True ($info.url -match '^http://127\.0\.0\.1:\d+/#t=[0-9a-f]{48}$') "URL must be loopback with the token in the fragment."
+    $main = Start-TestServer $ws @("-IdleSeconds", "120", "-SkipRunWindowCheck")
+    $proc = $main.Proc
+    $info = [pscustomobject]@{ port = ([uri]$main.Base).Port }
+    Use-Server $main
+    Assert-True ($main.Url -match '^http://127\.0\.0\.1:\d+/#t=[0-9a-f]{48}$') "URL must be loopback with the token in the fragment."
     Write-Output "PASS: server starts on loopback"
 
     # ---------------------------------------------------------------
@@ -233,16 +265,95 @@ try {
     Write-Output "PASS: switch refuses to drop unsaved canonical edits"
 
     # ---------------------------------------------------------------
-    # Health + shutdown
+    # Health levels: config drift is "error" (the window owns config/);
+    # runtime problems seen from this process are "unknown" / "attention".
     # ---------------------------------------------------------------
     $r = Invoke-Api GET "/api/health"
-    Assert-True ($r.Status -eq 200 -and $r.Json.ok -and $r.Json.config.ok -eq $false -and $r.Json.backups.count -ge 1) "health must report the drift and the backups. $($r.Content)"
-    Write-Output "PASS: health"
+    Assert-True ($r.Status -eq 200 -and $r.Json.ok -and $r.Json.config.status -eq "error" -and $r.Json.backups.count -ge 1) "health must report the drift as error and list backups. $($r.Content)"
 
+    $healthWs = New-Workspace "health-ws"
+    $missing = Start-TestServer $healthWs @("-IdleSeconds", "60") @{ DAILY_BRIEF_RUNTIME_CONFIG = (Join-Path $tempRoot "nowhere/runtime.local.json") }
+    Use-Server $missing
+    $r = Invoke-Api GET "/api/health"
+    Assert-True ($r.Json.config.status -eq "ok") "clean config must be ok. $($r.Content)"
+    Assert-True ($r.Json.runtime.core.status -eq "unknown" -and $r.Json.runtime.sender.status -eq "unknown") "invisible runtime.local.json must be 'unknown' for core and sender, not an error. $($r.Content)"
+    $missing.Proc.Kill()
+
+    $badRuntime = Join-Path $tempRoot "bad-runtime.local.json"
+    [IO.File]::WriteAllText($badRuntime, "{ not json", $utf8NoBom)
+    $invalid = Start-TestServer $healthWs @("-IdleSeconds", "60") @{ DAILY_BRIEF_RUNTIME_CONFIG = $badRuntime }
+    Use-Server $invalid
+    $r = Invoke-Api GET "/api/health"
+    Assert-True ($r.Json.runtime.core.status -eq "attention" -and $r.Json.runtime.sender.status -eq "unknown") "unreadable runtime content must be 'attention' (core) / 'unknown' (sender). $($r.Content)"
+    $invalid.Proc.Kill()
+    Use-Server $main
+    Write-Output "PASS: health levels (error / unknown / attention)"
+
+    # ---------------------------------------------------------------
+    # Run window 08:00-08:30 in the active profile's timezone, the 08:30
+    # minute included (the 08:30 recovery job reads config when it starts).
+    # ---------------------------------------------------------------
+    $jpWs = New-Workspace "window-jp"
+    $cnWs = New-Workspace "window-cn"
+    $sw = & pwsh -NoProfile -File (Join-Path $repoRoot "scripts/switch-profile.ps1") -Profile china-home -ConfigRoot $cnWs -ProfileRoot (Join-Path $cnWs "profiles") 2>&1
+    Assert-True ($LASTEXITCODE -eq 0) "test setup: switch scratch copy to china-home. $($sw -join ' ')"
+    $cases = @(
+        @{ ws = $jpWs; clock = "2026-10-01T22:59:59Z"; inWindow = $false; label = "Tokyo 07:59:59" },
+        @{ ws = $jpWs; clock = "2026-10-01T23:00:00Z"; inWindow = $true;  label = "Tokyo 08:00" },
+        @{ ws = $jpWs; clock = "2026-10-01T23:30:59Z"; inWindow = $true;  label = "Tokyo 08:30:59" },
+        @{ ws = $jpWs; clock = "2026-10-01T23:31:00Z"; inWindow = $false; label = "Tokyo 08:31" },
+        @{ ws = $cnWs; clock = "2026-10-01T23:15:00Z"; inWindow = $false; label = "Shanghai 07:15 (Tokyo 08:15)" },
+        @{ ws = $cnWs; clock = "2026-10-02T00:15:00Z"; inWindow = $true;  label = "Shanghai 08:15 (Tokyo 09:15)" },
+        @{ ws = $cnWs; clock = "2026-10-02T00:31:00Z"; inWindow = $false; label = "Shanghai 08:31" }
+    )
+    foreach ($c in $cases) {
+        $s = Start-TestServer $c.ws @("-IdleSeconds", "60", "-ClockUtc", $c.clock)
+        Use-Server $s
+        $st = Get-State
+        Assert-True ([bool]$st.runWindow.inWindow -eq $c.inWindow) "$($c.label): inWindow must be $($c.inWindow), got $($st.runWindow.inWindow)."
+        if ($c.inWindow) {
+            $r = Invoke-Api POST "/api/save" @{ base = (Get-Base $st); writes = @{ "daily-brief.config.json" = [string]$st.files["daily-brief.config.json"].text } }
+            Assert-True ($r.Status -eq 423 -and $r.Json.code -eq "run_window" -and $r.Json.message -match '08:31') "$($c.label): save must be 423 run_window and name 08:31. $($r.Content)"
+            $r = Invoke-Api POST "/api/switch-profile" @{ profile = "japan-osaka"; base = (Get-Base $st) }
+            Assert-True ($r.Status -eq 423) "$($c.label): switch must be 423. $($r.Content)"
+        }
+        $s.Proc.Kill()
+    }
+    Use-Server $main
+    Write-Output "PASS: run window per profile timezone, 08:30 minute included ($($cases.Count) cases)"
+
+    # ---------------------------------------------------------------
+    # Lifetime: several windows share one service. Closing one must not stop
+    # it; a reload must not stop it; closing the last one must.
+    # ---------------------------------------------------------------
+    $headersB = @{ "X-Settings-Token" = $script:token; "X-Settings-Client" = ("b2" * 8) }
+    $r = Invoke-Api POST "/api/ping" $null $headersB
+    Assert-True ($r.Status -eq 200) "second window must register."
     $r = Invoke-Api POST "/api/bye"
-    Assert-True ($r.Status -eq 200) "bye must be accepted."
-    Assert-True ($proc.WaitForExit(20000)) "server must exit shortly after bye."
-    Write-Output "PASS: server exits after the window closes"
+    Assert-True ($r.Status -eq 200 -and $r.Json.openWindows -eq 1) "closing window A must leave 1 open window. $($r.Content)"
+    Start-Sleep -Seconds 9
+    Assert-True (-not $proc.HasExited) "service must keep running while window B is open (closing A must not stop it)."
+    $r = Invoke-Api GET "/api/state" $null $headersB
+    Assert-True ($r.Status -eq 200) "window B must still reach the service after A closed."
+    # A reload is bye + immediate reconnect with the same client id.
+    $null = Invoke-Api POST "/api/bye" $null $headersB
+    $r = Invoke-Api GET "/api/state" $null $headersB
+    Start-Sleep -Seconds 8
+    Assert-True (-not $proc.HasExited -and $r.Status -eq 200) "a reload (bye + reconnect) must not stop the service."
+    $r = Invoke-Api POST "/api/bye" $null $headersB
+    Assert-True ($r.Json.openWindows -eq 0) "closing the last window must leave 0 open windows."
+    Assert-True ($proc.WaitForExit(20000)) "service must exit shortly after the last window closes."
+    Write-Output "PASS: multi-window lifetime (closing one keeps the service, reload keeps it, closing the last stops it)"
+
+    # A window that dies without saying goodbye times out.
+    $lone = Start-TestServer (New-Workspace "timeout-ws") @("-IdleSeconds", "60", "-ClientTimeoutSeconds", "4")
+    Use-Server $lone
+    $null = Get-State
+    Assert-True ($lone.Proc.WaitForExit(25000)) "service must exit after its only window stops pinging (no zombie)."
+    # A service nobody ever connects to exits after IdleSeconds.
+    $unused = Start-TestServer (New-Workspace "unused-ws") @("-IdleSeconds", "3")
+    Assert-True ($unused.Proc.WaitForExit(20000)) "service must exit when no window ever connects."
+    Write-Output "PASS: no zombie service (silent window timeout, never-connected timeout)"
 
     Write-Output ""
     Write-Output "All settings-server tests PASS."
@@ -250,7 +361,7 @@ try {
     exit 0
 }
 finally {
-    if ($proc -and -not $proc.HasExited) { $proc.Kill() }
+    foreach ($p in $procs) { if (-not $p.HasExited) { $p.Kill() } }
     if (Test-Path -LiteralPath $tempRoot) {
 
         Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue

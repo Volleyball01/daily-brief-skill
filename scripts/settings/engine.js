@@ -355,7 +355,73 @@ function createConfigEngine(RULES) {
   return { RULES, CANONICAL_FILES, parseSpans, parseJsonStrict, applyEdit, diffValues, validateConfig, planWrites, isProfilePath, containsProfilePath, getPath, setPath, hasPath, deepEqual, clone, pathLabel };
 }
 
-if (typeof module !== "undefined" && module.exports) module.exports = { createConfigEngine };
-else root.createConfigEngine = createConfigEngine;
+// ---------------------------------------------------------------------
+// Email subject helpers (UI preview only; production formats the subject
+// in send-if-ready.ps1 with .NET DateTime.ToString(email.subject_format)).
+// Dates are plain {y, m, d} so the preview never depends on the browser's
+// own timezone.
+// ---------------------------------------------------------------------
+
+// Calendar date "now" in an IANA timezone (the active profile's timezone),
+// i.e. the date the Daily Brief run would use.
+function todayInZone(tz, nowMs) {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(nowMs == null ? Date.now() : nowMs));
+  const get = (t) => Number((parts.find(p => p.type === t) || {}).value);
+  return { y: get("year"), m: get("month"), d: get("day") };
+}
+
+// .NET custom date format -> text, for the subset the subject uses
+// (y / M / d, quoted literals, backslash escapes).
+function formatNetDate(fmt, date) {
+  const p2 = (n) => String(n).padStart(2, "0");
+  let out = "";
+  for (let i = 0; i < fmt.length;) {
+    const rest = fmt.slice(i);
+    if (rest[0] === "'" || rest[0] === '"') {
+      const q = rest[0]; let j = 1, lit = "";
+      while (j < rest.length && rest[j] !== q) { if (rest[j] === "\\" && j + 1 < rest.length) j++; lit += rest[j]; j++; }
+      out += lit; i += j + 1; continue;
+    }
+    if (rest[0] === "\\" && rest.length > 1) { out += rest[1]; i += 2; continue; }
+    let m;
+    if ((m = /^y+/.exec(rest))) { out += m[0].length <= 2 ? p2(date.y % 100) : String(date.y).padStart(m[0].length, "0"); i += m[0].length; continue; }
+    if ((m = /^M+/.exec(rest))) { out += m[0].length === 1 ? date.m : p2(date.m); i += m[0].length; continue; }
+    if ((m = /^d+/.exec(rest)) && m[0].length <= 2) { out += m[0].length === 1 ? date.d : p2(date.d); i += m[0].length; continue; }
+    out += rest[0]; i++;
+  }
+  return out;
+}
+
+// Email subject = title text + date, in either order.
+const DATE_STYLES = [
+  { id: "full", fmt: "yyyy年MM月dd日" },
+  { id: "iso", fmt: "yyyy-MM-dd" },
+  { id: "short", fmt: "M月d日" }
+];
+function quoteLiteral(s) { return /[A-Za-z\\'"%:/]/.test(s) ? "'" + s.replace(/\\/g, "\\\\").replace(/'/g, "\\'") + "'" : s; }
+function unquoteLiteral(s) { const m = /^'((?:[^'\\]|\\.)*)'$/.exec(s); return m ? m[1].replace(/\\(.)/g, "$1") : s; }
+function buildSubject(m) {
+  const style = DATE_STYLES.find(s => s.id === m.style) || DATE_STYLES[0];
+  const lit = quoteLiteral(m.text.trim());
+  return m.pos === "before" ? style.fmt + " " + lit : lit + " " + style.fmt;
+}
+function parseSubject(fmt) {
+  for (const s of DATE_STYLES) {
+    for (const pos of ["before", "after"]) {
+      let raw = null;
+      if (pos === "before" && fmt.startsWith(s.fmt + " ")) raw = fmt.slice(s.fmt.length + 1);
+      if (pos === "after" && fmt.endsWith(" " + s.fmt)) raw = fmt.slice(0, -s.fmt.length - 1);
+      if (raw == null) continue;
+      const m = { text: unquoteLiteral(raw), style: s.id, pos };
+      if (m.text.trim() && buildSubject(m) === fmt) return m;
+    }
+  }
+  return null;
+}
+
+const subjectTools = { todayInZone, formatNetDate, DATE_STYLES, buildSubject, parseSubject };
+
+if (typeof module !== "undefined" && module.exports) module.exports = { createConfigEngine, subjectTools };
+else { root.createConfigEngine = createConfigEngine; root.subjectTools = subjectTools; }
 
 })(typeof window !== "undefined" ? window : globalThis);

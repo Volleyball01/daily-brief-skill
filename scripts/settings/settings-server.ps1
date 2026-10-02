@@ -39,11 +39,25 @@
   Write {port, token, url} as JSON to this file once listening (tests).
 
 .PARAMETER IdleSeconds
-  Exit after this many seconds without any request. The window pings every
-  20 s while open. Default 180.
+  Exit if no settings window connects within this many seconds of starting.
+  Default 180.
+
+.PARAMETER ClientTimeoutSeconds
+  A window that has not pinged for this long counts as gone (crashed or
+  killed without saying goodbye). Windows ping every 15 s; browsers may slow
+  timers in hidden windows to about once a minute. Default 180.
 
 .PARAMETER SkipRunWindowCheck
   Tests only: allow writes inside the 08:00-08:30 run window.
+
+.PARAMETER ClockUtc
+  Tests only: pretend the current UTC time is this ISO-8601 instant when
+  evaluating the run window.
+
+Lifetime: every settings window sends its own client id. The server exits a
+few seconds after the last open window closes (or times out), so closing one
+of several windows never takes the service away from the others, and a
+reload (goodbye + immediate reconnect) does not stop it.
 #>
 
 param(
@@ -52,7 +66,9 @@ param(
     [switch]$NoBrowser,
     [string]$ReadyFile = "",
     [int]$IdleSeconds = 180,
-    [switch]$SkipRunWindowCheck
+    [int]$ClientTimeoutSeconds = 180,
+    [switch]$SkipRunWindowCheck,
+    [string]$ClockUtc = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -143,7 +159,15 @@ function Get-ActiveSettings {
     return $brief
 }
 
-# Daily run window 08:00-08:30 in the active config timezone (SKILL.md).
+# Daily run window in the active config timezone (SKILL.md: 08:00-08:30).
+# The window includes the whole 08:30 minute: the 08:30 recovery job
+# (scripts/recover-daily-brief.ps1) reads config when it starts, so writes are
+# allowed again from 08:31.
+function Get-UtcNow {
+    if ($ClockUtc) { return [DateTimeOffset]::Parse($ClockUtc, [Globalization.CultureInfo]::InvariantCulture).UtcDateTime }
+    return [DateTime]::UtcNow
+}
+
 function Get-RunWindow {
     $zoneId = ""
     try {
@@ -151,7 +175,7 @@ function Get-RunWindow {
         $zoneId = [string]$cfg.validator_timezone_id
         if ([string]::IsNullOrWhiteSpace($zoneId)) { $zoneId = [string]$cfg.timezone }
         $tz = [TimeZoneInfo]::FindSystemTimeZoneById($zoneId)
-        $now = [TimeZoneInfo]::ConvertTimeFromUtc([DateTime]::UtcNow, $tz)
+        $now = [TimeZoneInfo]::ConvertTimeFromUtc((Get-UtcNow), $tz)
     }
     catch {
         return [ordered]@{ known = $false; inWindow = $false; localTime = ""; zone = $zoneId }
@@ -184,7 +208,7 @@ function Test-Base {
 function Test-RunWindowBlocked {
     $w = Get-RunWindow
     if ($w.inWindow -and -not $SkipRunWindowCheck) {
-        return (New-Result 423 ([ordered]@{ ok = $false; code = "run_window"; message = "现在是 $($w.localTime)（$($w.zone)），Daily Brief 正在 08:00–08:30 运行窗口内。为了不影响今天的简报，请 08:30 之后再修改。" }))
+        return (New-Result 423 ([ordered]@{ ok = $false; code = "run_window"; message = "现在是 $($w.localTime)（$($w.zone)），在 Daily Brief 每日运行时段 08:00–08:30 内（含 08:30 兜底检查启动的这一分钟）。为了不影响今天的简报，请 08:31 之后再保存或切换。" }))
     }
     return $null
 }
@@ -210,12 +234,27 @@ function Get-State {
 
 function Get-Health {
     $config = Invoke-Validator $ConfigRoot
+    # This one the settings window is authoritative for: exit 1 = a real
+    # inconsistency in config/; anything else = the check itself did not run.
+    $config.status = if ($config.ok) { "ok" } elseif ($config.exitCode -eq 1) { "error" } else { "unknown" }
 
+    # What this settings process can see of the machine-local runtime. It is
+    # not authoritative for the Daily Brief jobs (they may run in another
+    # process context), so problems are reported as "unknown" / "attention",
+    # never as "Daily Brief is broken".
+    #   ok        resolved
+    #   unknown   runtime.local.json not visible from this process
+    #   attention visible but rejected (invalid content, missing data_root, no email tool, ...)
     $runtime = [ordered]@{}
     foreach ($stage in @("core", "sender")) {
         $out = @(& pwsh -NoProfile -File $Resolver -Stage $stage 2>&1 | ForEach-Object { [string]$_ })
-        $ok = ($LASTEXITCODE -eq 0)
-        $runtime[$stage] = [ordered]@{ ok = $ok; message = $(if ($ok) { "" } else { (@($out | Where-Object { $_ -match 'RUNTIME_CONFIG_ERROR' }) + $out)[0] }) }
+        $code = $LASTEXITCODE
+        $message = if ($code -eq 0) { "" } else { [string](@($out | Where-Object { $_ -match 'RUNTIME_CONFIG_ERROR' }) + $out + "")[0] }
+        $status = if ($code -eq 0) { "ok" }
+            elseif ($message -match 'runtime config not found|cannot determine the user config directory') { "unknown" }
+            elseif ($stage -eq "sender" -and $runtime.core.status -ne "ok") { "unknown" }
+            else { "attention" }
+        $runtime[$stage] = [ordered]@{ ok = ($code -eq 0); status = $status; message = $message }
     }
 
     $git = $null
@@ -488,15 +527,29 @@ if ($ReadyFile) { [IO.File]::WriteAllText($ReadyFile, $info, $Utf8NoBom) }
 Write-Host "Daily Brief 设置正在运行（仅本机 127.0.0.1:$Port）。关闭设置窗口后会自动退出。"
 if (-not $NoBrowser) { Open-AppWindow $Url }
 
+# Open windows: client id -> last request time. A window registers with any
+# API call carrying X-Settings-Client and leaves with /api/bye.
+$Clients = @{}
+$everConnected = $false
+$startedAt = Get-Date
 $lastSeen = Get-Date
-$byeAt = $null
+$GraceSeconds = 6   # lets a reloading window (bye, then reconnect) keep the service
+
+function Test-ShouldExit {
+    $now = Get-Date
+    foreach ($id in @($Clients.Keys)) {
+        if (($now - $Clients[$id]).TotalSeconds -gt $ClientTimeoutSeconds) { $Clients.Remove($id) }
+    }
+    if ($Clients.Count -gt 0) { return $false }
+    if ($everConnected) { return (($now - $lastSeen).TotalSeconds -gt $GraceSeconds) }
+    return (($now - $startedAt).TotalSeconds -gt $IdleSeconds)
+}
+
 try {
     while ($true) {
         if (-not $listener.Pending()) {
             Start-Sleep -Milliseconds 40
-            $idle = ((Get-Date) - $lastSeen).TotalSeconds
-            if ($byeAt -and $idle -gt 6) { break }
-            if ($idle -gt $IdleSeconds) { break }
+            if (Test-ShouldExit) { break }
             continue
         }
         $client = $listener.AcceptTcpClient()
@@ -515,7 +568,9 @@ try {
 
             if ($req.Path.StartsWith("/api/")) {
                 if ([string]$req.Headers["x-settings-token"] -cne $Token) { Send-Json $stream 403 @{ ok = $false; message = "forbidden" }; continue }
-                $byeAt = $null
+                $clientId = [string]$req.Headers["x-settings-client"]
+                if ($clientId -notmatch '^[0-9a-f]{16,64}$') { $clientId = "" }
+                if ($clientId) { $Clients[$clientId] = Get-Date; $everConnected = $true }
                 $body = $null
                 if ($req.Method -eq "POST" -and $req.Body) {
                     try { $body = $req.Body | ConvertFrom-Json -AsHashtable }
@@ -529,7 +584,7 @@ try {
                         "POST /api/save" { Invoke-Save $body }
                         "POST /api/switch-profile" { Invoke-Switch $body }
                         "POST /api/ping" { New-Result 200 @{ ok = $true } }
-                        "POST /api/bye" { $byeAt = Get-Date; New-Result 200 @{ ok = $true } }
+                        "POST /api/bye" { if ($clientId) { $Clients.Remove($clientId) }; New-Result 200 ([ordered]@{ ok = $true; openWindows = $Clients.Count }) }
                         default { New-Result 404 @{ ok = $false; message = "not found" } }
                     }
                 }
@@ -537,6 +592,7 @@ try {
                     $result = New-Result 500 ([ordered]@{ ok = $false; code = "server_error"; message = "设置服务内部错误：$($_.Exception.Message)" })
                 }
                 Send-Json $stream $result.Status $result.Body
+                Write-Host ("{0:HH:mm:ss} {1} {2} -> {3} (open windows: {4})" -f (Get-Date), $req.Method, $req.Path, $result.Status, $Clients.Count)
                 continue
             }
 
