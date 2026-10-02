@@ -88,7 +88,7 @@ Three switchable profiles live under `config/profiles/` (`japan-osaka`, `china-h
 pwsh -File .\scripts\switch-profile.ps1 -Profile china-home
 ```
 
-Run outside the daily 08:00–08:30 window (measured in the active config timezone). `switch-profile.ps1` is a manual, low-frequency operation: never run it concurrently (two simultaneous switches can overwrite each other mid-swap); run one switch at a time and let it finish. Only `profile.*`, `timezone`, `validator_timezone_id`, and `weather.locations[]` differ between profiles; the switch is verified byte-for-byte against the snapshot and rolls back on failure.
+Run outside the daily run window, `schedule.collector` through the whole `schedule.recovery` minute (default 08:00–08:30, measured in the active config timezone). `switch-profile.ps1` is a manual, low-frequency operation: never run it concurrently (two simultaneous switches can overwrite each other mid-swap); run one switch at a time and let it finish. Only `profile.*`, `timezone`, `validator_timezone_id`, and `weather.locations[]` differ between profiles; the switch is verified byte-for-byte against the snapshot and rolls back on failure.
 
 ## Daily Brief 设置（Issue #18）
 
@@ -97,8 +97,8 @@ Run outside the daily 08:00–08:30 window (measured in the active config timezo
 窗口分四页：
 
 - **日常设置**：当前环境（`japan-osaka` / `china-home` / `china-suzhou`）一键切换；「每天早上你会收到」用人话列出简报内容，并可以直接改常用项：每天新闻条数，深度阅读、自动发送邮件、兜底检查三个开关。
-- **偏好设置**：新闻（目标 / 最多条数、当天 / 近期时效、旧闻不再入选的天数、地区优先顺序、优先来源）、深度阅读（每天 / 最多篇数、优先时效、不重复推荐天数）、邮件标题（预览按当前环境时区的「今天」）、每天四个阶段的运行时间、当前环境的天气附近参考地名。每项说明会影响什么，以及是「所有环境通用」还是「仅当前环境」。
-- **工程状态**：Environment Doctor（`/api/doctor`，`daily-brief/doctor@1`）的结果，按「运行必需 / 可选能力 / 已安装的 Agent 工具（事实记录）」分组，四级状态：正常 / 需要注意 / 无法确认 / 异常。每个不正常的项写明原因和下一步，可以「复制给 Agent」；可选能力缺失不会让页面显示 Daily Brief 坏了，「无法确认」只表示设置窗口这个进程看不到。下方是配置里记录的 Agent 分工、发送门禁、设置备份和 `config/` 的 Git 状态。
+- **偏好设置**：新闻（目标 / 最多条数、当天 / 近期时效、旧闻不再入选的天数、地区的顺序与名称（可改名、添加、删除）、优先来源）、深度阅读（每天 / 最多篇数、优先时效、不重复推荐天数）、邮件标题（预览按当前环境时区的「今天」）、每天四个阶段的运行时间、当前环境的天气附近参考地名。每项说明会影响什么，以及是「所有环境通用」还是「仅当前环境」。
+- **工程状态**：Environment Doctor（`/api/doctor`，`daily-brief/doctor@1`）的结果，按「运行必需 / 可选能力 / 已安装的 Agent 工具（事实记录）」分组，四级状态：正常 / 需要注意 / 无法确认 / 异常。每个不正常的项写明原因和下一步，可以「复制给 Agent」；可选能力缺失不会让页面显示 Daily Brief 坏了，「无法确认」只表示设置窗口这个进程看不到。下方「运行与保存」说明：简报由你在 Agent 平台上建立的任务运行（窗口看不到、也不显示具体是哪个 Agent；config 里的 `main_controller` / `recovery.agent_id` 只是记录，不决定由谁运行）、写作方式和发送门禁、每次保存前自动做的设置备份（`config/.backup/`），以及 `config/` 是否有未提交到 Git 的改动（窗口保存不会自动提交）。
 - **部署与 Agent**：两种运行方式（见下）和「让 Agent 帮我…」：初次部署、调整复杂设置、排查环境问题、同步定时任务、适配到其他系统。
 
 窗口只开放已登记在 `scripts/settings/config-rules.json` → `preferences`、并且运行流程真的读取的偏好（Issue #37 config authority）：每个控件改的就是 prompts / 脚本读取的那个键，保存时写入它所在的全部 canonical 和全部 Profile 快照（`news.count_max` 会同时写入必须与它相等的 `news.selection_policy.expansion.max_count`）。`news.count_min` / `deep_reading.count_min` 不开放（流程只定义了 0 的含义），搜索预算等运行参数不开放，也不提供 raw JSON 编辑。

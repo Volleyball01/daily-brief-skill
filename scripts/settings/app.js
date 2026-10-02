@@ -295,7 +295,7 @@ function settingDefs() {
     pref("news.timeliness.current_hours", "当天新闻的时间范围", hoursLabel),
     pref("news.timeliness.recent_hours", "近期新闻的时间范围", hoursLabel),
     pref("news.timeliness.hard_expiry_days", "旧闻不再入选", unit("天")),
-    pref("news.region_order", "新闻地区优先顺序", v => (v || []).join(" → ")),
+    pref("news.region_order", "新闻地区（顺序与名称）", v => (v || []).join(" → ")),
     pref("news.preferred_sources", "优先参考的新闻来源", v => list(v, "（空）")),
     pref("deep_reading.enabled", "深度阅读", onOff),
     pref("deep_reading.count_target", "深度阅读每天篇数", unit("篇")),
@@ -685,9 +685,9 @@ function renderPrefs() {
         ["当天新闻", stepper(defs["news.timeliness.current_hours"], { min: 1, max: 72, step: 6, unit: "小时内", label: "当天新闻的时间范围" }), "优先入选"],
         ["近期新闻", stepper(defs["news.timeliness.recent_hours"], { min: 1, max: 336, step: 12, unit: "小时内", label: "近期新闻的时间范围" }), "仍可入选，同等重要时排在当天新闻之后"],
         ["旧闻不再入选", stepper(defs["news.timeliness.hard_expiry_days"], { min: 1, max: 30, unit: "天后", label: "旧闻不再入选的天数" }), "超过这么久没有新进展就排除"])),
-    prefBlock(defs["news.region_order"], "新闻地区优先顺序",
-      "排在前两位的地区如果当天一条新闻都没找到，会额外补搜一次。拖动或用箭头调整顺序。",
-      scopeAll(), orderList("region", readSetting(defs["news.region_order"], "draft") || [], v => writeSetting(defs["news.region_order"], v))),
+    prefBlock(defs["news.region_order"], "新闻地区",
+      "简报按这些地区平衡新闻，排在前两位的地区如果当天一条新闻都没找到，会额外补搜一次。拖动或用箭头调整顺序；点地区名可以改名，也可以添加或删除地区。地区名只用于排序和补搜判断，不会改动搜索词。",
+      scopeAll(), orderList("region", readSetting(defs["news.region_order"], "draft") || [], v => writeSetting(defs["news.region_order"], v), { editable: true, addPlaceholder: "添加地区，回车确认" })),
     prefBlock(defs["news.preferred_sources"], "优先参考的新闻来源",
       "采集新闻时优先从这些媒体核实；名单之外的可靠来源仍然可以入选。",
       scopeAll(), chipEditor("sources", readSetting(defs["news.preferred_sources"], "draft") || [], v => writeSetting(defs["news.preferred_sources"], v), "添加媒体，回车确认")));
@@ -750,8 +750,39 @@ function renderPrefs() {
     section("天气", null, weatherCard));
 }
 
-function orderList(id, items, onChange) {
+// Reorderable list. With opt.editable: names can be renamed in place
+// (click the name), removed (at least one stays) and added. Blank and
+// duplicate names are refused here; the config rules check them again.
+function orderList(id, items, onChange, opt) {
+  opt = opt || {};
   const ol = el("ol", { class: "order", "aria-label": "拖动排序" });
+  const hint = el("div", { class: "hint", "aria-live": "polite" });
+  const taken = (v, except) => items.some((x, n) => n !== except && x.trim().toLowerCase() === v.toLowerCase());
+  const rename = (i, raw) => {
+    const v = raw.trim();
+    if (v === items[i]) return true;
+    if (!v) { hint.textContent = "地区名不能为空。"; return false; }
+    if (taken(v, i)) { hint.textContent = "「" + v + "」已经在列表里了。"; return false; }
+    const next = items.slice(); next[i] = v; onChange(next);
+    return true;
+  };
+  const editName = (i, span) => {
+    const input = el("input", { class: "name-in", id: id + "-name-" + i, type: "text", maxlength: "20", value: items[i], "aria-label": "修改地区名 " + items[i] });
+    let done = false;
+    const finish = (commit) => {
+      if (done) return;
+      done = true;
+      if (commit && !rename(i, input.value)) { done = false; input.focus(); return; }
+      if (!commit || input.value.trim() === items[i]) input.replaceWith(span);
+    };
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); finish(true); }
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); hint.textContent = ""; finish(false); }
+    });
+    input.addEventListener("blur", () => finish(true));
+    span.replaceWith(input);
+    input.focus(); input.select();
+  };
   let from = -1;
   const move = (a, b) => {
     if (b < 0 || b >= items.length || a === b) return;
@@ -762,13 +793,18 @@ function orderList(id, items, onChange) {
   };
   const clear = () => ol.querySelectorAll("li").forEach(x => x.classList.remove("drop-before", "drop-after"));
   items.forEach((name, i) => {
+    const nameNode = opt.editable
+      ? el("button", { class: "name name-btn", type: "button", id: id + "-rename-" + i, title: "点击改名", "aria-label": "修改地区名 " + name })
+      : el("span", { class: "name" }, name);
+    if (opt.editable) { nameNode.textContent = name; nameNode.addEventListener("click", () => editName(i, nameNode)); }
     const li = el("li", { draggable: "true" },
       el("span", { class: "rank" }, i + 1),
       el("span", { class: "grip", svg: ICON.grip, "aria-hidden": "true" }),
-      el("span", { class: "name" }, name),
+      nameNode,
       el("span", { class: "moves" },
         el("button", { class: "iconbtn", type: "button", id: id + "-up-" + i, title: "上移", "aria-label": name + " 上移", disabled: i === 0, svg: ICON.up, onclick: () => move(i, i - 1) }),
-        el("button", { class: "iconbtn", type: "button", id: id + "-down-" + i, title: "下移", "aria-label": name + " 下移", disabled: i === items.length - 1, svg: ICON.down, onclick: () => move(i, i + 1) })));
+        el("button", { class: "iconbtn", type: "button", id: id + "-down-" + i, title: "下移", "aria-label": name + " 下移", disabled: i === items.length - 1, svg: ICON.down, onclick: () => move(i, i + 1) }),
+        opt.editable ? el("button", { class: "iconbtn danger", type: "button", id: id + "-remove-" + i, title: items.length > 1 ? "删除" : "至少保留一个地区", "aria-label": "删除 " + name, disabled: items.length <= 1, svg: ICON.x, onclick: () => onChange(items.filter((_, n) => n !== i)) }) : null));
     const after = (e) => { const r = li.getBoundingClientRect(); return e.clientY > r.top + r.height / 2; };
     li.addEventListener("dragstart", (e) => { from = i; li.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(i)); });
     li.addEventListener("dragend", () => { li.classList.remove("dragging"); clear(); });
@@ -782,7 +818,18 @@ function orderList(id, items, onChange) {
     });
     ol.append(li);
   });
-  return ol;
+  if (!opt.editable) return ol;
+  const add = el("input", { class: "text-in", id: id + "-add", type: "text", maxlength: "20", placeholder: opt.addPlaceholder || "添加，回车确认", "aria-label": opt.addPlaceholder || "添加" });
+  add.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const v = add.value.trim();
+    if (!v) return;
+    if (taken(v, -1)) { hint.textContent = "「" + v + "」已经在列表里了。"; return; }
+    onChange(items.concat([v]));
+  });
+  add.addEventListener("input", () => { hint.textContent = ""; });
+  return el("div", null, ol, el("div", { class: "order-add" }, add), hint);
 }
 
 function chipEditor(id, items, onChange, placeholder) {
@@ -931,27 +978,30 @@ function renderEng() {
     el("span", { class: "d" }, desc)));
   const h = S.health, cfgLv = configLevel();
   if (cfgLv && cfgLv !== "ok") info(cfgLv, "配置一致性", cfgLv === "err" ? "发现 " + h.config.issues.length + " 个问题，保存和切换环境已暂停。详情见上方环境检查的「配置一致性」。" : "校验没能完成，暂时无法确认配置是否一致，因此保存和切换环境暂停。", LEVEL_WORD[cfgLv]);
+  // Who runs the brief is decided by the scheduled tasks on the user's Agent
+  // platform, which this window cannot see. The agent ids recorded in config
+  // (main_controller / recovery.agent_id) do not route anything, so they are
+  // not shown: only behavior the config really controls is described here.
   const br = S.orig[BRIEF] || {}, rt = S.orig[RUNTIME] || {};
-  if (!S.loadError && br.main_controller) {
+  info("info", "谁来运行", "每天由你在 Agent 平台上建立的定时任务运行（一次完整运行或四阶段，见「部署与 Agent」）。设置窗口看不到是哪个 Agent 或模型在运行；Daily Brief 也不依赖某个特定的 Agent。");
+  if (!S.loadError && S.engine && br.writer_pipeline) {
     const E = S.engine;
-    const mc = br.main_controller, wp = br.writer_pipeline || {}, rc = br.recovery || {};
-    const writer = wp.mode === "pipeline"
-      ? "写作 Agent 链（" + [wp.primary_writer && wp.primary_writer.agent_name, wp.fallback_writer && wp.fallback_writer.agent_name, "主控"].filter(Boolean).join(" → ") + "）"
-      : "由主控直接写作";
-    info("info", "Agent 分工（配置记录）", "主控：" + (mc.agent_name || mc.agent_id) + " · 写作：" + writer + (rc.agent_id ? " · 兜底检查：" + rc.agent_id : "") + "。实际由哪个 Agent 运行，取决于你在运行平台上建立的任务。");
+    info("info", "写作方式", E.getPath(br, ["writer_pipeline", "mode"]) === "pipeline"
+      ? "写作阶段按配置依次调用写作子 Agent，都失败时由运行这个阶段的 Agent 自己写。"
+      : "写作阶段由运行它的 Agent 直接写成简报，不另外启动写作子 Agent。");
     const selfCheck = E.getPath(rt, ["self_check", "required"]) !== false;
     const reviewer = E.getPath(br, ["reviewer", "required"]) === true;
-    info("info", "发送门禁", "格式校验（validator）通过" + (selfCheck ? "、主控自检通过" : "") + "，才会发送邮件。" + (reviewer ? "另需审稿 Agent 通过。" : "日常不使用阻塞式审稿 Agent。"));
+    info("info", "发送门禁", "格式校验（validator）通过" + (selfCheck ? "、运行的 Agent 完成发送前自检" : "") + "，才会发送邮件。" + (reviewer ? "另需审稿 Agent 通过。" : "日常不使用阻塞式审稿。"));
   }
   if (h && !h.error) {
     const b = h.backups;
-    info("info", "设置备份", b.count ? "已有 " + b.count + " 份，最近一次 " + b.latest.replace(/^(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})(\d{2}).*$/, "$1 $2:$3") + "。保存在 config/.backup/，可以随时清理。" : "还没有备份；第一次保存时会自动创建。");
-    if (h.git) info("info", "Git 记录", h.git.changedFiles ? "config/ 有 " + h.git.changedFiles + " 个文件的改动还没提交到 Git。确认没问题后，可以让 Agent 帮你提交。" : "config/ 与 Git 记录一致。");
+    info("info", "设置备份", "每次在这个窗口保存前，会把要改动的配置文件先复制一份到 config/.backup/<时间>/；保存失败时自动从这里恢复，也可以用它找回以前的设置。" + (b.count ? "目前有 " + b.count + " 份，最近一次 " + b.latest.replace(/^(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})(\d{2}).*$/, "$1 $2:$3") + "。不进入 Git，可以随时清理。" : "还没有备份，第一次保存时会自动创建。"));
+    if (h.git) info("info", "Git 记录", "这个窗口保存只改文件，不会自动提交到 Git。" + (h.git.changedFiles ? "现在 config/ 有 " + h.git.changedFiles + " 个文件改过但还没提交；需要同步到其他电脑或留存历史时，可以让 Agent 帮你提交。" : "现在 config/ 没有未提交的改动。"));
   }
 
   p.append(
     section("运行环境", "这台电脑能否运行 Daily Brief：正常 / 需要注意 / 无法确认 / 异常。", envCard),
-    section("简报怎么产生", "配置里记录的分工和门禁，以及设置窗口自己的备份。", el("div", { class: "card" }, el("ul", { class: "checks" }, items))));
+    section("运行与保存", "简报由谁运行、按什么门禁发送，以及这个窗口保存设置时的备份和 Git 状态。", el("div", { class: "card" }, el("ul", { class: "checks" }, items))));
 }
 
 // ---------------------------------------------------------------

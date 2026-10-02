@@ -44,6 +44,9 @@ function read(rel) { const text = fs.readFileSync(path.join(ws, rel), "utf8"); r
   try { E.setPreference({}, "news.query_limit", 1); } catch (e) { threw = true; }
   assert(threw, "setPreference must refuse a run parameter");
   assert(!/raw json|JSON 编辑|textarea class="json/i.test(appSrc), "no raw JSON editing mode");
+  // Which Agent runs the brief is decided by the user's platform tasks; the
+  // agent ids recorded in config route nothing and must not be presented as fact.
+  assert(!/main_controller|agent_name|"recovery", "agent_id"|recovery\.agent_id\b(?! do not)/.test(appSrc.replace(/^\s*\/\/.*$/gm, "")), "app.js must not show the agent ids recorded in config as who runs the brief");
   pass("controls = registered window-editable preferences (" + used.length + "); run parameters and window=false items not offered");
 }
 
@@ -78,6 +81,11 @@ const plan = () => E.planWrites(wsModel, Object.fromEntries([BRIEF, RUNTIME].map
   setPref("send_if_ready.enabled", false);
   setPref("recovery.enabled", false);
   setPref("email.subject_format", "'UI Test' yyyy-MM-dd");
+  // region list: rename one, drop the last, add a new one (names are free labels)
+  const regions = n.region_order.slice(0, -1);
+  regions[1] = regions[1] + "（测试改名）";
+  regions.push("欧洲");
+  setPref("news.region_order", regions);
   for (const k of ["collector", "writer_sender", "supervisor", "recovery"]) setPref("schedule." + k, shift(sch[k], 60));
 
   // linked: expansion.max_count follows count_max in every file carrying it
@@ -98,6 +106,7 @@ const plan = () => E.planWrites(wsModel, Object.fromEntries([BRIEF, RUNTIME].map
     assert(v.news.count_target === n.count_target + 1 && v.news.selection_policy.expansion.max_count === n.count_max + 2, w.rel + " must carry the new news counts");
     assert(v.schedule.collector === shift(sch.collector, 60), w.rel + " must carry the new schedule");
     assert(v.deep_reading.enabled === false && v.send_if_ready.enabled === false, w.rel + " must carry the switches");
+    assert(JSON.stringify(v.news.region_order) === JSON.stringify(regions), w.rel + " must carry the renamed / added / removed regions");
     if (w.rel.endsWith(BRIEF)) assert(v.recovery.enabled === false, w.rel + " must carry recovery.enabled=false");
     fs.writeFileSync(path.join(ws, w.rel), w.newText);
   }

@@ -351,3 +351,10 @@ details.preview { margin: 4px 0 10px; font-size: 13px; color: var(--muted); }
 details.preview summary { cursor: pointer; }
 .prompt-preview { max-height: 260px; overflow: auto; white-space: pre-wrap; word-break: break-word; background: var(--surface-2); border-radius: 8px; padding: 10px 12px; margin: 6px 0 0; color: var(--ink-2); font: 12px/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace; }
 .copy-buffer { position: fixed; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; }
+.order .name-btn { flex: 1; text-align: left; border: 0; background: transparent; padding: 2px 6px; margin-left: -6px; border-radius: 6px; font-weight: 500; }
+.order .name-btn:hover { background: var(--surface); }
+.order .name-in { flex: 1; min-width: 0; border: 1px solid var(--accent); background: var(--surface); border-radius: 6px; padding: 2px 6px; font-weight: 500; }
+.order .name-in:focus { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.iconbtn.danger:hover:not(:disabled) { background: var(--err-soft); color: var(--err); }
+.order-add { margin-top: 8px; max-width: 420px; }
+.order-add .text-in { max-width: 100%; }
