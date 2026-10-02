@@ -1,19 +1,21 @@
 param()
 
-# Issue #18 — config panel contract tests.
+# Issue #18 — config rules + settings window static contract.
 #
-# scripts/config-panel.html carries the validation rules (JSON block
-# id="config-rules"); scripts/validate-config.ps1 evaluates the same rules.
-# These tests run the CLI validator against a temp copy of config/ with
-# targeted mutations, and check the panel file's static contract.
-# Browser-side behaviour (edit/save/backup) is covered by the manual
-# checklist in README「配置面板」.
+# scripts/settings/config-rules.json is the single copy of the validation
+# rules; scripts/validate-config.ps1 evaluates them from the command line and
+# scripts/settings/engine.js in the settings window. These tests run the CLI
+# validator against a temp copy of config/ with targeted mutations, and check
+# the settings window's static contract. The write path (save / backup /
+# rollback / profile switch) is covered by tests/test-settings-server.ps1,
+# the browser engine by tests/test-settings-engine.ps1.
 
 $ErrorActionPreference = "Stop"
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $validator = Join-Path $repoRoot "scripts/validate-config.ps1"
-$panel = Join-Path $repoRoot "scripts/config-panel.html"
+$settingsDir = Join-Path $repoRoot "scripts/settings"
+$rulesFile = Join-Path $settingsDir "config-rules.json"
 $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ("daily-brief-config-panel-" + [guid]::NewGuid().ToString("N"))
 
@@ -77,12 +79,9 @@ try {
     New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
 
     # ---------------------------------------------------------------
-    # Static contract of the panel file
+    # Static contract of the rules file and the settings window
     # ---------------------------------------------------------------
-    $html = [IO.File]::ReadAllText($panel, $utf8NoBom)
-    $m = [regex]::Match($html, '<script type="application/json" id="config-rules">(.*?)</script>', 'Singleline')
-    Assert-True $m.Success "config-panel.html must embed the rules block."
-    $rules = $m.Groups[1].Value | ConvertFrom-Json -AsHashtable
+    $rules = [IO.File]::ReadAllText($rulesFile, $utf8NoBom) | ConvertFrom-Json -AsHashtable
     $allRules = @($rules.rule_sets.Values | ForEach-Object { $_ })
     $ids = @($allRules | ForEach-Object { $_.id })
     Assert-True ($ids.Count -eq @($ids | Sort-Object -Unique).Count) "rule ids must be unique."
@@ -90,10 +89,22 @@ try {
     foreach ($r in $allRules) { Assert-True ($r.kind -in $knownKinds) "rule $($r.id) has unknown kind $($r.kind)." }
     foreach ($name in @($brief, $runtime)) { Assert-True ($rules.files.Contains($name)) "rules must cover $name." }
     Assert-True (@($rules.profile_paths) -join "," -eq "profile,timezone,validator_timezone_id,weather.locations") "profile_paths must match SKILL.md Profile Switching (profile.*, timezone, validator_timezone_id, weather.locations[])."
-    Assert-True (-not ($html -match '<script[^>]+src=|<link[^>]+href=|@import|https?://')) "config-panel.html must be self-contained (no external scripts, styles or URLs)."
-    Assert-True ($html -match 'config/\.backup/') "panel must back up into config/.backup/."
-    Assert-True ($html -match 'createWritable') "panel must write through the File System Access API."
-    Write-Output "PASS: panel static contract"
+    foreach ($f in @("index.html", "app.js", "app.css", "engine.js")) {
+        $src = [IO.File]::ReadAllText((Join-Path $settingsDir $f), $utf8NoBom)
+        Assert-True (-not ($src -match 'https?://|//cdn|@import')) "scripts/settings/$f must not load anything from the network."
+    }
+    $index = [IO.File]::ReadAllText((Join-Path $settingsDir "index.html"), $utf8NoBom)
+    foreach ($ref in @([regex]::Matches($index, '(?:src|href)="([^"]+)"') | ForEach-Object { $_.Groups[1].Value })) {
+        Assert-True (Test-Path -LiteralPath (Join-Path $settingsDir $ref) -PathType Leaf) "index.html references missing file $ref."
+    }
+    $serverSrc = [IO.File]::ReadAllText((Join-Path $settingsDir "settings-server.ps1"), $utf8NoBom)
+    Assert-True ($serverSrc -match '\[Net\.IPAddress\]::Loopback') "settings server must listen on loopback only."
+    Assert-True ($serverSrc -match '\.backup' -and $serverSrc -match 'switch-profile\.ps1' -and $serverSrc -match 'validate-config\.ps1') "settings server must back up into config/.backup/, switch through switch-profile.ps1 and validate with validate-config.ps1."
+    $launcher = Join-Path $repoRoot "Daily Brief 设置.cmd"
+    Assert-True (Test-Path -LiteralPath $launcher -PathType Leaf) "project-level launcher 'Daily Brief 设置.cmd' must exist."
+    Assert-True ([IO.File]::ReadAllText($launcher, $utf8NoBom) -match 'scripts\\settings\\settings-server\.ps1') "launcher must start scripts/settings/settings-server.ps1."
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $repoRoot "scripts/config-panel.html"))) "the Phase 1 JSON field panel must stay removed (Issue #18: no raw JSON mode)."
+    Write-Output "PASS: settings window static contract"
 
     $ignored = & git -C $repoRoot check-ignore "config/.backup/2026-10-01-120000/daily-brief.config.json.2026-10-01-120000.bak" 2>$null
     Assert-True ($LASTEXITCODE -eq 0 -and $ignored) "config/.backup/ must be gitignored."
@@ -206,7 +217,7 @@ try {
     # ---------------------------------------------------------------
     # Usage errors
     # ---------------------------------------------------------------
-    $r = Invoke-Validator @("-RulesPath", (Join-Path $tempRoot "missing.html"))
+    $r = Invoke-Validator @("-RulesPath", (Join-Path $tempRoot "missing.json"))
     Assert-True ($r.ExitCode -eq 2 -and $r.Output -match "USAGE_ERROR") "missing rules file must exit 2."
     $r = Invoke-Validator @("-ConfigPath", (Join-Path $repoRoot "runtime.local.example.json"))
     Assert-True ($r.ExitCode -eq 2) "unknown file kind must exit 2 (no silent pass)."

@@ -3,10 +3,12 @@
   Validate daily-brief configs with the same rules the config panel uses.
 
 .DESCRIPTION
-  Issue #18. The validation rules live in ONE place: the JSON block
-  <script type="application/json" id="config-rules"> inside
-  scripts/config-panel.html. The panel evaluates them in the browser; this
-  script evaluates the same rules from the command line / tests.
+  Issue #18. The validation rules live in ONE place:
+  scripts/settings/config-rules.json. The settings UI evaluates them in the
+  browser (scripts/settings/engine.js) for instant feedback; this script
+  evaluates the same rules from the command line, from tests, and as the
+  authority the settings server (scripts/settings/settings-server.ps1) runs
+  before and after every write.
 
   Default (workspace) mode validates config/:
     - both canonical configs (daily-brief.config.json, daily-runtime.config.json)
@@ -33,7 +35,7 @@
   daily-runtime.config.json. Default: the file name of -ConfigPath.
 
 .PARAMETER RulesPath
-  HTML file carrying the rules block. Default: <repo>/scripts/config-panel.html.
+  Rules JSON file. Default: <repo>/scripts/settings/config-rules.json.
 
 .EXAMPLE
   pwsh -NoProfile -File scripts/validate-config.ps1
@@ -66,22 +68,19 @@ $OutputEncoding = $Utf8NoBom
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 if ([string]::IsNullOrWhiteSpace($ConfigRoot)) { $ConfigRoot = Join-Path $repoRoot "config" }
-if ([string]::IsNullOrWhiteSpace($RulesPath)) { $RulesPath = Join-Path $repoRoot "scripts/config-panel.html" }
+if ([string]::IsNullOrWhiteSpace($RulesPath)) { $RulesPath = Join-Path $repoRoot "scripts/settings/config-rules.json" }
 
 # ---------------------------------------------------------------
 # Rules
 # ---------------------------------------------------------------
-function Get-PanelRules {
+function Get-ConfigRules {
     param([string]$Path)
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "rules file not found: $Path" }
-    $html = [IO.File]::ReadAllText($Path, $Utf8NoBom)
-    $m = [regex]::Match($html, '<script type="application/json" id="config-rules">(.*?)</script>', 'Singleline')
-    if (-not $m.Success) { throw "rules block <script id=""config-rules""> not found in $Path" }
-    return ($m.Groups[1].Value | ConvertFrom-Json -AsHashtable)
+    return ([IO.File]::ReadAllText($Path, $Utf8NoBom) | ConvertFrom-Json -AsHashtable)
 }
 
 try {
-    $Rules = Get-PanelRules -Path $RulesPath
+    $Rules = Get-ConfigRules -Path $RulesPath
 }
 catch {
     Write-Output "USAGE_ERROR: cannot load validation rules: $($_.Exception.Message)"

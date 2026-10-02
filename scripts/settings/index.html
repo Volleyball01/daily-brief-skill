@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Daily Brief 设置</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="shell">
+  <header class="top">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="18" r="6.5"/><path d="M16 5.5v3M6.5 18h-3M28.5 18h-3M9.3 11.3 7.2 9.2M22.7 11.3l2.1-2.1M4 25.5h24"/></svg>
+      <div>
+        <div class="brand-name">Daily Brief</div>
+        <div class="brand-sub">设置</div>
+      </div>
+    </div>
+    <button id="health-chip" class="health-chip" type="button" data-state="loading"><span class="dot"></span><span class="label">正在检查…</span></button>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="设置分类">
+    <button role="tab" id="tab-daily" aria-controls="panel-daily" aria-selected="true">日常设置</button>
+    <button role="tab" id="tab-prefs" aria-controls="panel-prefs" aria-selected="false">偏好设置</button>
+    <button role="tab" id="tab-eng" aria-controls="panel-eng" aria-selected="false">工程状态</button>
+    <span class="tab-ink" aria-hidden="true"></span>
+  </nav>
+
+  <div id="banner-area"></div>
+
+  <main>
+    <section id="panel-daily" role="tabpanel" aria-labelledby="tab-daily"></section>
+    <section id="panel-prefs" role="tabpanel" aria-labelledby="tab-prefs" hidden></section>
+    <section id="panel-eng" role="tabpanel" aria-labelledby="tab-eng" hidden></section>
+  </main>
+
+  <footer class="foot" id="foot"></footer>
+</div>
+
+<div class="savebar" id="savebar" aria-live="polite">
+  <div class="savebar-inner">
+    <span class="savebar-text" id="savebar-text"></span>
+    <span class="grow"></span>
+    <button type="button" class="btn ghost" id="btn-discard">放弃修改</button>
+    <button type="button" class="btn primary" id="btn-save">保存</button>
+  </div>
+</div>
+
+<dialog id="dialog"><div class="dialog-body" id="dialog-body"></div></dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="overlay" id="overlay" hidden></div>
+
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

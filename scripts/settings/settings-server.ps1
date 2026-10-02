@@ -1,0 +1,560 @@
+#Requires -Version 7.0
+<#
+.SYNOPSIS
+  Local server behind the Daily Brief settings window (Issue #18 Phase 2).
+
+.DESCRIPTION
+  Started by "Daily Brief 设置.cmd" in the skill root. Listens on 127.0.0.1
+  only (random port), serves the settings UI from scripts/settings/ and opens
+  it as a Chrome (or Edge) app window, already bound to this skill's config/
+  folder. Exits by itself shortly after the window is closed.
+
+  Every write goes through the same safety chain:
+    1. external-change guard: the SHA-256 of every config file must still
+       match what the window loaded, otherwise nothing is written;
+    2. the proposed files are staged in a temp copy of config/ and must pass
+       scripts/validate-config.ps1 (rules + canonical/snapshot consistency);
+    3. each file about to change is backed up to
+       config/.backup/<yyyy-MM-dd-HHmmss>/<rel>.<yyyy-MM-dd-HHmmss>.bak;
+    4. files are written, read back byte-for-byte and the real config/ is
+       validated again; any failure restores every file from the backup.
+  Profile switching is delegated to scripts/switch-profile.ps1 (its own
+  validate / backup / replace / verify / rollback), after a pre-check that
+  the canonicals still match their snapshot so a switch cannot drop edits.
+
+  Nothing outside config/ is written. output/, status/, evidence/,
+  knowledge/ and runtime.local.json are never touched (the health check only
+  runs scripts/resolve-runtime.ps1, which is read-only).
+
+.PARAMETER ConfigRoot
+  Config folder to manage. Default: <skill_root>/config.
+
+.PARAMETER Port
+  TCP port on 127.0.0.1. Default 0 = any free port.
+
+.PARAMETER NoBrowser
+  Do not open a window (tests).
+
+.PARAMETER ReadyFile
+  Write {port, token, url} as JSON to this file once listening (tests).
+
+.PARAMETER IdleSeconds
+  Exit after this many seconds without any request. The window pings every
+  20 s while open. Default 180.
+
+.PARAMETER SkipRunWindowCheck
+  Tests only: allow writes inside the 08:00-08:30 run window.
+#>
+
+param(
+    [string]$ConfigRoot = "",
+    [int]$Port = 0,
+    [switch]$NoBrowser,
+    [string]$ReadyFile = "",
+    [int]$IdleSeconds = 180,
+    [switch]$SkipRunWindowCheck
+)
+
+$ErrorActionPreference = "Stop"
+$Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+$Utf8Strict = [System.Text.UTF8Encoding]::new($false, $true)
+
+$SettingsDir = $PSScriptRoot
+$ScriptsDir = Split-Path -Parent $SettingsDir
+$RepoRoot = Split-Path -Parent $ScriptsDir
+$Validator = Join-Path $ScriptsDir "validate-config.ps1"
+$Switcher = Join-Path $ScriptsDir "switch-profile.ps1"
+$Resolver = Join-Path $ScriptsDir "resolve-runtime.ps1"
+
+$StaticFiles = @{
+    "/"                  = @("index.html", "text/html; charset=utf-8")
+    "/index.html"        = @("index.html", "text/html; charset=utf-8")
+    "/app.css"           = @("app.css", "text/css; charset=utf-8")
+    "/app.js"            = @("app.js", "text/javascript; charset=utf-8")
+    "/engine.js"         = @("engine.js", "text/javascript; charset=utf-8")
+    "/config-rules.json" = @("config-rules.json", "application/json; charset=utf-8")
+}
+
+function Show-Fatal {
+    param([string]$Message)
+    Write-Host $Message
+    if ($IsWindows -and -not $NoBrowser) {
+        try {
+            Add-Type -AssemblyName System.Windows.Forms
+            [void][System.Windows.Forms.MessageBox]::Show($Message, "Daily Brief 设置", "OK", "Error")
+        }
+        catch { }
+    }
+}
+
+try {
+    if ([string]::IsNullOrWhiteSpace($ConfigRoot)) { $ConfigRoot = Join-Path $RepoRoot "config" }
+    if (-not (Test-Path -LiteralPath $ConfigRoot -PathType Container)) { throw "找不到配置文件夹：$ConfigRoot" }
+    $ConfigRoot = (Resolve-Path -LiteralPath $ConfigRoot).Path
+    $Rules = [IO.File]::ReadAllText((Join-Path $SettingsDir "config-rules.json"), $Utf8NoBom) | ConvertFrom-Json -AsHashtable
+}
+catch {
+    Show-Fatal "Daily Brief 设置无法启动：$($_.Exception.Message)"
+    exit 1
+}
+$CanonicalNames = @($Rules.files.Keys | Sort-Object)
+$ProfilesRoot = Join-Path $ConfigRoot "profiles"
+$BackupRoot = Join-Path $ConfigRoot ".backup"
+
+# ---------------------------------------------------------------
+# Config files
+# ---------------------------------------------------------------
+
+# Relative paths ("daily-brief.config.json", "profiles/<id>/<name>") of every
+# config file the settings window may read or write. Nothing else is writable.
+function Get-ConfigFileList {
+    $list = [System.Collections.Generic.List[string]]::new()
+    foreach ($name in $CanonicalNames) { $list.Add($name) }
+    if (Test-Path -LiteralPath $ProfilesRoot -PathType Container) {
+        foreach ($d in Get-ChildItem -LiteralPath $ProfilesRoot -Directory | Where-Object { -not $_.Name.StartsWith(".") } | Sort-Object Name) {
+            foreach ($name in $CanonicalNames) {
+                if (Test-Path -LiteralPath (Join-Path $d.FullName $name) -PathType Leaf) { $list.Add("profiles/$($d.Name)/$name") }
+            }
+        }
+    }
+    return $list.ToArray()
+}
+
+function Get-FullPath { param([string]$Root, [string]$Rel) return [IO.Path]::Combine($Root, $Rel.Replace("/", [IO.Path]::DirectorySeparatorChar)) }
+
+function Get-Sha256 { param([byte[]]$Bytes) return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($Bytes)).ToLowerInvariant() }
+
+function Test-HasBom { param([byte[]]$Bytes) return ($Bytes.Length -ge 3 -and $Bytes[0] -eq 0xEF -and $Bytes[1] -eq 0xBB -and $Bytes[2] -eq 0xBF) }
+
+function Read-ConfigText {
+    param([byte[]]$Bytes)
+    $offset = if (Test-HasBom $Bytes) { 3 } else { 0 }
+    return $Utf8Strict.GetString($Bytes, $offset, $Bytes.Length - $offset)
+}
+
+function Get-ShaMap {
+    $map = [ordered]@{}
+    foreach ($rel in Get-ConfigFileList) { $map[$rel] = Get-Sha256 ([IO.File]::ReadAllBytes((Get-FullPath $ConfigRoot $rel))) }
+    return $map
+}
+
+function Get-ActiveSettings {
+    $brief = [IO.File]::ReadAllText((Join-Path $ConfigRoot $CanonicalNames[0]), $Utf8NoBom) | ConvertFrom-Json -AsHashtable
+    return $brief
+}
+
+# Daily run window 08:00-08:30 in the active config timezone (SKILL.md).
+function Get-RunWindow {
+    $zoneId = ""
+    try {
+        $cfg = Get-ActiveSettings
+        $zoneId = [string]$cfg.validator_timezone_id
+        if ([string]::IsNullOrWhiteSpace($zoneId)) { $zoneId = [string]$cfg.timezone }
+        $tz = [TimeZoneInfo]::FindSystemTimeZoneById($zoneId)
+        $now = [TimeZoneInfo]::ConvertTimeFromUtc([DateTime]::UtcNow, $tz)
+    }
+    catch {
+        return [ordered]@{ known = $false; inWindow = $false; localTime = ""; zone = $zoneId }
+    }
+    $minutes = $now.Hour * 60 + $now.Minute
+    return [ordered]@{ known = $true; inWindow = ($minutes -ge 480 -and $minutes -le 510); localTime = $now.ToString("HH:mm"); zone = $zoneId }
+}
+
+function Invoke-Validator {
+    param([string]$Root)
+    $out = @(& pwsh -NoProfile -File $Validator -ConfigRoot $Root 2>&1 | ForEach-Object { [string]$_ })
+    $code = $LASTEXITCODE
+    $issues = @($out | Where-Object { $_ -match '^(ERROR|WARN) ' })
+    $summary = @($out | Where-Object { $_ -match '^CONFIG_VALIDATION|^USAGE_ERROR' } | Select-Object -Last 1)
+    return [ordered]@{ ok = ($code -eq 0); exitCode = $code; issues = $issues; summary = ($summary -join "") }
+}
+
+function New-Result { param([int]$Status, $Body) return @{ Status = $Status; Body = $Body } }
+
+function Test-Base {
+    param($Base)
+    if ($null -eq $Base -or $Base -isnot [System.Collections.IDictionary]) { return @("(缺少载入时的文件指纹)") }
+    $current = Get-ShaMap
+    $changed = [System.Collections.Generic.List[string]]::new()
+    foreach ($rel in $current.Keys) { if (-not $Base.Contains($rel) -or [string]$Base[$rel] -ne $current[$rel]) { $changed.Add($rel) } }
+    foreach ($rel in $Base.Keys) { if (-not $current.Contains($rel)) { $changed.Add($rel) } }
+    return , $changed
+}
+
+function Test-RunWindowBlocked {
+    $w = Get-RunWindow
+    if ($w.inWindow -and -not $SkipRunWindowCheck) {
+        return (New-Result 423 ([ordered]@{ ok = $false; code = "run_window"; message = "现在是 $($w.localTime)（$($w.zone)），Daily Brief 正在 08:00–08:30 运行窗口内。为了不影响今天的简报，请 08:30 之后再修改。" }))
+    }
+    return $null
+}
+
+# ---------------------------------------------------------------
+# API handlers
+# ---------------------------------------------------------------
+
+function Get-State {
+    $files = [ordered]@{}
+    foreach ($rel in Get-ConfigFileList) {
+        $bytes = [IO.File]::ReadAllBytes((Get-FullPath $ConfigRoot $rel))
+        $files[$rel] = [ordered]@{ text = (Read-ConfigText $bytes); sha = (Get-Sha256 $bytes) }
+    }
+    return (New-Result 200 ([ordered]@{
+        ok        = $true
+        workspace = (Split-Path -Leaf (Split-Path -Parent $ConfigRoot))
+        canonical = $CanonicalNames
+        files     = $files
+        runWindow = (Get-RunWindow)
+    }))
+}
+
+function Get-Health {
+    $config = Invoke-Validator $ConfigRoot
+
+    $runtime = [ordered]@{}
+    foreach ($stage in @("core", "sender")) {
+        $out = @(& pwsh -NoProfile -File $Resolver -Stage $stage 2>&1 | ForEach-Object { [string]$_ })
+        $ok = ($LASTEXITCODE -eq 0)
+        $runtime[$stage] = [ordered]@{ ok = $ok; message = $(if ($ok) { "" } else { (@($out | Where-Object { $_ -match 'RUNTIME_CONFIG_ERROR' }) + $out)[0] }) }
+    }
+
+    $git = $null
+    if (Get-Command git -ErrorAction SilentlyContinue) {
+        $lines = @(& git -C $ConfigRoot status --porcelain -- . 2>$null)
+        if ($LASTEXITCODE -eq 0) { $git = [ordered]@{ changedFiles = @($lines | Where-Object { $_ -and $_ -notmatch '\.backup/' }).Count } }
+    }
+
+    $backups = [ordered]@{ count = 0; latest = "" }
+    if (Test-Path -LiteralPath $BackupRoot -PathType Container) {
+        $dirs = @(Get-ChildItem -LiteralPath $BackupRoot -Directory | Sort-Object Name)
+        $backups.count = $dirs.Count
+        if ($dirs.Count) { $backups.latest = $dirs[-1].Name }
+    }
+
+    return (New-Result 200 ([ordered]@{ ok = $true; config = $config; runtime = $runtime; git = $git; backups = $backups }))
+}
+
+function Invoke-Save {
+    param($Req)
+    $writes = $Req.writes
+    if ($null -eq $writes -or $writes -isnot [System.Collections.IDictionary] -or $writes.Count -eq 0) {
+        return (New-Result 400 ([ordered]@{ ok = $false; code = "bad_request"; message = "没有要保存的内容。" }))
+    }
+    $allowed = @(Get-ConfigFileList)
+    foreach ($rel in $writes.Keys) {
+        if ($allowed -notcontains [string]$rel -or $writes[$rel] -isnot [string]) {
+            return (New-Result 400 ([ordered]@{ ok = $false; code = "bad_request"; message = "不允许写入：$rel" }))
+        }
+    }
+    $blocked = Test-RunWindowBlocked; if ($blocked) { return $blocked }
+    $changed = Test-Base $Req.base
+    if ($changed.Count) {
+        return (New-Result 409 ([ordered]@{ ok = $false; code = "changed"; message = "配置文件在别处被修改过（$($changed -join '、')）。已停止保存，请重新载入后再改。"; files = $changed }))
+    }
+
+    # Encode exactly what will land on disk (keep a BOM only if the file had one).
+    $newBytes = @{}
+    foreach ($rel in $writes.Keys) {
+        $old = [IO.File]::ReadAllBytes((Get-FullPath $ConfigRoot $rel))
+        $body = $Utf8NoBom.GetBytes([string]$writes[$rel])
+        if (Test-HasBom $old) { $body = [byte[]](@(0xEF, 0xBB, 0xBF) + $body) }
+        $newBytes[$rel] = $body
+    }
+
+    # 1. Stage + validate (nothing in config/ is touched yet).
+    $stage = Join-Path ([IO.Path]::GetTempPath()) ("daily-brief-settings-" + [guid]::NewGuid().ToString("N"))
+    try {
+        foreach ($rel in $allowed) {
+            $dst = Get-FullPath $stage $rel
+            New-Item -ItemType Directory -Path (Split-Path -Parent $dst) -Force | Out-Null
+            if ($newBytes.ContainsKey($rel)) { [IO.File]::WriteAllBytes($dst, $newBytes[$rel]) }
+            else { Copy-Item -LiteralPath (Get-FullPath $ConfigRoot $rel) -Destination $dst }
+        }
+        $pre = Invoke-Validator $stage
+    }
+    finally {
+        Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    if (-not $pre.ok) {
+        return (New-Result 422 ([ordered]@{ ok = $false; code = "invalid"; message = "修改后的配置没有通过校验，已停止保存，磁盘上的文件没有任何变化。"; issues = $pre.issues }))
+    }
+
+    # 2. Backup.
+    $stamp = (Get-Date).ToString("yyyy-MM-dd-HHmmss")
+    $backupDir = Join-Path $BackupRoot $stamp
+    $n = 2
+    while (Test-Path -LiteralPath $backupDir) { $backupDir = Join-Path $BackupRoot "$stamp-$n"; $n++ }
+    $backupRel = ".backup/" + (Split-Path -Leaf $backupDir)
+    $backups = @{}
+    foreach ($rel in $writes.Keys) {
+        $src = Get-FullPath $ConfigRoot $rel
+        $dst = Get-FullPath $backupDir "$rel.$stamp.bak"
+        New-Item -ItemType Directory -Path (Split-Path -Parent $dst) -Force | Out-Null
+        Copy-Item -LiteralPath $src -Destination $dst
+        if ((Get-Sha256 ([IO.File]::ReadAllBytes($dst))) -ne (Get-Sha256 ([IO.File]::ReadAllBytes($src)))) {
+            return (New-Result 500 ([ordered]@{ ok = $false; code = "backup_failed"; message = "备份校验失败，已停止保存，配置没有任何变化。" }))
+        }
+        $backups[$rel] = $dst
+    }
+
+    # 3. Write, read back, validate; restore everything on any failure.
+    $written = [System.Collections.Generic.List[string]]::new()
+    try {
+        $i = 0
+        foreach ($rel in $writes.Keys) {
+            $target = Get-FullPath $ConfigRoot $rel
+            $tmp = Join-Path $backupDir (".write-" + $i + ".tmp"); $i++
+            [IO.File]::WriteAllBytes($tmp, $newBytes[$rel])
+            Move-Item -LiteralPath $tmp -Destination $target -Force
+            $written.Add($rel)
+            if ((Get-Sha256 ([IO.File]::ReadAllBytes($target))) -ne (Get-Sha256 $newBytes[$rel])) { throw "回读 $rel 与预期不一致。" }
+        }
+        $post = Invoke-Validator $ConfigRoot
+        if (-not $post.ok) { throw "写入后校验未通过：$($post.issues -join ' | ')" }
+    }
+    catch {
+        $reason = $_.Exception.Message
+        $restored = $true
+        foreach ($rel in $written) {
+            try {
+                Copy-Item -LiteralPath $backups[$rel] -Destination (Get-FullPath $ConfigRoot $rel) -Force
+                if ((Get-Sha256 ([IO.File]::ReadAllBytes((Get-FullPath $ConfigRoot $rel)))) -ne (Get-Sha256 ([IO.File]::ReadAllBytes($backups[$rel])))) { $restored = $false }
+            }
+            catch { $restored = $false }
+        }
+        Get-ChildItem -LiteralPath $backupDir -Filter ".write-*.tmp" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+        $msg = if ($restored) { "保存失败，已自动恢复到保存前的状态。原因：$reason" } else { "保存失败，且自动恢复不完整。请从 config/$backupRel 手动恢复，或让 Agent 协助。原因：$reason" }
+        return (New-Result 500 ([ordered]@{ ok = $false; code = $(if ($restored) { "rolled_back" } else { "rollback_failed" }); message = $msg; backup = $backupRel }))
+    }
+
+    return (New-Result 200 ([ordered]@{ ok = $true; backup = $backupRel; files = @($writes.Keys) }))
+}
+
+function Invoke-Switch {
+    param($Req)
+    $target = [string]$Req.profile
+    if ($target -notmatch '^[a-z0-9][a-z0-9-]*$' -or -not (Test-Path -LiteralPath (Join-Path $ProfilesRoot $target) -PathType Container)) {
+        return (New-Result 400 ([ordered]@{ ok = $false; code = "bad_request"; message = "没有这个环境：$target" }))
+    }
+    $blocked = Test-RunWindowBlocked; if ($blocked) { return $blocked }
+    $changed = Test-Base $Req.base
+    if ($changed.Count) {
+        return (New-Result 409 ([ordered]@{ ok = $false; code = "changed"; message = "配置文件在别处被修改过（$($changed -join '、')）。已停止切换，请重新载入。"; files = $changed }))
+    }
+    # switch-profile.ps1 overwrites the canonicals with the snapshot. Refuse
+    # unless canonical == active snapshot and every snapshot is consistent,
+    # so a switch can never silently drop an edit.
+    $pre = Invoke-Validator $ConfigRoot
+    if (-not $pre.ok) {
+        return (New-Result 422 ([ordered]@{ ok = $false; code = "unhealthy"; message = "当前配置没有通过一致性检查，切换可能丢失修改，已停止。请先让 Agent 协助修复（见「工程状态」）。"; issues = $pre.issues }))
+    }
+    $active = [string](Get-ActiveSettings).profile.id
+    if ($active -eq $target) { return (New-Result 200 ([ordered]@{ ok = $true; profile = $target; unchanged = $true })) }
+
+    $out = @(& pwsh -NoProfile -File $Switcher -Profile $target -ConfigRoot $ConfigRoot -ProfileRoot $ProfilesRoot 2>&1 | ForEach-Object { [string]$_ })
+    $code = $LASTEXITCODE
+    $post = Invoke-Validator $ConfigRoot
+    if ($code -ne 0 -or -not $post.ok) {
+        $msg = switch ($code) {
+            1 { "目标环境的配置没有通过检查，没有做任何改动。" }
+            2 { "切换过程中出错，已自动恢复到原来的环境。" }
+            3 { "切换失败且自动恢复失败，请立即让 Agent 协助处理。" }
+            default { "切换后的一致性检查没有通过，请让 Agent 协助检查。" }
+        }
+        return (New-Result 500 ([ordered]@{ ok = $false; code = "switch_failed"; exitCode = $code; message = $msg; output = $out; issues = $post.issues }))
+    }
+    return (New-Result 200 ([ordered]@{ ok = $true; profile = $target; output = $out }))
+}
+
+# ---------------------------------------------------------------
+# Minimal HTTP/1.1 over TcpListener (loopback only, Connection: close)
+# ---------------------------------------------------------------
+
+$Reasons = @{ 200 = "OK"; 400 = "Bad Request"; 403 = "Forbidden"; 404 = "Not Found"; 405 = "Method Not Allowed"; 409 = "Conflict"; 413 = "Payload Too Large"; 422 = "Unprocessable Entity"; 423 = "Locked"; 500 = "Internal Server Error" }
+
+function Read-Request {
+    param([System.Net.Sockets.NetworkStream]$Stream)
+    $buf = [byte[]]::new(65536)
+    $ms = [IO.MemoryStream]::new()
+    $latin1 = [Text.Encoding]::Latin1
+    $headerEnd = -1
+    while ($headerEnd -lt 0) {
+        $n = $Stream.Read($buf, 0, $buf.Length)
+        if ($n -le 0) { return $null }
+        $ms.Write($buf, 0, $n)
+        $headerEnd = $latin1.GetString($ms.GetBuffer(), 0, [int]$ms.Length).IndexOf("`r`n`r`n")
+        if ($headerEnd -lt 0 -and $ms.Length -gt 65536) { return $null }
+    }
+    $all = $ms.ToArray()
+    $lines = $latin1.GetString($all, 0, $headerEnd) -split "`r`n"
+    $parts = $lines[0] -split ' '
+    $headers = @{}
+    foreach ($l in ($lines | Select-Object -Skip 1)) {
+        $i = $l.IndexOf(':')
+        if ($i -gt 0) { $headers[$l.Substring(0, $i).Trim().ToLowerInvariant()] = $l.Substring($i + 1).Trim() }
+    }
+    $len = 0
+    if ($headers.ContainsKey("content-length")) { $len = [int]$headers["content-length"] }
+    if ($len -gt 8MB) { return @{ TooLarge = $true } }
+    $body = [IO.MemoryStream]::new()
+    $body.Write($all, $headerEnd + 4, $all.Length - $headerEnd - 4)
+    while ($body.Length -lt $len) {
+        $n = $Stream.Read($buf, 0, $buf.Length)
+        if ($n -le 0) { break }
+        $body.Write($buf, 0, $n)
+    }
+    return @{ Method = $parts[0]; Path = ($parts[1] -split '\?')[0]; Headers = $headers; Body = $Utf8NoBom.GetString($body.ToArray()) }
+}
+
+function Send-Response {
+    param([System.Net.Sockets.NetworkStream]$Stream, [int]$Status, [string]$ContentType, [byte[]]$Body)
+    $head = "HTTP/1.1 $Status $($Reasons[$Status])`r`nContent-Type: $ContentType`r`nContent-Length: $($Body.Length)`r`nCache-Control: no-store`r`nX-Content-Type-Options: nosniff`r`nReferrer-Policy: no-referrer`r`nConnection: close`r`n`r`n"
+    $h = [Text.Encoding]::ASCII.GetBytes($head)
+    $Stream.Write($h, 0, $h.Length)
+    if ($Body.Length) { $Stream.Write($Body, 0, $Body.Length) }
+    $Stream.Flush()
+}
+
+function Send-Json {
+    param($Stream, [int]$Status, $Object)
+    Send-Response $Stream $Status "application/json; charset=utf-8" ($Utf8NoBom.GetBytes((ConvertTo-Json -InputObject $Object -Depth 20 -Compress)))
+}
+
+# ---------------------------------------------------------------
+# Single instance per config folder: reopen the running window instead.
+# ---------------------------------------------------------------
+
+$instanceKey = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($Utf8NoBom.GetBytes($ConfigRoot.ToLowerInvariant()))).Substring(0, 16).ToLowerInvariant()
+$InstanceFile = Join-Path ([IO.Path]::GetTempPath()) "daily-brief-settings-$instanceKey.json"
+
+function Open-AppWindow {
+    param([string]$Url)
+    # Chrome first (the user's everyday browser), Edge as the always-present
+    # Windows fallback, then whatever the system default is.
+    $candidates = @(
+        "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
+        "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
+        "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe",
+        "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
+        "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
+        "$env:LOCALAPPDATA\Microsoft\Edge\Application\msedge.exe"
+    )
+    foreach ($exe in $candidates) {
+        if ($exe -and (Test-Path -LiteralPath $exe -PathType Leaf)) {
+            Start-Process -FilePath $exe -ArgumentList @("--app=$Url", "--window-size=1160,880")
+            return
+        }
+    }
+    Start-Process $Url
+}
+
+if (-not $NoBrowser -and (Test-Path -LiteralPath $InstanceFile)) {
+    try {
+        $prev = [IO.File]::ReadAllText($InstanceFile, $Utf8NoBom) | ConvertFrom-Json
+        $alive = Get-Process -Id ([int]$prev.pid) -ErrorAction SilentlyContinue
+        if ($alive) {
+            $probe = [System.Net.Sockets.TcpClient]::new()
+            $probe.Connect([Net.IPAddress]::Loopback, [int]$prev.port)
+            $probe.Close()
+            Open-AppWindow ([string]$prev.url)
+            exit 0
+        }
+    }
+    catch { }
+}
+
+# ---------------------------------------------------------------
+# Serve
+# ---------------------------------------------------------------
+
+try {
+    $listener = [System.Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $Port)
+    $listener.Start()
+}
+catch {
+    Show-Fatal "Daily Brief 设置无法启动本机服务：$($_.Exception.Message)"
+    exit 1
+}
+$Port = $listener.LocalEndpoint.Port
+$Token = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24)).ToLowerInvariant()
+# The token rides in the URL fragment: never sent in requests or logged.
+$Url = "http://127.0.0.1:$Port/#t=$Token"
+$AllowedHosts = @("127.0.0.1:$Port", "localhost:$Port")
+
+$info = ConvertTo-Json -Compress -InputObject ([ordered]@{ pid = $PID; port = $Port; token = $Token; url = $Url })
+if (-not $NoBrowser) { [IO.File]::WriteAllText($InstanceFile, $info, $Utf8NoBom) }
+if ($ReadyFile) { [IO.File]::WriteAllText($ReadyFile, $info, $Utf8NoBom) }
+
+Write-Host "Daily Brief 设置正在运行（仅本机 127.0.0.1:$Port）。关闭设置窗口后会自动退出。"
+if (-not $NoBrowser) { Open-AppWindow $Url }
+
+$lastSeen = Get-Date
+$byeAt = $null
+try {
+    while ($true) {
+        if (-not $listener.Pending()) {
+            Start-Sleep -Milliseconds 40
+            $idle = ((Get-Date) - $lastSeen).TotalSeconds
+            if ($byeAt -and $idle -gt 6) { break }
+            if ($idle -gt $IdleSeconds) { break }
+            continue
+        }
+        $client = $listener.AcceptTcpClient()
+        $lastSeen = Get-Date
+        try {
+            $client.ReceiveTimeout = 10000
+            $client.SendTimeout = 10000
+            $stream = $client.GetStream()
+            $req = Read-Request $stream
+            if ($null -eq $req) { continue }
+            if ($req.TooLarge) { Send-Json $stream 413 @{ ok = $false; message = "请求过大。" }; continue }
+
+            if ($AllowedHosts -notcontains [string]$req.Headers["host"]) {
+                Send-Json $stream 403 @{ ok = $false; message = "forbidden host" }; continue
+            }
+
+            if ($req.Path.StartsWith("/api/")) {
+                if ([string]$req.Headers["x-settings-token"] -cne $Token) { Send-Json $stream 403 @{ ok = $false; message = "forbidden" }; continue }
+                $byeAt = $null
+                $body = $null
+                if ($req.Method -eq "POST" -and $req.Body) {
+                    try { $body = $req.Body | ConvertFrom-Json -AsHashtable }
+                    catch { Send-Json $stream 400 @{ ok = $false; message = "请求不是合法 JSON。" }; continue }
+                }
+                $result = $null
+                try {
+                    $result = switch ("$($req.Method) $($req.Path)") {
+                        "GET /api/state" { Get-State }
+                        "GET /api/health" { Get-Health }
+                        "POST /api/save" { Invoke-Save $body }
+                        "POST /api/switch-profile" { Invoke-Switch $body }
+                        "POST /api/ping" { New-Result 200 @{ ok = $true } }
+                        "POST /api/bye" { $byeAt = Get-Date; New-Result 200 @{ ok = $true } }
+                        default { New-Result 404 @{ ok = $false; message = "not found" } }
+                    }
+                }
+                catch {
+                    $result = New-Result 500 ([ordered]@{ ok = $false; code = "server_error"; message = "设置服务内部错误：$($_.Exception.Message)" })
+                }
+                Send-Json $stream $result.Status $result.Body
+                continue
+            }
+
+            if ($req.Method -ne "GET") { Send-Json $stream 405 @{ ok = $false }; continue }
+            if (-not $StaticFiles.ContainsKey($req.Path)) { Send-Response $stream 404 "text/plain; charset=utf-8" ($Utf8NoBom.GetBytes("not found")); continue }
+            $f = $StaticFiles[$req.Path]
+            Send-Response $stream 200 $f[1] ([IO.File]::ReadAllBytes((Join-Path $SettingsDir $f[0])))
+        }
+        catch {
+            Write-Host "request error: $($_.Exception.Message)"
+        }
+        finally {
+            $client.Close()
+        }
+    }
+}
+finally {
+    $listener.Stop()
+    if (-not $NoBrowser) { Remove-Item -LiteralPath $InstanceFile -Force -ErrorAction SilentlyContinue }
+}
+exit 0
