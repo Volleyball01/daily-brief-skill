@@ -1,14 +1,15 @@
 # daily-runtime.md
 
-> 用途：08:00（config 时区）每日早间简报主任务运行时短指令（legacy 合并式入口）。
+> 用途：每日早间简报单阶段运行时短指令（**legacy 合并式入口**，不是生产入口）。
+> 用户偏好与运行参数只来自 `config/daily-runtime.config.json`（键名引用，不写具体数值），与四阶段入口共用同一份 config。
 > 本文件只保留 routine run 必需规则。维护说明、架构说明、历史背景请看 SKILL.md 和 docs，不在 routine run 中读取。
 >
 > **注：新四阶段生产设计已部署。**
 > 新生产运行时请使用：
-> - `prompt/collector-runtime.md`    — 08:00 数据采集
-> - `prompt/writer-sender-runtime.md` — 08:10 写作与发送
-> - `prompt/gpt-supervisor-runtime.md` — 08:20 条件救援
-> - `prompt/recovery-policy.md`      — 08:30 机械故障恢复
+> - `prompt/collector-runtime.md`    — `schedule.collector` 数据采集
+> - `prompt/writer-sender-runtime.md` — `schedule.writer_sender` 写作与发送
+> - `prompt/gpt-supervisor-runtime.md` — `schedule.supervisor` 条件救援
+> - `prompt/recovery-policy.md`      — `schedule.recovery` 机械故障恢复
 >
 > 当前文件保留为 legacy 兼容入口，未完成四阶段切换前仍可用。
 
@@ -50,14 +51,14 @@ routine run 只读取：
 
 ### 新闻
 
-- 目标：约 4 条重要新闻（可替换最低项，例外扩容至 5-6 条）。
+- 目标：约 `news.count_target` 条重要新闻（可替换最低项，例外扩容但不超过 `news.count_max`）。
 - 必须打开最终来源页面。
 - 不从搜索摘要、记忆、转载站直接写正文。
-- 三语首轮搜索（ja/zh/en 各 1 条），条件补充最多 2 条。核验前粗排、核验后正式排序。达到 4 条后可有限前瞻核验，更优候选优先替换最低排名项。地区缺口不能单独触发扩容。时效性依据最新实质性进展。
+- 三语首轮搜索（ja/zh/en 各 1 条），条件补充最多 `news.supplement_queries.max_queries` 条。核验前粗排、核验后正式排序。达到 `news.count_target` 后可有限前瞻核验，更优候选优先替换最低排名项。地区缺口不能单独触发扩容。时效性依据最新实质性进展。
 
 ### Deep Reading
 
-- 目标：1 篇值得读的长文/报告/研究型材料。
+- `deep_reading.enabled=false` 时跳过，栏目写"今日未启用深度阅读推荐。"；否则目标 `deep_reading.count_target` 篇值得读的长文/报告/研究型材料。
 - 若 Deep Reading 搜索失败或无合格结果，不视为主任务失败。
 - 先读取 `knowledge/deep_reading.jsonl` 做 URL 去重；如不可用，fallback 到最近 `deep_reading.dedupe_days` 天日报正文中的 Deep Reading URL。
 - 已推荐过的 URL 跳过。

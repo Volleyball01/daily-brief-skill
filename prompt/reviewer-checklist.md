@@ -1,6 +1,6 @@
 # Controller Self-Check Checklist — Daily Brief
 
-本文件保留 `reviewer-checklist.md` 名称以兼容旧引用。日常 08:00 主链路中，它不是子代理 reviewer 指南，而是 controller 发送前一次性 P0/P1 自检 checklist。
+本文件保留 `reviewer-checklist.md` 名称以兼容旧引用。日常主链路中，它不是子代理 reviewer 指南，而是 controller 发送前一次性 P0/P1 自检 checklist。
 
 ## 使用范围
 

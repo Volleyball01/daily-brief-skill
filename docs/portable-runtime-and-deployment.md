@@ -174,3 +174,106 @@ There is no adapter, no API, no control of any Agent, and nothing in Core
 depends on which Agent runs a stage. The Doctor writes nothing and makes no
 network calls; it is cheap enough (~3 s) for on-demand use, not part of the
 daily run.
+
+## 5. Config authority
+
+A user preference or run parameter has exactly one source: config.
+
+```text
+config (canonicals + Profile snapshots, one value)
+  -> prompts / workflow name the key, never the value
+  -> scripts read the key
+  -> tests check the contract (schema, ranges, behavior follows config)
+  -> the settings window writes every copy
+```
+
+The registry is `scripts/settings/config-rules.json` -> `preferences.items`:
+`{ id (dotted path), label, user_facing, files?, consumers[] }`. `files`
+defaults to both canonicals; `consumers` are the prompts / scripts that read
+the key.
+
+| Group | Keys |
+|-------|------|
+| News | `news.count_min` / `count_target` / `count_max`, `news.timeliness.current_hours` / `recent_hours` / `hard_expiry_days`, `news.region_order`, `news.preferred_sources` |
+| Deep Reading | `deep_reading.enabled` / `count_min` / `count_target` / `count_max` / `freshness_days` / `dedupe_days` |
+| Delivery | `send_if_ready.enabled` (automatic delivery), `email.subject_format` |
+| Schedule | `schedule.collector` / `writer_sender` / `supervisor` / `recovery`, `recovery.enabled` (brief only) |
+| Run parameters (`user_facing=false`) | `news.initial_query_limit` / `query_limit` / `candidate_limit`, `news.supplement_queries.max_queries`, `news.selection_policy.post_target_lookahead_limit` |
+
+Enforcement:
+
+- `validate-config.ps1`: every registered key exists in each listed file
+  (`preference-missing`) with one value (`preference-cross-file`); snapshots
+  follow through the existing shared-drift check; ranges / relations are
+  ordinary rules (`count_min <= count_target <= count_max`, schedule
+  strictly ascending `schedule-order`, search-budget safety line, ...). The
+  browser engine evaluates the same per-file rules.
+- `tests/test-config-authority.ps1`: registry integrity, every consumer
+  names its key, no prompt / contract doc / script restates a production
+  value (`key=value`, `key (value)`, prose such as "约 N 条", schedule times),
+  in-range changes accepted and out-of-range rejected, and behavior follows
+  config end to end.
+- The settings engine's `preferenceFiles(id)` makes the window write a
+  registered preference to every listed file and all snapshots.
+
+Behavior that follows the switches:
+
+| Key | Effect |
+|-----|--------|
+| `deep_reading.enabled=false` | Collector skips Deep Reading; the brief keeps the section with `今日未启用深度阅读推荐。` (accepted by the validator, exclusive with a recommendation) |
+| `send_if_ready.enabled=false` | `send-if-ready.ps1` exits 3 `DELIVERY_DISABLED_BY_CONFIG` without touching status; stages treat it as a choice; recovery reports `AUTO_SEND_DISABLED` and does not notify |
+| `recovery.enabled=false` | `recover-daily-brief.ps1` exits 0 `RECOVERY_DISABLED_BY_CONFIG` before resolving the runtime |
+| `schedule.*` | settings run window = `collector` .. whole `recovery` minute; prompts state their stage by key. It declares the external scheduler's times; changing it does not reschedule jobs |
+| `email.subject_format` | subject used by `send-if-ready.ps1` and previewed by the window |
+
+`recovery.time` was replaced by `schedule.recovery`; the runtime config's
+`email.enabled` (shown by the window, obeyed by nothing) was removed in
+favor of `send_if_ready.enabled`; the legacy full config's
+`news.preferred_sources` now equals the runtime list the window edits.
+
+Not yet registered (deliberately left for the Phase C settings work):
+`deep_reading.topic_queries` / `selection_priority` and the query lists
+differ between the two canonicals - the runtime copy drives the four-stage
+chain, the full copy is read only by the legacy `prompt/prompt.md`. They are
+content lists rather than scalar preferences and converge when topics become
+a setting. `time_budget`, `throttle` and agent assignments are engineering
+configuration, not user preferences.
+
+## 6. Entry points: production vs legacy
+
+| Entry | Role |
+|-------|------|
+| `prompt/collector-runtime.md`, `writer-sender-runtime.md`, `gpt-supervisor-runtime.md`, `recovery-policy.md` | production four-stage chain |
+| `prompt/daily-runtime.md` | legacy single-stage entry; kept as the base for a "one strong Agent" run |
+| `prompt/prompt.md` | legacy full maintenance / debug prompt (reads the full config) |
+
+All of them read the same registered keys; none states a value of its own.
+Legacy entries are labelled as such instead of deleted: they are the natural
+starting point for the single-strong-Agent deployment mode in Phase C.
+
+## 7. OS-specific glue and the Windows reference implementation
+
+| Glue | Windows implementation | Elsewhere |
+|------|------------------------|-----------|
+| runtime location roots | `GetFolderPath(UserProfile / ApplicationData / LocalApplicationData)` | same calls (.NET); legacy scan limited to `~/.config/daily-brief` |
+| packaged-app checks | `GetCurrentPackageFullName`, `GetFinalPathNameByHandle` | `not-applicable` |
+| launcher | `Daily Brief 设置.cmd` | to be adapted |
+| browser | Chrome / Edge app window (`Find-DailyBriefAppBrowser`), else default browser | to be adapted |
+| desktop notification | `notify-desktop.ps1` (toast, balloon fallback) | to be adapted |
+| scheduler | external Agent platforms; Task Scheduler available | external |
+
+Windows 11 + PowerShell 7.4 is the verified reference. Core files (config,
+Profiles, registry, prompts, validators, settings HTML/CSS/JS, Doctor schema)
+contain no OS assumption beyond PowerShell 7 itself.
+
+## 8. What Phase C (PR #41) builds on
+
+- Settings: offer the registered `user_facing` preferences, writing through
+  `preferenceFiles` + the existing save chain; the registry already lists
+  labels and which values the run actually follows.
+- Environment page: render `/api/doctor` (`daily-brief/doctor@1`) with the
+  same four status words; `next_step` texts become handoff prompts.
+- Deployment assistant: "one strong Agent" (from `prompt/daily-runtime.md`)
+  vs the four-stage chain; schedules generated from `schedule.*`.
+- Non-Windows adaptation prompts target exactly the glue in section 7 and
+  must keep the Core contracts in sections 2-6 unchanged.

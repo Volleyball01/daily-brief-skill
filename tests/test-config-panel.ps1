@@ -85,7 +85,7 @@ try {
     $allRules = @($rules.rule_sets.Values | ForEach-Object { $_ })
     $ids = @($allRules | ForEach-Object { $_.id })
     Assert-True ($ids.Count -eq @($ids | Sort-Object -Unique).Count) "rule ids must be unique."
-    $knownKinds = @("type", "compare", "unique", "subsetOf", "keyOf", "noMachinePaths", "noSecretKeys")
+    $knownKinds = @("type", "compare", "unique", "subsetOf", "keyOf", "ascendingTimes", "noMachinePaths", "noSecretKeys")
     foreach ($r in $allRules) { Assert-True ($r.kind -in $knownKinds) "rule $($r.id) has unknown kind $($r.kind)." }
     foreach ($name in @($brief, $runtime)) { Assert-True ($rules.files.Contains($name)) "rules must cover $name." }
     Assert-True (@($rules.profile_paths) -join "," -eq "profile,timezone,validator_timezone_id,weather.locations") "profile_paths must match SKILL.md Profile Switching (profile.*, timezone, validator_timezone_id, weather.locations[])."
@@ -151,9 +151,13 @@ try {
     Edit-Canonical $ws $brief '"selection_priority": [' '"selection_priority": ["不存在的主题",'
     Assert-Fails "selection_priority not in topic_queries" $ws "deep-selection-priority-in-topics"
 
-    $ws = New-Workspace "recovery-time"
-    Edit-Canonical $ws $brief '"time": "08:30",' '"time": "8:30am",'
-    Assert-Fails "recovery.time format" $ws "recovery-time"
+    $ws = New-Workspace "schedule-format"
+    foreach ($name in @($brief, $runtime)) { Edit-Canonical $ws $name '"recovery": "08:30"' '"recovery": "8:30am"' }
+    Assert-Fails "schedule time format" $ws "schedule-recovery"
+
+    $ws = New-Workspace "schedule-order"
+    foreach ($name in @($brief, $runtime)) { Edit-Canonical $ws $name '"supervisor": "08:20"' '"supervisor": "08:40"' }
+    Assert-Fails "schedule stages out of order" $ws "schedule-order"
 
     $ws = New-Workspace "blank-location"
     Edit-Canonical $ws $runtime '"display_area": "大阪·八尾",' '"display_area": "   ",'
@@ -197,6 +201,18 @@ try {
     Edit-Canonical $ws $brief '"display_name": "日本·大阪"' '"display_name": "日本·大阪（改）"'
     Assert-Fails "brief/runtime profile mismatch" $ws "cross-file"
 
+    # Config authority: a registered preference copied into both canonicals
+    # (and every snapshot) must have one value.
+    $ws = New-Workspace "preference-cross-file"
+    Edit-Text (Join-Path $ws $runtime) '"count_target": 4,' '"count_target": 5,'
+    foreach ($d in Get-ChildItem -LiteralPath (Join-Path $ws "profiles") -Directory) { Edit-Text (Join-Path $d.FullName $runtime) '"count_target": 4,' '"count_target": 5,' }
+    Assert-Fails "same preference with two values (brief vs runtime)" $ws "preference-cross-file"
+
+    $ws = New-Workspace "preference-missing"
+    Edit-Text (Join-Path $ws $runtime) '"freshness_days": 30,' ''
+    foreach ($d in Get-ChildItem -LiteralPath (Join-Path $ws "profiles") -Directory) { Edit-Text (Join-Path $d.FullName $runtime) '"freshness_days": 30,' '' }
+    Assert-Fails "registered preference missing from a file the run reads" $ws "preference-missing"
+
     $ws = New-Workspace "extra-file"
     [IO.File]::WriteAllText((Join-Path $ws "profiles/$(Get-ActiveProfile $ws)/$brief.2026-10-01-120000.bak"), "{}", $utf8NoBom)
     Assert-Fails "backup left inside a profile directory" $ws "profile-dir-files"
@@ -209,12 +225,15 @@ try {
     Assert-True ($r.ExitCode -eq 0) "profile-only edit applied to canonical + active snapshot must pass. Output:`n$($r.Output)"
     Write-Output "PASS: profile-only edit"
 
-    # A shared edit propagated to canonical + every snapshot must pass.
+    # A shared edit propagated to canonical + every snapshot must pass; a
+    # registered preference must also change in every file that carries it.
     $ws = New-Workspace "shared-edit"
-    Edit-Text (Join-Path $ws $brief) '"dedupe_days": 7,' '"dedupe_days": 9,'
-    foreach ($d in Get-ChildItem -LiteralPath (Join-Path $ws "profiles") -Directory) { Edit-Text (Join-Path $d.FullName $brief) '"dedupe_days": 7,' '"dedupe_days": 9,' }
+    foreach ($name in @($brief, $runtime)) {
+        Edit-Text (Join-Path $ws $name) '"dedupe_days": 7,' '"dedupe_days": 9,'
+        foreach ($d in Get-ChildItem -LiteralPath (Join-Path $ws "profiles") -Directory) { Edit-Text (Join-Path $d.FullName $name) '"dedupe_days": 7,' '"dedupe_days": 9,' }
+    }
     $r = Invoke-Validator @("-ConfigRoot", $ws)
-    Assert-True ($r.ExitCode -eq 0) "shared edit propagated to every snapshot must pass. Output:`n$($r.Output)"
+    Assert-True ($r.ExitCode -eq 0) "shared edit propagated to every snapshot and both canonicals must pass. Output:`n$($r.Output)"
     Write-Output "PASS: shared edit propagated"
 
     # ---------------------------------------------------------------

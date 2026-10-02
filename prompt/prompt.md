@@ -1,6 +1,8 @@
 使用 `daily-brief` skill 生成并发送今日早间简报。
 
-主控 agent 固定为：Agent A（agent-a）—— 08:00 当前主控。不通过 config/profile 明确更新、测试和 runtime 同步，不得更换。
+> Legacy 单阶段完整维护 / 调试 prompt（读取 `config/daily-brief.config.json`）。生产使用四阶段入口（`prompt/collector-runtime.md` 等）。用户偏好在两份 canonical config 中由 `scripts/validate-config.ps1` 保证同值，本文件只引用键名。
+
+主控 agent 固定为：Agent A（agent-a）—— 当前主控。不通过 config/profile 明确更新、测试和 runtime 同步，不得更换。
 写作方式由 `config.writer_pipeline.mode` 控制。当前若为 `inline`，主控 controller 自行完成写作，不启动 writer subagent；若为 `pipeline`，才按 primary writer → fallback writer → 主控自写模式执行。
 日常发送前不启动 reviewer 子代理。
 
@@ -21,9 +23,9 @@
 2. 由同一个本地日期生成标题、星期、天气与新闻日期、目录、文件名和邮件标题。
 3. 读取模板（`<runtime.template.path>`），确认输出路径（`<runtime.output.root>`）、validator（`<runtime.validator.path>`）和邮件命令（`<runtime.email.command>`）。
 4. 记录本次运行身份：
-   - 主控 controller：Agent A（agent-a）— **08:00 主任务，当前主控**
+   - 主控 controller：Agent A（agent-a）— **主任务（`schedule.collector` 起），当前主控**
    - 日常 reviewer：不启动；`reviewer_status` 仅作兼容字段，完成自检后写 `SKIPPED`
-   - 08:30 recovery cron job 由 `scripts/recover-daily-brief.ps1` 独立执行，详见 `prompt/recovery-policy.md`，与本主任务 session 无关。
+   - recovery 定时任务（`schedule.recovery`）由 `scripts/recover-daily-brief.ps1` 独立执行，详见 `prompt/recovery-policy.md`，与本主任务 session 无关。
 5. 记录 `run_started_at`（当前 config 时区时间），用于标题日期、文件名日期、邮件标题和后续粗略耗时判断。`run_started_at` 只用于本次运行上下文，不新增 status JSON 字段。不允许为了计时频繁调用 Get-Date 或其他时间工具。
 6. 读取 `status` 配置，在 `<runtime.status.root>/yyyy-MM-dd.json` 创建初始状态文件，`run_started=true`，`validator_status=PENDING`，`reviewer_status=PENDING`，`self_check_status=SKIPPED`，`gate_status=PENDING`，`throttle_triggered=false`，`degraded_mode=false`，`rate_limit_events=0`，`sources_attempted=0`，`sources_verified=0`，`run_type="main"`。
 
@@ -68,13 +70,13 @@
 
 按三语渐进式预算搜索（`news.query_limit`、`news.candidate_limit`）：
 
-1. 首轮从 `news.discovery_queries` 的 ja、zh、en 三个分桶各取第 1 条查询，共 3 条。三种语言都必须实际执行，不能只选其中两种。结果合并后按事件去重。
+1. 首轮从 `news.discovery_queries` 的 ja、zh、en 三个分桶各取第 1 条查询，共 `news.initial_query_limit` 条。三种语言都必须实际执行，不能只选其中两种。结果合并后按事件去重。
 2. 核验前粗排：只使用来源可靠性、标题新近程度、地区覆盖、事件级去重和潜在影响信号等低置信度信息决定打开顺序。禁止把搜索摘要当真、根据未打开页面排精确优先级。
 3. 首轮不足时检查补充触发条件（`candidate_pool_insufficient`、`priority_region_gap`、`high_impact_gap`），满足时最多执行 `supplement_queries.max_queries` 条补充查询。预算安全：`initial_query_limit + max_queries <= query_limit - 2`。
 4. 按粗排顺序逐个打开最终页面核验。核验后按实质性时效、已验证影响规模、历史性、系统性影响、来源支撑、地区与主题平衡（仅破平局）正式排序。
 5. 达到 `news.count_target` 后执行有限前瞻：最多再核验 `post_target_lookahead_limit` 个候选，更优候选替换最低排名项，不默认追加。
-6. 仅当已选 4 条均达标且新增候选为独立异常重大事件时，才可例外扩容到 5-6 条。地区缺口不能单独触发扩容。
-7. 时效性依据 `latest_substantive_update_at`：24 小时内 = current，24-72 小时 = recent（同等重要性下低于当日），超 72 小时无新进展 = stale 不入选，超 `hard_expiry_days` 天 = hard_expired（除非有新的重大实质性进展）。页面今天发布但只回顾旧事件不自动归为 current。
+6. 仅当已选 `news.count_target` 条均达标且新增候选为独立异常重大事件时，才可例外扩容（总数不超过 `news.count_max`）。地区缺口不能单独触发扩容。
+7. 时效性依据 `latest_substantive_update_at`：`news.timeliness.current_hours` 小时内 = current，`current_hours` 到 `news.timeliness.recent_hours` 小时 = recent（同等重要性下低于当日），超 `recent_hours` 小时无新进展 = stale 不入选，超 `news.timeliness.hard_expiry_days` 天 = hard_expired（除非有新的重大实质性进展）。页面今天发布但只回顾旧事件不自动归为 current。
 8. 每个候选只记录：简报标题、来源页面标题、URL、时间、一个简短支持事实、`YES / NO`。仅保留 `YES`，最多 `news.count_max` 条；允许少于目标或为零。
 
 ### 阶段时间预算
@@ -106,9 +108,9 @@
 1. 优先使用 `deep_reading.topic_queries`，以 `deep_reading.selection_priority` 决定轮换主题顺序。按本地星期轮换起始主题：周一从 `selection_priority` 第 1 项开始，之后每天顺移一项。
 2. 首批只取当前主题及下一个主题在 `topic_queries` 中的查询，数量不超过 `deep_reading.initial_query_limit`；不要每天扫描全部主题。
 3. 去重优先使用 `knowledge/deep_reading.jsonl` 轻量索引。jsonl 不存在或无法读取时，fallback 到读取输出目录最近 `deep_reading.dedupe_days` 天的简报，只提取"今日值得读"URL；已推荐 URL 直接跳过，不读取旧简报其他正文。
-4. 找到 `deep_reading.count_target` 条 YES 后立即停止；通常为 1 条。不得继续打开候选页来比较更好的一条。最多执行 `deep_reading.query_limit` 条查询、打开 `deep_reading.candidate_limit` 个候选。
+4. 找到 `deep_reading.count_target` 条 YES 后立即停止。不得继续打开候选页来比较更好的一条。最多执行 `deep_reading.query_limit` 条查询、打开 `deep_reading.candidate_limit` 个候选。
 5. 每个候选只记录：推荐标题、来源页面标题、URL、时间、文章类型、简短推荐理由、适用方向、`YES / NO`。
-6. 仅保留 `YES`，最多 `deep_reading.count_max` 条，输出到 `## 📖 今日值得读`。优先 `deep_reading.freshness_days` 内内容；evergreen 内容须说明不是今日新闻及其长期价值。无合格内容时写"今日暂无合适的深度阅读推荐"。
+6. 仅保留 `YES`，最多 `deep_reading.count_max` 条，输出到 `## 📖 今日值得读`。优先 `deep_reading.freshness_days` 内内容；evergreen 内容须说明不是今日新闻及其长期价值。无合格内容时写"今日暂无合适的深度阅读推荐"。`deep_reading.enabled=false` 时不搜索，栏目写"今日未启用深度阅读推荐。"。
 7. `deep_reading.discovery_queries` 仅作为 fallback：`topic_queries` 无对应主题或查询不足时使用。
 8. 必须打开最终来源页面；不从搜索摘要、记忆、转载站写内容。
 9. Deep Reading 失败或零条不属于主任务失败，不触发 recovery。
@@ -226,7 +228,7 @@ pwsh -File <runtime.validator.path> -FilePath <output_file> -ExpectedDate <yyyy-
 
 ## C4. Future Fallback 子代理等待协议
 
-日常 08:00 流程不得启动 reviewer 子代理。若未来某次任务明确要求启动子代理：
+日常主流程不得启动 reviewer 子代理。若未来某次任务明确要求启动子代理：
 
 1. 主线程优先被动等待 `<hana-background-result>`。
 2. 等待期间不得主动搜索、不得自己完成子任务、不得连续检查状态。
@@ -292,4 +294,4 @@ pwsh -File <runtime.validator.path> -FilePath <output_file> -ExpectedDate <yyyy-
 
 ## G. Recovery
 
-08:30 recovery cron job 由 `scripts/recover-daily-brief.ps1` 独立执行，完整设计见 `prompt/recovery-policy.md`。
+recovery 定时任务（`schedule.recovery`）由 `scripts/recover-daily-brief.ps1` 独立执行，完整设计见 `prompt/recovery-policy.md`。

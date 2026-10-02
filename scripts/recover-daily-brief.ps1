@@ -1,14 +1,16 @@
 <#
 .SYNOPSIS
-  08:30 independent recovery job for daily-brief.
+  Independent recovery job for daily-brief (config schedule.recovery).
 
 .DESCRIPTION
-  Called by cron at 08:30. Does NOT depend on the 08:00 main task session.
+  Called by the scheduler at config schedule.recovery. Does NOT depend on
+  the main task session. Does nothing when config recovery.enabled=false;
+  does not send when send_if_ready.enabled=false (AUTO_SEND_DISABLED).
   Checks today's status, recovers if possible, cleans up on success,
   notifies desktop on failure.
 
 .PARAMETER Date
-  Date in yyyy-MM-dd format. Defaults to today in JST.
+  Date in yyyy-MM-dd format. Defaults to today in the config timezone.
 
   Paths (output / status roots, validator) come from the machine-local
   runtime contract (scripts/lib/runtime-paths.ps1). If runtime.local.json is
@@ -139,11 +141,30 @@ $ConfigPath = $normalizedArgs.ConfigPath
 $DryRun = [switch]$normalizedArgs.DryRun
 
 $notifyScript = Join-Path $PSScriptRoot "notify-desktop.ps1"
+. (Join-Path (Join-Path $PSScriptRoot "lib") "runtime-paths.ps1")
+
+# Settings first (skill-internal, self-discovered): whether recovery runs at
+# all is a user preference (config recovery.enabled, Issue #37 config
+# authority), so a disabled recovery stays silent even on a machine whose
+# runtime is not set up.
+if ([string]::IsNullOrWhiteSpace($ConfigPath)) {
+    $ConfigPath = Join-Path (Join-Path (Get-DailyBriefSkillRoot) "config") "daily-brief.config.json"
+}
+
+if (-not (Test-Path -LiteralPath $ConfigPath)) {
+    throw "ConfigPath 文件不存在: '$ConfigPath'。请传入 daily-brief.config.json 的绝对路径，或省略 -ConfigPath 使用默认配置。"
+}
+
+$config = Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
+
+if ($config.recovery.enabled -eq $false) {
+    Write-Output "RECOVERY_DISABLED_BY_CONFIG: recovery.enabled=false in '$ConfigPath'. No check, no send, no notification."
+    exit 0
+}
 
 # Resolve machine-local runtime paths (fail closed; never guess paths).
 # Recovery is the last safety net, so a broken runtime config is surfaced as
 # a desktop notification as well.
-. (Join-Path (Join-Path $PSScriptRoot "lib") "runtime-paths.ps1")
 try {
     $runtime = Resolve-DailyBriefRuntime -Stage "recovery"
 }
@@ -156,16 +177,12 @@ catch {
     exit 2
 }
 
-# Resolve config
-if ([string]::IsNullOrWhiteSpace($ConfigPath)) {
-    $ConfigPath = $runtime.config.brief
-}
-
-if (-not (Test-Path -LiteralPath $ConfigPath)) {
-    throw "ConfigPath 文件不存在: '$ConfigPath'。请传入 daily-brief.config.json 的绝对路径，或省略 -ConfigPath 使用默认配置。"
-}
-
-$config = Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
+# Automatic delivery is a user preference (send_if_ready.enabled). When it is
+# off, an approved brief stays approved and unsent: that is the user's choice,
+# not a failure to notify about.
+$autoSend = -not ($config.send_if_ready.enabled -eq $false)
+$collectorAt = [string]$config.schedule.collector
+$recoveryAt = [string]$config.schedule.recovery
 
 # Resolve date
 if ([string]::IsNullOrWhiteSpace($Date)) {
@@ -250,7 +267,7 @@ if (-not (Test-Path -LiteralPath $statusFile)) {
     else {
         # No brief, no status
         Write-Output "NO_BRIEF_NO_STATUS: $briefFile does not exist"
-        Write-Notify -Title "早间简报主任务可能未启动" -Message "08:00 主任务可能未启动或过早失败。请检查 cron 日志。" -Level error
+        Write-Notify -Title "早间简报主任务可能未启动" -Message "$collectorAt 主任务可能未启动或过早失败。请检查 cron 日志。" -Level error
         exit 1
     }
 }
@@ -278,6 +295,11 @@ if ($status.email_sent -eq $true) {
 # ============================================================
 if ($status.delivery_allowed -eq $true -and $status.gate_status -eq "SENDABLE" -and $status.validator_status -eq "PASS") {
     Write-Output "CONDITIONS_MET: delivery_allowed=true, gate_status=SENDABLE, validator=PASS"
+
+    if (-not $autoSend) {
+        Write-Output "AUTO_SEND_DISABLED: send_if_ready.enabled=false in config. The approved brief is kept unsent and the status is kept; no notification."
+        exit 0
+    }
 
     if ($DryRun) {
         Write-Output "[DRY-RUN] Would call send-if-ready.ps1 for $Date"
@@ -364,7 +386,7 @@ if ($status.validator_status -eq "PASS" -and ($status.gate_status -eq "PENDING" 
 if ($status.validator_status -eq "FAIL" -or $status.validator_status -eq "PENDING") {
     if (-not (Test-Path -LiteralPath $briefFile)) {
         Write-Output "VALIDATOR_FAIL_NO_FILE: $briefFile does not exist"
-        Write-Notify -Title "早间简报未生成" -Message "08:30 仍未生成简报文件，主任务可能失败。" -Level error
+        Write-Notify -Title "早间简报未生成" -Message "$recoveryAt 仍未生成简报文件，主任务可能失败。" -Level error
         exit 1
     }
 
@@ -456,7 +478,7 @@ if ($status.validator_status -eq "FAIL" -or $status.validator_status -eq "PENDIN
                 }
 
                 if ($DryRun) {
-                    Write-Output "[DRY-RUN] Prior content gate was approved; send-if-ready would follow."
+                    Write-Output "[DRY-RUN] Prior content gate was approved; send-if-ready would follow$(if (-not $autoSend) { ' (skipped: automatic delivery is off)' })."
                     exit 0
                 }
 
@@ -467,6 +489,11 @@ if ($status.validator_status -eq "FAIL" -or $status.validator_status -eq "PENDIN
                     Invoke-UpdateStatus -Field "gate_status" -Value "SENDABLE"
                     Invoke-UpdateStatus -Field "delivery_allowed" -Value $true
                     Invoke-UpdateStatus -Field "delivery_reason" -Value "validator_pass_after_recovery_fix_with_prior_content_approval"
+                }
+
+                if (-not $autoSend) {
+                    Write-Output "AUTO_SEND_DISABLED: mechanical fix restored the approved brief; automatic delivery is off in config, so it is kept unsent."
+                    exit 0
                 }
 
                 & $sendIfReadyScript -Date $Date -ConfigPath $ConfigPath 2>&1

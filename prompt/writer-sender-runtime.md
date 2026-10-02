@@ -1,6 +1,6 @@
 # writer-sender-runtime.md
 
-> 用途：08:10（config 时区）每日早间简报写作与发送阶段（Stage 2）。
+> 用途：每日早间简报写作与发送阶段（Stage 2），按 config `schedule.writer_sender`（config 时区）运行。
 > 本文件供 Writer/Sender cron job 使用。正常路径仅从证据文件恢复内容并发送；
 > 当 evidence 存在**局部缺陷**时，执行一次有界局部修复（bounded local repair）。
 > Stage 2 不承担完整采集职责；evidence 系统性不可信时停止扩大工作，交 Stage 3。
@@ -21,6 +21,7 @@
 
 - 使用 config 中的 timezone 日期，所有日期字段统一。
 - 读取 `config/daily-runtime.config.json`。
+- 用户偏好与运行参数只来自 `config/daily-runtime.config.json`（登记在 `scripts/settings/config-rules.json` 的 `preferences`）。下文用键名引用（如 `news.count_target`），不写具体数值；数值一律以 config 为准，本文件不是第二个事实源。
 - 读取 `templates/daily-brief.md` 作为输出格式模板。
 - `docs/brief-style-policy.md` 是 Mandatory Chinese Polish Pass 的权威规则参考，本文件的规则与其保持一致。
 - 写作前先做一次 evidence 健康检查（见「Evidence Repair」）；只有整体可消费时才开始写作。
@@ -44,7 +45,7 @@ sources.json      → 来源汇总
    - 新闻先说明发生了什么，再用一句自然中文点出为什么值得今天关注；不堆砌证据中所有数字或重复标题。
    - 最终文件不得写入 `## 🔍 自检`、逐条核验表、裸 URL、`YES` 标记或其他内部证据记录；完整证据保留在 evidence JSON。
 3. 写入 `<runtime.output.root>/YYYY-MM/YYYY-MM-DD-早间简报.md`。
-4. **Brief-vs-Evidence 轻量核对（写入后）**：evidence 中已选新闻条目原则上应全部出现在正文（替换/移除只能基于核验失败、明显重复、时效过期等明确理由，不允许无理由丢条）；evidence 中 Deep Reading `item` 有效则正文必须包含该推荐，只有 `item=null` 时正文才可写"今日暂无合适的深度阅读推荐"。用条数与来源 URL 集合轻量核对，不做逐字比较。
+4. **Brief-vs-Evidence 轻量核对（写入后）**：evidence 中已选新闻条目原则上应全部出现在正文（替换/移除只能基于核验失败、明显重复、时效过期等明确理由，不允许无理由丢条）；evidence 中 Deep Reading `item` 有效则正文必须包含该推荐，只有 `item=null` 时正文才可写"今日暂无合适的深度阅读推荐"；`deep_reading.enabled=false` 时该栏目保留，正文只写"今日未启用深度阅读推荐。"。用条数与来源 URL 集合轻量核对，不做逐字比较。
 5. 运行 post-write check：
    ```powershell
    & '<runtime.post_write_check.script>' -FilePath '<output_file>' -ExpectedDate '<YYYY-MM-DD>'
@@ -95,6 +96,7 @@ sources.json      → 来源汇总
     & '<runtime.send_if_ready.command>' -Date '<YYYY-MM-DD>'
     ```
     - send-if-ready 会重新验证全部门禁、重跑 validator，再通过 `runtime.email.command` 发送；发送成功后自行写入 `email_sent=true` / `sent_at`。
+    - 输出 `DELIVERY_DISABLED_BY_CONFIG`（exit 3）表示用户在 config 关闭了自动发送（`send_if_ready.enabled=false`）：这是选择不是失败，不重试、不改状态、不发故障邮件，本阶段正常结束。
     - 如果发送层失败（脚本执行失败、OpenHanako tool approval 被拒、SMTP/network 失败），send-if-ready 保持 `gate_status=SENDABLE`、`delivery_allowed=true`、`email_sent=false` 并记录 `error`；本阶段不重试，留给 Stage 3 / Stage 4 补发。不要把 `delivery_allowed` 改回 `false`。
     失败路径（validator FAIL 或自检 FAIL 导致未进入 SENDABLE）不执行本步，生成故障报告。
     - 调用方式：如果你已经处于 PowerShell session，直接用 `& '<script.ps1>' -Param ...`；只有在独立 shell / cron 环境中才需要 `pwsh -File '<script.ps1>' -Param ...` 启动嵌套 PowerShell。
@@ -159,7 +161,7 @@ sources.json      → 来源汇总
 - 不要在这个阶段反复长时间轮询：一次短暂重查即可，缺失问题交给后续阶段判断。
 - 不自作主张从记忆生成。
 - 设置 `writer_status=BLOCKED`，`delivery_allowed=false`，`blocked_at` / `blocked_reason` 如实记录。
-- 留给 08:20 GPT Supervisor 决策。
+- 留给 GPT Supervisor（`schedule.supervisor`）决策。
 
 ## 禁止操作
 

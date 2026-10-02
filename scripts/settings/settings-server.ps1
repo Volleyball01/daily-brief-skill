@@ -48,7 +48,8 @@
   timers in hidden windows to about once a minute. Default 180.
 
 .PARAMETER SkipRunWindowCheck
-  Tests only: allow writes inside the 08:00-08:30 run window.
+  Tests only: allow writes inside the daily run window
+  (schedule.collector through schedule.recovery).
 
 .PARAMETER ClockUtc
   Tests only: pretend the current UTC time is this ISO-8601 instant when
@@ -162,13 +163,20 @@ function Get-ActiveSettings {
     return $brief
 }
 
-# Daily run window in the active config timezone (SKILL.md: 08:00-08:30).
-# The window includes the whole 08:30 minute: the 08:30 recovery job
+# Daily run window in the active config timezone: from schedule.collector
+# through schedule.recovery (config authority, Issue #37 Phase B). The window
+# includes the whole recovery minute: the recovery job
 # (scripts/recover-daily-brief.ps1) reads config when it starts, so writes are
-# allowed again from 08:31.
+# allowed again from the next minute.
 function Get-UtcNow {
     if ($ClockUtc) { return [DateTimeOffset]::Parse($ClockUtc, [Globalization.CultureInfo]::InvariantCulture).UtcDateTime }
     return [DateTime]::UtcNow
+}
+
+function ConvertTo-Minutes {
+    param([string]$HHmm)
+    if ($HHmm -notmatch '^([01][0-9]|2[0-3]):([0-5][0-9])$') { throw "not HH:mm: '$HHmm'" }
+    return [int]$Matches[1] * 60 + [int]$Matches[2]
 }
 
 function Get-RunWindow {
@@ -177,14 +185,20 @@ function Get-RunWindow {
         $cfg = Get-ActiveSettings
         $zoneId = [string]$cfg.validator_timezone_id
         if ([string]::IsNullOrWhiteSpace($zoneId)) { $zoneId = [string]$cfg.timezone }
+        $start = ConvertTo-Minutes ([string]$cfg.schedule.collector)
+        $end = ConvertTo-Minutes ([string]$cfg.schedule.recovery)
+        if ($end -lt $start) { throw "schedule.recovery is before schedule.collector" }
         $tz = [TimeZoneInfo]::FindSystemTimeZoneById($zoneId)
         $now = [TimeZoneInfo]::ConvertTimeFromUtc((Get-UtcNow), $tz)
     }
     catch {
-        return [ordered]@{ known = $false; inWindow = $false; localTime = ""; zone = $zoneId }
+        # Unreadable schedule / zone: config validation fails too, and that
+        # gate already blocks saving and switching.
+        return [ordered]@{ known = $false; inWindow = $false; localTime = ""; zone = $zoneId; start = ""; end = ""; resume = "" }
     }
     $minutes = $now.Hour * 60 + $now.Minute
-    return [ordered]@{ known = $true; inWindow = ($minutes -ge 480 -and $minutes -le 510); localTime = $now.ToString("HH:mm"); zone = $zoneId }
+    $fmt = { param($m) "{0:D2}:{1:D2}" -f ([int][math]::Floor($m / 60) % 24), ($m % 60) }
+    return [ordered]@{ known = $true; inWindow = ($minutes -ge $start -and $minutes -le $end); localTime = $now.ToString("HH:mm"); zone = $zoneId; start = (& $fmt $start); end = (& $fmt $end); resume = (& $fmt ($end + 1)) }
 }
 
 function Invoke-Validator {
@@ -211,7 +225,7 @@ function Test-Base {
 function Test-RunWindowBlocked {
     $w = Get-RunWindow
     if ($w.inWindow -and -not $SkipRunWindowCheck) {
-        return (New-Result 423 ([ordered]@{ ok = $false; code = "run_window"; message = "现在是 $($w.localTime)（$($w.zone)），在 Daily Brief 每日运行时段 08:00–08:30 内（含 08:30 兜底检查启动的这一分钟）。为了不影响今天的简报，请 08:31 之后再保存或切换。" }))
+        return (New-Result 423 ([ordered]@{ ok = $false; code = "run_window"; message = "现在是 $($w.localTime)（$($w.zone)），在 Daily Brief 每日运行时段 $($w.start)–$($w.end) 内（含 $($w.end) 兜底检查启动的这一分钟）。为了不影响今天的简报，请 $($w.resume) 之后再保存或切换。" }))
     }
     return $null
 }

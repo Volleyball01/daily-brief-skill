@@ -1,7 +1,7 @@
 # collector-runtime.md
 
-> 用途：08:00（config 时区）每日早间简报数据采集阶段（Stage 1/4）。
-> 本文件供 Collector cron job 使用。采集后由 Writer/Sender 在 08:10 消费。
+> 用途：每日早间简报数据采集阶段（Stage 1/4），按 config `schedule.collector`（config 时区）运行。
+> 本文件供 Collector 定时任务使用。采集后由 Writer/Sender 在 `schedule.writer_sender` 消费。
 
 ## 运行时路径（本机 runtime contract）
 
@@ -18,6 +18,7 @@
 
 - 使用 config 中的 timezone 日期，所有日期字段统一。
 - 读取 `config/daily-runtime.config.json`。
+- 用户偏好与运行参数只来自 `config/daily-runtime.config.json`（登记在 `scripts/settings/config-rules.json` 的 `preferences`）。下文用键名引用（如 `news.count_target`），不写具体数值；数值一律以 config 为准，本文件不是第二个事实源。
 - 可读取 `templates/daily-brief.md` 了解字段预期，但不写入最终简报。
 
 ## 执行优先级
@@ -29,7 +30,7 @@
 3. 新闻搜索与核验：按搜索预算发现、打开并核验候选新闻，记录证据。
 4. 写入**完整可消费证据集**：weather.json + news.json + deep_reading.json（初始 item=null）+ sources.json（初始 deep_reading_sources=[]），原子写入，见证据写入策略。
 5. 设置 `evidence_written=true`。
-6. 随后 Deep Reading：最多搜索 1 篇值得读材料。
+6. 随后 Deep Reading（仅当 `deep_reading.enabled=true`；为 false 时跳过本步和第 7 步，保留 item=null，`deep_reading_attempted=false`，`stop_reason` 记 `deep_reading_disabled`）：找到 `deep_reading.count_target` 篇值得读材料即停止，最多 `deep_reading.count_max` 篇。
 7. 如果找到合格 Deep Reading，原子替换 deep_reading.json，同步原子更新 sources.json 的 deep_reading_sources。
 8. 如果 Deep Reading 失败或未找到，保留 item=null，deep_reading_sources=[]，不修改已写入文件。
 9. 写入 collector-status.json，设置 `collector_status=DONE`，并写入以下**可选完整性字段**（供 Completeness Gate 与审计使用，全部可选、保持向后兼容）：
@@ -51,9 +52,9 @@ Deep Reading 不得阻塞 Writer 使用天气和新闻。天气和新闻证据�
 
 ### 新闻
 
-- 目标：约 4 条已核验重要新闻（`count_target=4`，`count_max=6`）。
-- 搜索预算上限：`initial_query_limit=3` 条首轮固定查询（每语言各 1 条），最多 `query_limit=8` 条总查询，最多打开 `candidate_limit=12` 个候选页面。
-- 允许少于 4 条已核验新闻（`allow_fewer_if_unverified=true`）；少而可靠优于多而不确定。
+- 目标：约 `news.count_target` 条已核验重要新闻，最多 `news.count_max` 条；`news.count_min` 为 0 时零条也是有效结果。
+- 搜索预算上限：首轮 `news.initial_query_limit` 条固定查询（ja / zh / en 每语言各取第 1 条），最多 `news.query_limit` 条总查询，最多打开 `news.candidate_limit` 个候选页面。
+- `news.allow_fewer_if_unverified` 为 true 时允许少于 `news.count_target` 条；少而可靠优于多而不确定。
 - 必须打开最终来源页面，不从搜索摘要直接写。
 - 每条记录必须包含：标题、简要事实摘要、来源名称、最终页面 URL、发布时间或更新时间、地区、一条简短直接的支持事实、已核验（YES/NO）。
 
@@ -89,14 +90,14 @@ Deep Reading 不得阻塞 Writer 使用天气和新闻。天气和新闻证据�
 
 首轮合并去重并粗排后，检查是否满足补充查询触发条件：
 - `candidate_pool_insufficient`：首轮去重后没有足够高质量候选支撑后续核验。
-- `priority_region_gap`：`region_order` 前两位中存在完全未覆盖地区，且该地区可能有重要候选。
+- `priority_region_gap`：`news.region_order` 前两位中存在完全未覆盖地区，且该地区可能有重要候选。
 - `high_impact_gap`：首轮候选全部偏常规，缺少任何可能具有大规模、历史性或系统性影响的候选。
 
 满足至少一个条件时，从 `supplement_queries` 中选择最能补足当前缺口的查询执行，但：
-- 最多执行 2 条补充查询。
-- 每执行一条后合并结果、事件级去重、重新粗排，再判断是否需要执行第 2 条。
+- 最多执行 `news.supplement_queries.max_queries` 条补充查询。
+- 每执行一条后合并结果、事件级去重、重新粗排，再判断是否需要执行下一条。
 - 一条补充查询已解决缺口时立即停止补搜。
-- 预算安全：`initial_query_limit(3) + supplement_queries.max_queries(2) = 5 <= query_limit(8) - 2`，至少保留 2 条查询额度用于补找可靠原始来源或替换失败来源。
+- 预算安全：`news.initial_query_limit + news.supplement_queries.max_queries <= news.query_limit - 2`（validate-config 规则 `news-query-budget-safety` 保证），至少保留 2 条查询额度用于补找可靠原始来源或替换失败来源。
 - 三个触发条件只决定是否补搜，不决定最终扩容。
 
 #### 顺序核验
@@ -122,27 +123,27 @@ Deep Reading 不得阻塞 Writer 使用天气和新闻。天气和新闻证据�
 
 ### 新闻软停止 (Soft Stop) 与替换
 
-#### 达到 4 条后的有限前瞻
+#### 达到目标条数后的有限前瞻
 
-获得 4 条 verified 候选后，不立即机械停止。检查粗排列表中是否仍有候选具备"合理可能明显优于当前最低项"的迹象。如果有：
-- 最多再核验 `post_target_lookahead_limit=2` 个候选。
+获得 `news.count_target` 条 verified 候选后，不立即机械停止。检查粗排列表中是否仍有候选具备"合理可能明显优于当前最低项"的迹象。如果有：
+- 最多再核验 `news.selection_policy.post_target_lookahead_limit` 个候选。
 - 不超过 `candidate_limit`。
 - 若新候选正式排序更高，替换当前最低项。
-- 若没有更优候选，保留原 4 条并软停止。
+- 若没有更优候选，保留已选条目并软停止。
 
 如果剩余候选明显是重复、低质量、过期或常规更新，则不执行前瞻核验，直接软停止。
 
 #### 默认替换原则
 
-`better_candidate_action=replace_lowest_ranked`：发现更好的候选时，默认替换当前最低排名条目，不默认增加条数。达到 4 条后，更优候选优先替换弱项，而不是直接扩容。
+`news.selection_policy.better_candidate_action`（`replace_lowest_ranked`）：发现更好的候选时，默认替换当前最低排名条目，不默认增加条数。达到目标条数后，更优候选优先替换弱项，而不是直接扩容。
 
-#### 扩容到 5-6 条（例外路径）
+#### 扩容到目标条数以上（例外路径）
 
-扩容是例外路径，必须先完成替换判断。候选只有同时满足以下条件，才可以作为第 5 或第 6 条：
+扩容是例外路径，必须先完成替换判断。候选只有同时满足以下条件，才可以作为超出 `news.count_target` 的条目：
 1. 已完成最终页面核验。
-2. 与已选 4 条是独立事件，不是同一事件的另一个角度。
+2. 与已选条目是独立事件，不是同一事件的另一个角度。
 3. 本身属于异常重大事件，而不是单纯为了地区平衡。
-4. 当前已选 4 条都达到正常质量，不存在明显应被替换的弱项。
+4. 当前已选条目都达到正常质量，不存在明显应被替换的弱项。
 5. 至少满足下列高重要性锚点中的两项：
    - 已核验影响规模明显高于普通候选，或影响多个国家/关键系统。
    - 已核验为历史首次、重大里程碑或制度性变化。
@@ -153,8 +154,8 @@ Deep Reading 不得阻塞 Writer 使用天气和新闻。天气和新闻证据�
 限制：
 - `region_gap` 不能单独触发扩容。
 - 每个候选只判断一次，不做递归追加循环。
-- 最终总数不得超过 `count_max=6`。
-- 找不到满足条件的第 5、6 条时，4 条是正常成功结果。
+- 最终总数不得超过 `news.count_max`（`news.selection_policy.expansion.max_count` 与之相同）。
+- 找不到满足条件的额外条目时，`news.count_target` 条是正常成功结果。
 
 #### 时效性规则
 
@@ -162,14 +163,14 @@ Deep Reading 不得阻塞 Writer 使用天气和新闻。天气和新闻证据�
   - `latest_substantive_update_at`：最新实质性进展时间。
   - `publication_time`：页面发布时间。
   - `recency_class`：`current | recent | stale`。
-- `current`：最新实质性进展在 24 小时内。
-- `recent`：最新实质性进展在 24-72 小时内，仍可候选，但同等重要性下低于当日进展。
-- `stale`：超过 72 小时且没有新的实质性进展，原则上不入选。
+- `current`：最新实质性进展在 `news.timeliness.current_hours` 小时内。
+- `recent`：最新实质性进展在 `current_hours` 到 `news.timeliness.recent_hours` 小时之间，仍可候选，但同等重要性下低于当日进展。
+- `stale`：超过 `recent_hours` 小时且没有新的实质性进展，原则上不入选。
 - 页面今天发布但只回顾旧事件，不得自动归为 `current`。
-- `hard_expired`：超过 7 天（`hard_expiry_days`）且无新的重大实质性进展，直接排除。只有出现新的重大实质性进展时，才按该新进展重新判断。
-- `use_latest_substantive_update=true`：优先使用最新实质性进展时间而非文章发布日期。
+- `hard_expired`：超过 `news.timeliness.hard_expiry_days` 天且无新的重大实质性进展，直接排除。只有出现新的重大实质性进展时，才按该新进展重新判断。
+- `news.timeliness.use_latest_substantive_update` 为 true 时：优先使用最新实质性进展时间而非文章发布日期。
 
-搜索预算不是必须耗尽的目标。不得为了凑数继续搜索、不得加入边缘旧闻、不得反复搜索已有可靠来源的同一事件。少于 4 条已核验新闻是有效结果。
+搜索预算不是必须耗尽的目标。不得为了凑数继续搜索、不得加入边缘旧闻、不得反复搜索已有可靠来源的同一事件。少于 `news.count_target` 条已核验新闻是有效结果。
 
 ### Throttle and rate-limit rules
 
@@ -192,7 +193,7 @@ All search and source-opening operations must follow these throttle rules:
 4. `url` 必须指向实际打开并核验的最终页面，不指向搜索页或聚合页。
 5. `verified=YES` 仅表示最终页面已打开、且页面内容直接支持核心新闻事实。
 6. 转载站文字不能自动视为原始来源。
-7. 优先使用 Reuters、AP、BBC、NHK、共同社、日经、新华社等可靠一手来源。
+7. 优先使用 `news.preferred_sources` 中的可靠一手来源；名单之外的可靠一手来源仍可入选。
 8. 不得使用 SEO 站、聚合站、内容农场或来源不明的转载内容凑数。
 9. 推测、评论和影响判断必须与事实分开陈述。
 10. 不得将国际组织建议写成政府决定。
@@ -204,10 +205,11 @@ All search and source-opening operations must follow these throttle rules:
 
 ### Deep Reading
 
-- 目标：0 或 1 篇值得读的长文/报告/研究型材料。
-- 先读取 `knowledge/deep_reading.jsonl` 去重（只读，不写回；如不可用则 fallback 到最近 7 天日报扫描）。
+- `deep_reading.enabled=false`：整段跳过，不搜索（见执行优先级第 6 步）。
+- 目标：找到 `deep_reading.count_target` 篇值得读的长文/报告/研究型材料即停止，最多 `deep_reading.count_max` 篇；优先 `deep_reading.freshness_days` 天内的内容。
+- 先读取 `knowledge/deep_reading.jsonl` 去重（只读，不写回；如不可用则 fallback 到最近 `deep_reading.dedupe_days` 天日报扫描）。
 - 已推荐过的 URL 跳过。
-- `count_min = 0`：零条是有效结果。Deep Reading 失败无关紧要，不触发 recovery。
+- `deep_reading.count_min` 为 0 时零条是有效结果。Deep Reading 失败无关紧要，不触发 recovery。
 
 ## 证据写入策略
 

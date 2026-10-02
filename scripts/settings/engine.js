@@ -297,6 +297,16 @@ function createConfigEngine(RULES) {
         const target = objs[0].value[ms[0].value];
         if (!Object.prototype.hasOwnProperty.call(objs[0].value, ms[0].value) || (rule.requireTrue && !(isObj(target) && target[rule.requireTrue] === true)))
           add(rule, ms[0].path, (rule.message || pathLabel(ms[0].path) + " 必须是 " + rule.object + " 的键。") + "（当前 " + fmtVal(ms[0].value) + "，可选：" + Object.keys(objs[0].value).join(" / ") + "）");
+      } else if (rule.kind === "ascendingTimes") {
+        const mins = rule.paths.map(p => {
+          const ms = resolve(root, p);
+          const m = ms.length === 1 && ms[0].exists && typeof ms[0].value === "string" ? /^([01][0-9]|2[0-3]):([0-5][0-9])$/.exec(ms[0].value) : null;
+          return m ? Number(m[1]) * 60 + Number(m[2]) : undefined;
+        });
+        if (mins.some(x => x === undefined)) continue;
+        for (let n = 1; n < mins.length; n++) {
+          if (mins[n] <= mins[n - 1]) { add(rule, tokenize(rule.paths[n]), rule.message + "（" + rule.paths[n - 1] + " 与 " + rule.paths[n] + "）"); break; }
+        }
       } else if (rule.kind === "noMachinePaths") {
         const pats = RULES.machine_path_patterns.map(p => ({ re: regexFrom(p), label: p.label }));
         walkStrings(root, [], (path, s, isKey) => {
@@ -352,7 +362,17 @@ function createConfigEngine(RULES) {
     return plan;
   }
 
-  return { RULES, CANONICAL_FILES, parseSpans, parseJsonStrict, applyEdit, diffValues, validateConfig, planWrites, isProfilePath, containsProfilePath, getPath, setPath, hasPath, deepEqual, clone, pathLabel };
+  // Config authority (config-rules.json "preferences"): the canonical files a
+  // registered preference lives in. A setting must be written to all of them
+  // (validate-config rejects differing copies). Unregistered paths: null.
+  function preferenceFiles(pathStr) {
+    const reg = RULES.preferences;
+    if (!reg) return null;
+    const item = reg.items.find(i => i.id === pathStr);
+    return item ? (item.files || reg.default_files).slice() : null;
+  }
+
+  return { RULES, CANONICAL_FILES, parseSpans, parseJsonStrict, applyEdit, diffValues, validateConfig, planWrites, preferenceFiles, isProfilePath, containsProfilePath, getPath, setPath, hasPath, deepEqual, clone, pathLabel };
 }
 
 // ---------------------------------------------------------------------

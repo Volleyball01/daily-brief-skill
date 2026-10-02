@@ -1,6 +1,6 @@
 # gpt-supervisor-runtime.md
 
-> 用途：08:20（config 时区）最终智能兜底监督阶段（Stage 3）。
+> 用途：最终智能兜底监督阶段（Stage 3），按 config `schedule.supervisor`（config 时区）运行。
 > 本文件不是默认主任务，也不要求每天介入。Stage 3 先判断当天是否已经成功；
 > 只有存在未完成、失败或不可信产物时才进入 rescue，并在不降低事实可靠性与
 > 交付安全性的前提下尽最大努力恢复当天任务。
@@ -134,7 +134,7 @@ post-write check → validator → Mandatory Chinese Polish Pass → P0/P1 self-
 
 （已处于 PowerShell session 时用 `&` 调用；独立 shell / cron 中才用 `pwsh -File '<runtime.send_if_ready.command>' -Date '<YYYY-MM-DD>'`。）
 
-send-if-ready 重新验证门禁、重跑 validator 后发送，成功后写入 `email_sent=true` / `sent_at`。
+send-if-ready 重新验证门禁、重跑 validator 后发送，成功后写入 `email_sent=true` / `sent_at`。输出 `DELIVERY_DISABLED_BY_CONFIG`（exit 3）表示 `send_if_ready.enabled=false`（用户关闭了自动发送）：这是选择不是失败，内容批准状态保留，不重试、不改状态，本阶段结束。
 
 **delivery_allowed 语义（固化）**：`delivery_allowed=true` 只表示内容门禁全部通过、允许发送，不表示 SMTP / shell / tool execution 一定成功。发送层失败**不得**把 `delivery_allowed` 改回 `false`；保持 SENDABLE / `delivery_allowed=true` / `email_sent=false`，记录 `error`，留给 Stage 4 补发。只有内容门禁本身失败（validator FAIL、self-check P0/P1、`manual_review_required=true`）才允许 BLOCKED。
 
@@ -146,6 +146,6 @@ send-if-ready 重新验证门禁、重跑 validator 后发送，成功后写入 
 - 正式简报只通过 `send-if-ready.ps1` 发送；不直接调用 `runtime.email.command` / `notify_email.ps1`。
 - 不启动 reviewer / writer subagent。
 - 不覆盖已发送 brief；不把自己变成每天默认第二主任务。
-- 不得自行推断配置中不存在的 emergency / rescue 时间预算；"已经 08:20"或"正在救援"本身不构成时间 cutoff，不因时间紧减少新闻、跳过 Deep Reading、跳过三语首轮或提前收尾。
+- 不得自行推断配置中不存在的 emergency / rescue 时间预算；"已经到了 `schedule.supervisor`"或"正在救援"本身不构成时间 cutoff，不因时间紧减少新闻、跳过 Deep Reading、跳过三语首轮或提前收尾。
 - 不无限搜索、修复或重试：以"能否可靠通过 Gate"为循环依据，corrective pass 最多一次。
 - 不因 rescue 降低正常 Collector / Writer 质量标准。

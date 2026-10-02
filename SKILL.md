@@ -48,6 +48,15 @@ Shared files (this skill, `config/`, profiles, prompts) contain **no machine pat
 - **Lifecycle**: created once per machine by a human with `pwsh -File <skill_root>/scripts/init-runtime.ps1` (idempotent; re-run after moving data or tools). Daily runs do not repeat a full preflight; they only resolve and fail closed.
 - Location Profiles (`config/profiles/`) answer "where is the person"; `runtime.local.json` answers "where are the data and tools on this machine". Never put machine paths into a profile.
 
+## Config Authority
+
+User preferences and run parameters have exactly one source: config. They are registered in `scripts/settings/config-rules.json` (`preferences`): news counts and timeliness, region order and preferred sources, Deep Reading on/off / counts / freshness / dedupe, automatic delivery (`send_if_ready.enabled`), the email subject, the daily `schedule.*` and `recovery.enabled`, plus the search budgets. Prompts, scripts and this file refer to these keys and never restate their values; `scripts/validate-config.ps1` keeps every copy of a preference equal across both canonicals and all Profile snapshots.
+
+- `deep_reading.enabled=false`: no Deep Reading search; the brief keeps the `## 📖 今日值得读` heading with the single line `今日未启用深度阅读推荐。`.
+- `send_if_ready.enabled=false`: the formal brief is generated and approved as usual but not sent. `send-if-ready.ps1` prints `DELIVERY_DISABLED_BY_CONFIG` and exits 3 without touching status; stages treat it as the user's choice (no retry, no status change, no failure email); recovery reports `AUTO_SEND_DISABLED`.
+- `recovery.enabled=false`: the recovery script exits 0 with `RECOVERY_DISABLED_BY_CONFIG` before any check.
+- `schedule.*` (HH:mm, config timezone) declares when the external scheduler runs each stage; changing it does not reschedule jobs. The run window (no config edits) is `schedule.collector` through the whole `schedule.recovery` minute.
+
 ## Core Rules
 
 ### Agents
@@ -56,10 +65,10 @@ The production workflow remains a logical four-stage pipeline:
 
 | Stage | Agent | Prompt |
 |-------|-------|--------|
-| 08:00 Collector | Agent A | `prompt/collector-runtime.md` |
-| 08:10 Writer/Sender | Agent A | `prompt/writer-sender-runtime.md` |
-| 08:20 GPT Supervisor (final rescue authority) | Agent A | `prompt/gpt-supervisor-runtime.md` |
-| 08:30 Mechanical Recovery | Agent B | `prompt/recovery-policy.md` |
+| `schedule.collector` Collector | Agent A | `prompt/collector-runtime.md` |
+| `schedule.writer_sender` Writer/Sender | Agent A | `prompt/writer-sender-runtime.md` |
+| `schedule.supervisor` GPT Supervisor (final rescue authority) | Agent A | `prompt/gpt-supervisor-runtime.md` |
+| `schedule.recovery` Mechanical Recovery | Agent B | `prompt/recovery-policy.md` |
 
 - Main controller (Collector + Writer/Sender): Agent A（agent-a）— current production controller. Do not change the controller without explicit config/profile update, tests, and runtime sync.
 - Routine daily reviewer: none. Do not invoke a blocking daily reviewer subagent.
@@ -167,14 +176,14 @@ If the active profile defines explicit time budget fields:
 No stage may invent a time budget that is not defined in config:
 
 - **Do not infer an emergency / rescue time budget that is not defined in config.**
-- "Emergency", "rescue", or a late phase time (e.g. 08:20) is **never itself a time cutoff**.
+- "Emergency", "rescue", or a late phase time (e.g. `schedule.supervisor`) is **never itself a time cutoff**.
 - Only a `time_budget.active_profile` that is explicitly enabled and defines concrete cutoff fields (e.g. `after_weather_news.no_new_deep_reading_search_after_seconds` / `skip_deep_reading_after_seconds`) may trigger time-based degradation.
 - If the config defines no concrete cutoff (active profile missing, profile with only an `enabled` field, or the config file the stage reads has no `time_budget` at all), treat it as no time limit: follow the full Collector + Writer quality standard — do not reduce news, skip Deep Reading, or wrap up early.
 - This rule shares the same `time_budget` mechanism as the Phase Guardrails above; it does not create a second time budget.
 
 ### Future Fallback Subagent Waiting Protocol
 
-Routine 08:00 delivery must not start reviewer subagents. If a future workflow explicitly requires a subagent:
+Routine daily delivery must not start reviewer subagents. If a future workflow explicitly requires a subagent:
 
 - The main thread should primarily wait passively for `<hana-background-result>`.
 - While waiting, do not search, do not complete the subtask yourself, and do not check status repeatedly.
@@ -219,7 +228,7 @@ Routine 08:00 delivery must not start reviewer subagents. If a future workflow e
 - Do not create any other metadata files.
 - Do not delete, archive, rename, or modify briefs or reports from other dates.
 - After each run, write a status file to `<runtime.status.root>/YYYY-MM-DD.json` with the full status schema (see below).
-- Recovery (08:30) and recovery sub-actions are documented in `prompt/recovery-policy.md`.
+- Recovery (`schedule.recovery`) and recovery sub-actions are documented in `prompt/recovery-policy.md`.
 
 ### Evidence
 
@@ -277,10 +286,10 @@ for complete schemas.
 ```
 
 Field semantics:
-- `run_started`: set true at the beginning of the 08:00 main task.
+- `run_started`: set true at the beginning of the main task.
 - `brief_written`: file exists and is non-empty (independent of validator).
 - `validator_status`: `PASS` / `FAIL` / `PENDING`.
-- `reviewer_status`: `SELF_CHECK` / `SKIPPED` / `PASS` / `FIX` / `FAIL` / `UNAVAILABLE` / `PENDING`. Routine 08:00 runs should use `SKIPPED`; the older reviewer values remain for compatibility and future fallback only.
+- `reviewer_status`: `SELF_CHECK` / `SKIPPED` / `PASS` / `FIX` / `FAIL` / `UNAVAILABLE` / `PENDING`. Routine daily runs should use `SKIPPED`; the older reviewer values remain for compatibility and future fallback only.
 - `self_check_status`: `PASS` / `FAIL` / `SKIPPED`.
 - `gate_status`: `PENDING` / `SENDABLE` / `BLOCKED`.
 - `delivery_allowed`: final gate decision. `true` only when all content gates pass. It expresses **content approval only** — never a guarantee that SMTP / shell / tool execution will succeed. Once `true` with `gate_status=SENDABLE`, a transport or tool failure must not reset it to `false`; keep `email_sent=false` and record `error` so a later stage can resend (see "delivery_allowed Semantics" above).
@@ -291,7 +300,7 @@ Field semantics:
 - `rate_limit_events`: count of 429 responses received during source collection.
 - `sources_attempted`: count of candidate source pages the agent attempted to open.
 - `sources_verified`: count of candidate source pages that were successfully opened and used for verification.
-- `run_type`: `"main"` for the 08:00 daily cron; `"recovery"` for the 08:30 recovery cron.
+- `run_type`: `"main"` for the daily main run; `"recovery"` for the recovery job.
 - `collector_status`: `DONE` / `FAIL` / `PENDING`. Stage 1 collector status.
 - `evidence_written`: `true` / `false`. Whether evidence files exist for this date.
 - `writer_status`: `PASS` / `FAIL` / `BLOCKED` / `PENDING`. Stage 2 writer/sender status.
@@ -303,15 +312,15 @@ Field semantics:
 - `manual_review_required`: `true` / `false`. If `true`, the run needs human review; `send-if-ready.ps1` refuses to send until cleared.
 - `delivery_reason`: descriptive diagnostic string, e.g. `validator_pass_controller_self_check_pass`; kept as a diagnostic, never a control-flow enum.
 
-### Recovery (08:30 cron job)
+### Recovery (`schedule.recovery`)
 
-An independent 08:30 recovery cron job handles status checking, cleanup, and recovery. See `prompt/recovery-policy.md` for full design.
+An independent recovery job handles status checking, cleanup, and recovery. See `prompt/recovery-policy.md` for full design.
 
 Recovery performs mechanical checks only. It does NOT perform content P0/P1 review. After mechanical recovery, `self_check_status` is written as `SKIPPED` (never `PASS`), `gate_status` remains `PENDING`, and `delivery_allowed` remains `false` unless prior content approval (reviewer PASS or already-SENDABLE gate) was present before recovery ran.
 
 ## Weekly & Monthly Recap
 
-In addition to the daily morning brief, this skill supports two periodic review tasks. These are triggered by independent cron jobs, outside the 08:00 main task scope. They do not search the web or send email.
+In addition to the daily morning brief, this skill supports two periodic review tasks. These are triggered by independent cron jobs, outside the daily main task scope. They do not search the web or send email.
 
 ### Weekly Recap
 
@@ -351,7 +360,7 @@ All weekly/monthly date and time decisions use the `timezone` field of the activ
 - Example: `examples/events.example.jsonl`
 - Weather and Deep Reading knowledge is appended to `knowledge/weather.jsonl` and `knowledge/deep_reading.jsonl` respectively by the weekly recap task.
 - Schema and examples: `docs/knowledge-weather-deep-reading.md`, `examples/weather.example.jsonl`, `examples/deep_reading.example.jsonl`
-- Daily 08:00 main task does not write knowledge jsonl files. It may read them for deduplication.
+- The daily main task does not write knowledge jsonl files. It may read them for deduplication.
 
 ### Notification
 
@@ -361,7 +370,7 @@ All weekly/monthly date and time decisions use the `timezone` field of the activ
 ### Cron Job Reference
 
 - `设计参考/hanaagent/cron-jobs.json` and `设计参考/workbuddy/` are point-in-time snapshots of the real running configurations (snapshot 2026-08-16); `设计参考/archive/` holds earlier snapshots and the desired-state example. Not live data — see `设计参考/README.md`.
-- After the runtime split, the intended 08:00 daily runtime entry is `prompt/daily-runtime.md` + `config/daily-runtime.config.json`.
+- Production daily entries are the four stage prompts (`prompt/collector-runtime.md`, `prompt/writer-sender-runtime.md`, `prompt/gpt-supervisor-runtime.md`, `prompt/recovery-policy.md`) + `config/daily-runtime.config.json`. `prompt/daily-runtime.md` (single-stage) and `prompt/prompt.md` (full maintenance prompt) are legacy entries kept for single-run / debugging use; they read the same config keys.
 - The intended weekly runtime entry is `prompt/weekly-runtime.md` + `scripts/list-weekly-brief-paths.ps1`.
 - Proposed weekly/monthly cron specs and runtime sync notes: `docs/proposed-cron-jobs.md`
 
@@ -371,10 +380,10 @@ Daily Brief supports 3 switchable profiles (`japan-osaka` / `china-home` / `chin
 
 - Switch entry: `pwsh -File scripts/switch-profile.ps1 -Profile <id>` (validate → temp backup → replace both canonicals → verify `profile.id` + byte equality → rollback on failure). The backup is transaction-only and removed on success; git owns permanent history (`config/profiles/.backup/` is gitignored).
 - Canonicals after a switch are byte-identical to the profile snapshot; do not hand-edit profile metadata.
-- Switch only outside the daily run window (08:00–08:30 in the config timezone); the script prints a reminder. Switching is a manual, low-frequency operation and must not run concurrently — two simultaneous switches can overwrite each other mid-swap; run one switch at a time and let it finish.
+- Switch only outside the daily run window (`schedule.collector` through `schedule.recovery`, config timezone); the script prints a reminder. Switching is a manual, low-frequency operation and must not run concurrently — two simultaneous switches can overwrite each other mid-swap; run one switch at a time and let it finish.
 - Differences between profiles are limited to `profile.*`, `timezone`, `validator_timezone_id`, and `weather.locations[]`; all other sections must stay identical.
 - Config values inside profiles (e.g. `大阪府八尾市`, `tenki.jp`) are legitimate per-profile values, not hardcoded assumptions; the runtime reads them from the active canonical config.
-- Human config edits (Issue #18): the settings window (`Daily Brief 设置.cmd` → `scripts/settings/settings-server.ps1`, loopback only) switches profiles through `switch-profile.ps1` and edits a few user preferences in both canonicals, keeping the snapshots consistent — shared fields go to the canonical and every profile snapshot, profile fields (`profile_paths`) only to the canonical and the active snapshot — after staged validation and with a backup under `config/.backup/<timestamp>/` (gitignored) before every write, rolled back on failure. `pwsh -File scripts/validate-config.ps1` checks the same rules (`scripts/settings/config-rules.json`) plus canonical/snapshot consistency from the command line. Agents do not use the settings window during routine runs and must not edit config during the 08:00–08:30 window (inclusive of the 08:30 minute, when the recovery job reads config; the settings window enforces this in the active config timezone).
+- Human config edits (Issue #18): the settings window (`Daily Brief 设置.cmd` → `scripts/settings/settings-server.ps1`, loopback only) switches profiles through `switch-profile.ps1` and edits a few user preferences in both canonicals, keeping the snapshots consistent — shared fields go to the canonical and every profile snapshot, profile fields (`profile_paths`) only to the canonical and the active snapshot — after staged validation and with a backup under `config/.backup/<timestamp>/` (gitignored) before every write, rolled back on failure. `pwsh -File scripts/validate-config.ps1` checks the same rules (`scripts/settings/config-rules.json`) plus canonical/snapshot consistency from the command line. Agents do not use the settings window during routine runs and must not edit config during the daily run window (`schedule.collector` through the whole `schedule.recovery` minute, when the recovery job reads config; the settings window enforces this in the active config timezone).
 
 ## Weather
 
@@ -410,7 +419,7 @@ Before opening any final page, sort candidates using only low-confidence observa
 
 ### Conditional Supplement Queries
 
-After the first round, supplement queries are triggered only when at least one condition is met: `candidate_pool_insufficient`, `priority_region_gap`, or `high_impact_gap`. At most `max_queries` (2) supplement queries execute, with budget safety (`initial_query_limit + max_queries <= query_limit - 2`). Each supplement query is evaluated before deciding whether a second is needed.
+After the first round, supplement queries are triggered only when at least one condition is met: `candidate_pool_insufficient`, `priority_region_gap`, or `high_impact_gap`. At most `news.supplement_queries.max_queries` supplement queries execute, with budget safety (`initial_query_limit + max_queries <= query_limit - 2`). Each supplement query is evaluated before deciding whether a second is needed.
 
 ### Post-Verification Formal Ranking
 
@@ -418,12 +427,12 @@ Only after final-page verification, rank candidates by: substantive timeliness, 
 
 ### Soft Stop, Replacement, and Expansion
 
-Search budgets are ceilings, not quotas. After reaching `count_target` (4) verified items:
+Search budgets are ceilings, not quotas. After reaching `news.count_target` verified items:
 
-1. **Limited lookahead**: Check if remaining rough-sorted candidates show signs of being clearly better than the current lowest-ranked selection. If so, verify up to `post_target_lookahead_limit` (2) more candidates.
+1. **Limited lookahead**: Check if remaining rough-sorted candidates show signs of being clearly better than the current lowest-ranked selection. If so, verify up to `news.selection_policy.post_target_lookahead_limit` more candidates.
 2. **Replace by default**: If a better candidate is found, replace the lowest-ranked selection. Do not add by default.
-3. **Exceptional expansion to 5-6**: Only allowed when all 4 selected items pass normal quality, the new item is an independent exceptional event meeting multiple high-importance anchors, and `region_gap` alone is insufficient. Maximum final count is `count_max`.
-4. **Timeliness** uses `latest_substantive_update_at`, not publication date. A page published today that only recaps old events is not automatically `current`. Events within 24h = `current`, 24-72h = `recent` (lower priority), over 72h without new development = `stale` (not selected). Beyond `hard_expiry_days` (7 days) without new major substantive progress = `hard_expired` (excluded; only re-enters if new major substantive progress emerges).
+3. **Exceptional expansion above `count_target`**: Only allowed when all selected items pass normal quality, the new item is an independent exceptional event meeting multiple high-importance anchors, and `region_gap` alone is insufficient. Maximum final count is `count_max`.
+4. **Timeliness** uses `latest_substantive_update_at`, not publication date. A page published today that only recaps old events is not automatically `current`. Events within `news.timeliness.current_hours` = `current`, up to `recent_hours` = `recent` (lower priority), over `recent_hours` without new development = `stale` (not selected). Beyond `hard_expiry_days` without new major substantive progress = `hard_expired` (excluded; only re-enters if new major substantive progress emerges).
 
 Do not add marginal or stale items to fill a quota. Fewer verified items are better than quota filling.
 
@@ -447,7 +456,7 @@ Do not add marginal or stale items to fill a quota. Fewer verified items are bet
 
 ## Deep Reading
 
-Deep Reading is independent from News and answers "what is worth reading carefully". Select the configured target, normally one item.
+Deep Reading is independent from News and answers "what is worth reading carefully". It runs only when `deep_reading.enabled` is true; select the configured `deep_reading.count_target`.
 
 - Prefer content within `freshness_days`.
 - Evergreen content is allowed when configured, but state that it is not today's news and explain its durable value.
@@ -455,8 +464,8 @@ Deep Reading is independent from News and answers "what is worth reading careful
 - `preferred_sources` are quality hints, not definitive sources; always open the final source page for verification. World Bank / Our World in Data / Pew / The Pudding are high-quality candidates but still require final page verification.
 - Rotate the starting topics by local weekday instead of searching every topic daily.
 - Before web research, deduplicate using `knowledge/deep_reading.jsonl`. If the jsonl does not exist or is unreadable, fall back to scanning recent briefs within `dedupe_days` and skip previously recommended URLs.
-- `count_min = 0`: zero recommendations is a valid outcome. Do not search harder to fill a quota.
-- Stop immediately after finding `count_target` YES items (normally 1). Do not open additional candidates to compare for a "better" one.
+- When `deep_reading.count_min` is 0, zero recommendations is a valid outcome. Do not search harder to fill a quota.
+- Stop immediately after finding `deep_reading.count_target` YES items. Do not open additional candidates to compare for a "better" one.
 
 For each candidate record:
 
