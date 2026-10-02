@@ -244,14 +244,16 @@ function Get-Health {
     # never as "Daily Brief is broken".
     #   ok        resolved
     #   unknown   runtime.local.json not visible from this process
-    #   attention visible but rejected (invalid content, missing data_root, no email tool, ...)
+    #   attention visible but rejected (invalid content, missing data_root, no
+    #             email tool, only a pre-#37 copy that still needs migrating ...)
     $runtime = [ordered]@{}
     foreach ($stage in @("core", "sender")) {
         $out = @(& pwsh -NoProfile -File $Resolver -Stage $stage 2>&1 | ForEach-Object { [string]$_ })
         $code = $LASTEXITCODE
         $message = if ($code -eq 0) { "" } else { [string](@($out | Where-Object { $_ -match 'RUNTIME_CONFIG_ERROR' }) + $out + "")[0] }
         $status = if ($code -eq 0) { "ok" }
-            elseif ($message -match 'runtime config not found|cannot determine the user config directory') { "unknown" }
+            elseif ($message -match 'location used before Issue #37') { "attention" }
+            elseif ($message -match 'runtime config not found|cannot determine the user home directory') { "unknown" }
             elseif ($stage -eq "sender" -and $runtime.core.status -ne "ok") { "unknown" }
             else { "attention" }
         $runtime[$stage] = [ordered]@{ ok = ($code -eq 0); status = $status; message = $message }

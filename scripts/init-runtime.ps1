@@ -13,11 +13,21 @@
   - Idempotent: when the existing file is already valid and nothing changed,
     it is left untouched (reported as UNCHANGED). Valid existing values are
     kept; only missing/invalid values are asked for or taken from parameters.
-  - Never guesses paths and never falls back to historical locations.
+  - An existing file is only rewritten with -Update (a backup
+    runtime.local.json.<timestamp>.bak is kept next to it); a new file is
+    created without ever overwriting one that appears meanwhile.
+  - Never guesses paths and never falls back to historical locations. When
+    the authority file is missing but a pre-Issue-#37 copy exists, init stops
+    and points to scripts/migrate-runtime.ps1 (use -IgnoreLegacy to start
+    fresh instead).
+  - Result is verified, not assumed: the file is read back, its real location
+    is checked (a packaged app must not have redirected it into private
+    storage) and the full runtime is resolved. A packaged process is refused
+    when the target lies in the folders Windows redirects for packaged apps.
 
-  File location: $env:DAILY_BRIEF_RUNTIME_CONFIG when set, otherwise
-  <ApplicationData>/daily-brief/runtime.local.json
-  (Windows: %APPDATA%\daily-brief\runtime.local.json).
+  File location: $env:DAILY_BRIEF_RUNTIME_CONFIG when set, otherwise the
+  machine authority <user home>/.daily-brief/runtime.local.json
+  (Windows: %USERPROFILE%\.daily-brief\runtime.local.json).
 
 .PARAMETER DataRoot
   Absolute path of the Daily Brief data directory (the folder that holds
@@ -39,6 +49,15 @@
 .PARAMETER NonInteractive
   Never prompt; a missing required value is an error.
 
+.PARAMETER Update
+  Allow rewriting an existing runtime.local.json (values changed by
+  parameters or prompts, unknown keys dropped). Without it init refuses to
+  change an existing file and lists what would change.
+
+.PARAMETER IgnoreLegacy
+  Create a fresh file even though a pre-Issue-#37 runtime.local.json exists
+  (otherwise init stops and asks for scripts/migrate-runtime.ps1).
+
 .EXAMPLE
   pwsh -File .\scripts\init-runtime.ps1
 .EXAMPLE
@@ -51,12 +70,17 @@ param(
     [switch]$NoEmail,
     [string]$MachineId,
     [switch]$CreateDataRoot,
-    [switch]$NonInteractive
+    [switch]$NonInteractive,
+    [switch]$Update,
+    [switch]$IgnoreLegacy
 )
 
 $ErrorActionPreference = 'Stop'
 
-. (Join-Path (Join-Path $PSScriptRoot 'lib') 'runtime-paths.ps1')
+$libDir = Join-Path $PSScriptRoot 'lib'
+. (Join-Path $libDir 'runtime-paths.ps1')
+. (Join-Path $libDir 'machine-context.ps1')
+. (Join-Path $libDir 'runtime-migration.ps1')
 
 function Fail-Init {
     param([string]$Message)
@@ -81,7 +105,9 @@ if ($NoEmail.IsPresent -and -not [string]::IsNullOrWhiteSpace($EmailCommand)) {
 
 try {
     $skillRoot = Get-DailyBriefSkillRoot
-    $location = Get-DailyBriefRuntimeConfigLocation
+    $roots = Get-DailyBriefMachineRoots
+    $location = Get-DailyBriefRuntimeConfigLocation -Roots $roots
+    $context = Get-DailyBriefExecutionContext -Roots $roots
 }
 catch {
     Fail-Init $_.Exception.Message
@@ -91,6 +117,20 @@ $configPath = $location.Path
 Write-Output "Daily Brief runtime init"
 Write-Output "  skill_root (self-discovered): $skillRoot"
 Write-Output "  runtime.local.json:           $configPath [$($location.Source)]"
+Write-Output "  execution context:            $($context.Packaged)$(if ($context.PackageFullName) { " ($($context.PackageFullName))" })$(if ($roots.Simulated) { ' [SIMULATED roots]' })"
+
+$guard = Test-DailyBriefWriteTarget -Path $configPath -Roots $roots -Context $context
+if (-not $guard.Allowed) {
+    Fail-Init "refusing to write: $($guard.Reason)"
+}
+
+if (-not $location.Overridden -and -not (Test-Path -LiteralPath $configPath) -and -not $IgnoreLegacy.IsPresent) {
+    $legacy = @(Find-DailyBriefLegacyRuntimeConfigs -Roots $roots)
+    if ($legacy.Count -gt 0) {
+        foreach ($l in $legacy) { Write-Output "  legacy runtime.local.json found: $($l.Path)$(if ($l.Package) { " (private to packaged app $($l.Package))" })" }
+        Fail-Init "LEGACY_RUNTIME_FOUND: this machine already has a runtime config from before Issue #37. Run: pwsh -File `"$(Join-Path $PSScriptRoot 'migrate-runtime.ps1')`" (dry run), then -Apply. To start fresh instead, re-run init with -IgnoreLegacy."
+    }
+}
 
 # --- Load existing file (kept values must be valid) -------------------------
 $existing = $null
@@ -140,10 +180,12 @@ $candidate = $candidate.Trim().Trim('"')
 if (-not (Test-DailyBriefAbsolutePath $candidate)) {
     Fail-Init "data_root must be an absolute path without placeholders, got '$candidate'."
 }
+$createDataRootPending = $false
 if (-not (Test-Path -LiteralPath $candidate -PathType Container)) {
     if ($CreateDataRoot.IsPresent) {
-        New-Item -ItemType Directory -Path $candidate -Force | Out-Null
-        Write-Output "  created data_root: $candidate"
+        # Created only after every check below has passed, so a refused run
+        # leaves no directory behind.
+        $createDataRootPending = $true
     }
     else {
         Fail-Init "data_root does not exist: '$candidate'. Check the path, or pass -CreateDataRoot for a brand-new empty data directory."
@@ -255,19 +297,52 @@ if ($null -ne $existing) {
     }
 }
 
+if ($needsWrite -and $null -ne $existing -and -not $Update.IsPresent) {
+    $changes = New-Object System.Collections.Generic.List[string]
+    if ($existing.schema_version -ne $script:DailyBriefRuntimeSchemaVersion) { $changes.Add("schema_version -> $($script:DailyBriefRuntimeSchemaVersion)") }
+    if ([string]$existing.machine_id -ne $resolvedMachineId) { $changes.Add("machine_id '$($existing.machine_id)' -> '$resolvedMachineId'") }
+    if (-not $sameDataRoot) { $changes.Add("data_root '$existingDataRoot' -> '$resolvedDataRoot'") }
+    if (-not $sameEmail) { $changes.Add("tools.email_command '$existingEmail' -> '$resolvedEmail'") }
+    if ($hasForeignKeys -or $hasForeignToolKeys) { $changes.Add("drop keys that are not allowed") }
+    Fail-Init "existing runtime.local.json would change ($($changes -join '; ')). It is not rewritten without -Update; re-run with -Update to apply (a backup is kept next to it)."
+}
+
+if ($createDataRootPending) {
+    New-Item -ItemType Directory -Path $resolvedDataRoot -Force | Out-Null
+    Write-Output "  created data_root: $resolvedDataRoot"
+}
+
+$writeState = 'UNCHANGED'
 if ($needsWrite) {
     $dir = Split-Path -Parent $configPath
     if (-not (Test-Path -LiteralPath $dir -PathType Container)) {
         New-Item -ItemType Directory -Path $dir -Force | Out-Null
     }
     $json = $desired | ConvertTo-Json -Depth 5
-    $tmp = "$configPath.tmp-$PID"
-    [System.IO.File]::WriteAllText($tmp, $json + [Environment]::NewLine, [System.Text.UTF8Encoding]::new($false))
-    Move-Item -LiteralPath $tmp -Destination $configPath -Force
-    $writeState = if ($null -eq $existing) { 'CREATED' } else { 'UPDATED' }
-}
-else {
-    $writeState = 'UNCHANGED'
+    $bytes = [System.Text.UTF8Encoding]::new($false).GetBytes($json + [Environment]::NewLine)
+    $tmp = Join-Path $dir (".runtime.local.json.init-" + [guid]::NewGuid().ToString('N') + ".tmp")
+    try {
+        [System.IO.File]::WriteAllBytes($tmp, $bytes)
+        if ($null -eq $existing) {
+            try { [System.IO.File]::Move($tmp, $configPath) }
+            catch [System.IO.IOException] { Fail-Init "'$configPath' appeared while init was running; it is not overwritten. Re-run init." }
+            $writeState = 'CREATED'
+        }
+        else {
+            $backup = "$configPath.$((Get-Date).ToString('yyyyMMdd-HHmmss')).bak"
+            Copy-Item -LiteralPath $configPath -Destination $backup
+            Write-Output "  backup of the previous file: $backup"
+            Move-Item -LiteralPath $tmp -Destination $configPath -Force
+            $writeState = 'UPDATED'
+        }
+    }
+    finally {
+        if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+    }
+    $readBack = [System.IO.File]::ReadAllBytes($configPath)
+    if (-not [System.Linq.Enumerable]::SequenceEqual([byte[]]$readBack, [byte[]]$bytes)) {
+        Fail-Init "read-back of '$configPath' does not match what was written."
+    }
 }
 Write-Output "runtime.local.json: $writeState ($configPath)"
 
@@ -276,6 +351,18 @@ $checks = New-Object System.Collections.Generic.List[object]
 function Add-Check {
     param([string]$Name, [string]$Result, [string]$Detail)
     $checks.Add([pscustomobject]@{ Check = $Name; Result = $Result; Detail = $Detail })
+}
+
+# Where did the file really land? (A packaged app must not have redirected it.)
+$visibility = Test-DailyBriefRuntimeVisibility -Path $configPath -Roots $roots -Context $context
+$visDetail = "$configPath$(if ($visibility.Notes.Count) { ' - ' + ($visibility.Notes -join '; ') })"
+switch ($visibility.Verdict) {
+    'shared' { Add-Check 'authority visibility' 'PASS' $visDetail }
+    'virtualized' { Add-Check 'authority visibility' 'FAIL' $visDetail }
+    default { Add-Check 'authority visibility' 'WARN' "$visDetail. Confirm from a normal terminal: pwsh -File `"$(Join-Path $PSScriptRoot 'doctor.ps1')`"" }
+}
+if ($location.Overridden) {
+    Add-Check 'authority location' 'INFO' "$($script:DailyBriefRuntimeEnvVar) overrides the machine authority '$($location.Authority)' in this process; every Agent / scheduler that runs Daily Brief must set the same variable."
 }
 
 $runtime = $null
@@ -357,6 +444,7 @@ foreach ($c in $checks) {
 
 $failed = @($checks | Where-Object { $_.Result -eq 'FAIL' }).Count
 Write-Output ""
+Write-Output "AUTHORITY_PATH: $configPath"
 if ($failed -gt 0) {
     Write-Output "INIT_RESULT: FAIL ($failed failed check(s))"
     exit 1

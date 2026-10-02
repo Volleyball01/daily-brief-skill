@@ -9,7 +9,10 @@ param(
 #   - test-no-machine-paths.ps1 detects a planted violation
 #
 # Every case runs in a child pwsh with DAILY_BRIEF_RUNTIME_CONFIG pointing at
-# a temp file, so the real user-level runtime.local.json is never touched.
+# a temp file and DAILY_BRIEF_TEST_ROOTS replacing the user home / AppData,
+# so the real user-level runtime.local.json (and any legacy copy on this
+# machine) is never read or touched. Legacy locations and migration are
+# covered by tests/test-runtime-migration.ps1.
 
 $ErrorActionPreference = "Stop"
 
@@ -26,7 +29,12 @@ $tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) "daily-brief-runtime-tes
 if (Test-Path -LiteralPath $tempRoot) { Remove-Item -LiteralPath $tempRoot -Recurse -Force }
 New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
 $previousEnv = $env:DAILY_BRIEF_RUNTIME_CONFIG
-$previousXdg = $env:XDG_CONFIG_HOME
+$previousRoots = $env:DAILY_BRIEF_TEST_ROOTS
+$simHome = Join-Path $tempRoot "home"
+$simRootsFile = Join-Path $tempRoot "roots.json"
+New-Item -ItemType Directory -Path $simHome -Force | Out-Null
+[System.IO.File]::WriteAllText($simRootsFile, ([ordered]@{ user_home = $simHome; app_data = (Join-Path $tempRoot "appdata"); local_app_data = (Join-Path $tempRoot "localappdata") } | ConvertTo-Json), [System.Text.UTF8Encoding]::new($false))
+$env:DAILY_BRIEF_TEST_ROOTS = $simRootsFile
 
 $failures = New-Object System.Collections.Generic.List[string]
 function Assert-True {
@@ -134,27 +142,18 @@ try {
     $r = Invoke-Child $resolveScript @("-Stage", "weekly", "-OutFile", $outFile)
     Assert-True ($r.ExitCode -eq 2) "Case 6: existing -OutFile must fail closed"
 
-    Write-Output "[Case 7] env override never falls back to the default location"
+    Write-Output "[Case 7] env override wins and never falls back; otherwise the user-home authority is used"
+    $authority = Join-Path (Join-Path $simHome ".daily-brief") "runtime.local.json"
+    Write-RuntimeFile $authority (New-ValidRuntime $dataRoot $mailTool)
     $env:DAILY_BRIEF_RUNTIME_CONFIG = Join-Path $tempRoot "nowhere\runtime.local.json"
-    if (-not $IsWindows) {
-        $xdg = Join-Path $tempRoot "xdg"
-        Write-RuntimeFile (Join-Path (Join-Path $xdg "daily-brief") "runtime.local.json") (New-ValidRuntime $dataRoot $mailTool)
-        $env:XDG_CONFIG_HOME = $xdg
-    }
     $r = Invoke-Child $resolveScript
-    Assert-True ($r.ExitCode -eq 2 -and $r.Text -match 'nowhere') "Case 7: a set-but-missing env override must fail, not fall back"
-    if (-not $IsWindows) {
-        $env:DAILY_BRIEF_RUNTIME_CONFIG = $null
-        $r = Invoke-Child $resolveScript
-        Assert-True ($r.ExitCode -eq 0 -and ($r.Text | ConvertFrom-Json).local_config.source -eq 'default:user-config-dir') "Case 7: without override the user config dir is used"
-        $env:XDG_CONFIG_HOME = $previousXdg
-    }
-    else {
-        $env:DAILY_BRIEF_RUNTIME_CONFIG = $null
-        . (Join-Path (Join-Path $scriptsDir "lib") "runtime-paths.ps1")
-        $loc = Get-DailyBriefRuntimeConfigLocation
-        Assert-True ($loc.Path -match 'daily-brief[\\/]runtime\.local\.json$' -and $loc.Source -eq 'default:user-config-dir') "Case 7: default location must be <AppData>\daily-brief\runtime.local.json"
-    }
+    Assert-True ($r.ExitCode -eq 2 -and $r.Text -match 'nowhere') "Case 7: a set-but-missing env override must fail, not fall back to the authority"
+    $env:DAILY_BRIEF_RUNTIME_CONFIG = $null
+    $r = Invoke-Child $resolveScript
+    $j = if ($r.ExitCode -eq 0) { $r.Text | ConvertFrom-Json } else { $null }
+    Assert-True ($null -ne $j -and $j.local_config.source -eq 'default:user-home' -and $j.local_config.path -eq $authority) "Case 7: without override the authority <home>/.daily-brief/runtime.local.json is used. $($r.Text)"
+    Assert-True ($null -ne $j -and $j.local_config.authority -eq $authority -and $j.local_config.simulated -eq $true) "Case 7: resolution must report the authority path and that the roots are simulated"
+    Remove-Item -LiteralPath (Split-Path -Parent $authority) -Recurse -Force
 
     Write-Output "[Case 8] init-runtime creates, then is idempotent (UNCHANGED, no rewrite)"
     $initCfg = Join-Path $tempRoot "init\runtime.local.json"
@@ -175,8 +174,14 @@ try {
     $obj | Add-Member -NotePropertyName "_note" -NotePropertyValue "keep me"
     $obj | Add-Member -NotePropertyName "skill_root" -NotePropertyValue $repoRoot
     [System.IO.File]::WriteAllText($initCfg, ($obj | ConvertTo-Json -Depth 5), $utf8NoBom)
+    $bytesBefore = [System.IO.File]::ReadAllBytes($initCfg)
     $r = Invoke-Child $initScript @("-NonInteractive", "-NoEmail")
-    Assert-True ($r.ExitCode -eq 0 -and $r.Text -match 'runtime\.local\.json: UPDATED') "Case 9: changed init must report UPDATED"
+    Assert-True ($r.ExitCode -eq 2 -and $r.Text -match 'without -Update' -and $r.Text -match 'email_command') "Case 9: changing an existing file without -Update must fail and name the change. $($r.Text)"
+    Assert-True ([System.Linq.Enumerable]::SequenceEqual($bytesBefore, [System.IO.File]::ReadAllBytes($initCfg))) "Case 9: refused update must leave the file byte-identical"
+    $r = Invoke-Child $initScript @("-NonInteractive", "-NoEmail", "-Update")
+    Assert-True ($r.ExitCode -eq 0 -and $r.Text -match 'runtime\.local\.json: UPDATED') "Case 9: changed init with -Update must report UPDATED"
+    Assert-True (@(Get-ChildItem -LiteralPath (Split-Path -Parent $initCfg) -Filter "runtime.local.json.*.bak").Count -eq 1) "Case 9: -Update must keep one backup of the previous file"
+    Assert-True ($r.Text -match 'AUTHORITY_PATH: ' + [regex]::Escape($initCfg)) "Case 9: init must print the final authority path"
     Assert-True ($r.Text -match '\[WARN\] resolve \(sender stage\)') "Case 9: -NoEmail must warn that formal delivery is disabled"
     $updated = Get-Content -LiteralPath $initCfg -Raw | ConvertFrom-Json
     Assert-True ($null -eq $updated.tools.email_command) "Case 9: -NoEmail must clear email_command"
@@ -188,6 +193,8 @@ try {
     $r = Invoke-Child $initScript @("-NonInteractive", "-DataRoot", (Join-Path $tempRoot "absent"))
     Assert-True ($r.ExitCode -eq 2 -and $r.Text -match 'INIT_FAILED') "Case 10: missing data_root must fail"
     $r = Invoke-Child $initScript @("-NonInteractive", "-DataRoot", (Join-Path $tempRoot "fresh"), "-CreateDataRoot", "-NoEmail")
+    Assert-True ($r.ExitCode -eq 2 -and -not (Test-Path -LiteralPath (Join-Path $tempRoot "fresh"))) "Case 10: a refused init (existing file, no -Update) must not create data_root as a side effect"
+    $r = Invoke-Child $initScript @("-NonInteractive", "-DataRoot", (Join-Path $tempRoot "fresh"), "-CreateDataRoot", "-NoEmail", "-Update")
     Assert-True ($r.ExitCode -eq 0 -and (Test-Path -LiteralPath (Join-Path $tempRoot "fresh"))) "Case 10: -CreateDataRoot must create a new data_root"
     $r = Invoke-Child $initScript @("-NonInteractive", "-DataRoot", (Join-Path $repoRoot "tests"), "-NoEmail")
     Assert-True ($r.ExitCode -eq 2 -and $r.Text -match 'inside the skill directory') "Case 10: data_root inside the skill must fail"
@@ -230,7 +237,7 @@ try {
 }
 finally {
     $env:DAILY_BRIEF_RUNTIME_CONFIG = $previousEnv
-    $env:XDG_CONFIG_HOME = $previousXdg
+    $env:DAILY_BRIEF_TEST_ROOTS = $previousRoots
     if (-not $KeepTemp) {
         Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
     }

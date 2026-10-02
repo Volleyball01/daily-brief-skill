@@ -46,9 +46,20 @@ pwsh -File .\scripts\init-runtime.ps1 -DataRoot "<daily-brief 数据目录>" -Em
 pwsh -File .\scripts\init-runtime.ps1 -DataRoot "<daily-brief 数据目录>" -NoEmail
 ```
 
-- 文件位置：默认 `%APPDATA%\daily-brief\runtime.local.json`（Linux/macOS：`~/.config/daily-brief/runtime.local.json`）；设置环境变量 `DAILY_BRIEF_RUNTIME_CONFIG=<文件绝对路径>` 可覆盖（设置后若文件不存在直接报错，不回退默认位置）。
-- 可重复运行：已有配置合法且无变化时输出 `runtime.local.json: UNCHANGED`，不重写文件；只补问缺失/失效项。数据或工具搬家后重新运行即可。
-- 末尾会打印解析后的全部路径和检查结果（`INIT_RESULT: OK` / `FAIL`），用于真机验证。
+- 文件位置：`<用户目录>\.daily-brief\runtime.local.json`（所有系统同一写法：`~/.daily-brief/runtime.local.json`）。放在用户目录而不是 AppData，是因为 Windows 会把打包应用（如商店版 Agent）写进 AppData 的文件变成该应用私有的副本；用户目录不受影响，任何 Agent、资源管理器、普通终端看到的是同一份。设置环境变量 `DAILY_BRIEF_RUNTIME_CONFIG=<文件绝对路径>` 可覆盖（设置后若文件不存在直接报错，不回退默认位置）。
+- 可重复运行：已有配置合法且无变化时输出 `runtime.local.json: UNCHANGED`，不重写文件；只补问缺失/失效项。要修改已有文件（数据或工具搬家）需加 `-Update`，旧文件会备份为 `runtime.local.json.<时间>.bak`。
+- 末尾会打印 `AUTHORITY_PATH`、解析后的全部路径和检查结果（`INIT_RESULT: OK` / `FAIL`），包括文件是否真的落在所有进程可见的位置。
+
+### 从旧位置迁移（Issue #37 之前初始化过的电脑）
+
+旧版本把文件放在 `%APPDATA%\daily-brief\`（Linux/macOS：`~/.config/daily-brief/`），在打包 Agent 里初始化时还可能只存在于 `%LOCALAPPDATA%\Packages\<应用>\LocalCache\Roaming\daily-brief\`。新版本不再读取这些位置，只会在报错里指出它们：
+
+```powershell
+pwsh -File .\scripts\migrate-runtime.ps1          # 只检查并说明会做什么（不写入）
+pwsh -File .\scripts\migrate-runtime.ps1 -Apply   # 新位置不存在且旧副本一致时，逐字节复制过去
+```
+
+新位置已存在、旧副本之间或与新位置内容不同、旧副本无效时，一律停止并说明原因，由你或 Agent 决定；旧文件永远保留，确认新位置正常后可手动删除。可重复运行，迁移后再跑会显示 `already_migrated`。
 - `data_root` 必须已存在（全新空机器可加 `-CreateDataRoot`），且不能在 skill 目录内部（避免简报数据进入 Git）。
 - `runtime.local.json` 只允许 `schema_version`、`machine_id`、`data_root`、`tools.email_command`、时间戳和 `_` 开头的注释；写入 `skill_root`、派生目录或任何密钥都会被拒绝。模板见 `runtime.local.example.json`。
 
@@ -256,6 +267,7 @@ pwsh -File .\tests\test-weekly-paths.ps1
 pwsh -File .\tests\test-knowledge-append.ps1
 pwsh -File .\tests\test-knowledge-validate.ps1
 pwsh -File .\tests\test-runtime-paths.ps1
+pwsh -File .\tests\test-runtime-migration.ps1
 pwsh -File .\tests\test-no-machine-paths.ps1
 pwsh -File .\tests\test-config-panel.ps1
 pwsh -File .\tests\test-settings-server.ps1
