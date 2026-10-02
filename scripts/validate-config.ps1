@@ -11,10 +11,9 @@
   before and after every write.
 
   Default (workspace) mode validates config/:
-    - both canonical configs (daily-brief.config.json, daily-runtime.config.json)
+    - the sole canonical config (daily-brief.config.json)
     - every profile snapshot under config/profiles/<id>/
-    - profile directories contain exactly the two canonical file names
-    - the two canonicals agree on cross_file_paths (profile, timezone, ...)
+    - profile directories contain exactly one canonical file name
     - each canonical is byte-identical to its active profile snapshot
     - shared (non-profile) fields are identical across canonical + snapshots
 
@@ -31,8 +30,7 @@
   Validate a single config file instead of the whole workspace.
 
 .PARAMETER Kind
-  Rule set to use in single-file mode: daily-brief.config.json or
-  daily-runtime.config.json. Default: the file name of -ConfigPath.
+  Rule set in single-file mode: daily-brief.config.json. Default: file name.
 
 .PARAMETER RulesPath
   Rules JSON file. Default: <repo>/scripts/settings/config-rules.json.
@@ -447,7 +445,7 @@ function Invoke-ConfigRules {
                     }
                 }
                 "recapOrder" {
-                    if ($Root.recap.monthly.enabled -and $Root.recap.archive.enabled) {
+                    if ($Root.recap.monthly.enabled) {
                         $m = [string]$Root.recap.monthly.schedule.time
                         $a = [string]$Root.recap.archive.schedule.time
                         if ($m -match '^([01][0-9]|2[0-3]):[0-5][0-9]$' -and $a -match '^([01][0-9]|2[0-3]):[0-5][0-9]$') {
@@ -595,16 +593,6 @@ else {
     }
 
     if ($canonicals.Count -eq $CanonicalNames.Count) {
-        $a = $CanonicalNames[0]; $b = $CanonicalNames[0]
-        foreach ($p in $Rules.cross_file_paths) {
-            $segs = @($p -split '\.')
-            $va = Get-ValueAtPath $canonicals[$a].Value $segs
-            $vb = Get-ValueAtPath $canonicals[$b].Value $segs
-            if ((Format-Canonical $va.Value @() $null) -cne (Format-Canonical $vb.Value @() $null) -or $va.Exists -ne $vb.Exists) {
-                Add-Issue "config/$b" "error" "cross-file" $segs "$a 与 $b 的 $p 不一致，两份 canonical 必须相同。"
-            }
-        }
-
         # Config authority: every registered preference lives in each of its
         # files with one value (snapshots follow via the shared-drift check).
         if ($Rules.Contains("preferences")) {

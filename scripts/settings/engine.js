@@ -300,7 +300,7 @@ function createConfigEngine(RULES) {
       } else if (rule.kind === "recapOrder") {
         const c = root.recap;
         const mins = s => /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(s) ? Number(s.slice(0,2))*60+Number(s.slice(3)) : undefined;
-        if (c && c.monthly.enabled && c.archive.enabled) {
+        if (c && c.monthly && c.monthly.schedule && c.archive && c.archive.schedule && c.monthly.enabled === true) {
           const m=mins(c.monthly.schedule.time), a=mins(c.archive.schedule.time);
           if(m!==undefined && a!==undefined && m>=a-10) add(rule, tokenize(rule.path), rule.message);
         }

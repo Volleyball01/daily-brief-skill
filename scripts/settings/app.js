@@ -1,6 +1,6 @@
 // Daily Brief 设置 — UI (Issue #18, Issue #37 Phase C).
 //
-// Four tabs: 日常设置 (environment switch + what the brief contains, with the
+// Five tabs (including 回顾与知识): 日常设置 (environment switch + what the brief contains, with the
 // everyday switches), 偏好设置 (the remaining user preferences in plain
 // language), 工程状态 (Environment Doctor + how the brief is produced) and
 // 部署与 Agent (the two run modes and copy-to-your-Agent requests). No raw
@@ -9,7 +9,7 @@
 // Only preferences registered as window-editable in config-rules.json
 // ("preferences", engine.windowPreference) get a control, so every control
 // changes a value the daily run actually reads. Edits are made on a draft copy
-// of the two canonical configs, turned into minimal text edits by engine.js
+// of the canonical config, turned into minimal text edits by engine.js
 // (planWrites also fans shared fields out to every config/profiles/<id>/
 // snapshot and profile fields to the active one) and handed to
 // settings-server.ps1, which validates, backs up, writes and rolls back.
@@ -21,15 +21,14 @@
 (function () {
 
 const BRIEF = "daily-brief.config.json";
-const RUNTIME = "daily-runtime.config.json";
-const TABS = ["daily", "prefs", "eng", "deploy"];
+const TABS = ["daily", "prefs", "recap", "eng", "deploy"];
 
 const S = {
   token: null, engine: null,
   files: {}, canonical: [], ws: null, orig: {}, draft: {},
   workspace: "", runWindow: null, activeId: "", profiles: [],
   health: null, doctor: null, loadError: "", staleExternal: false, busy: false, gone: false,
-  tab: "daily", subjectModel: null, uiErrors: {}, scheduleBefore: null
+  tab: "daily", subjectModel: null, uiErrors: {}, scheduleBefore: null, editorText: {}
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -195,7 +194,8 @@ async function loadState() {
   S.runWindow = r.data.runWindow;
   S.staleExternal = false;
   S.uiErrors = {};
-  if (!S.loadError && !(files[BRIEF] && files[RUNTIME])) S.loadError = "缺少 config/" + BRIEF + " 或 config/" + RUNTIME + "。";
+  S.editorText = {};
+  if (!S.loadError && !files[BRIEF]) S.loadError = "缺少 config/" + BRIEF + "。";
   if (S.loadError) { renderAll(); return; }
 
   S.ws = { files: {} };
@@ -207,8 +207,8 @@ async function loadState() {
   S.orig = {}; S.draft = {};
   for (const name of S.canonical) { S.orig[name] = files[name].value; S.draft[name] = E.clone(files[name].value); }
   S.activeId = String(E.getPath(S.orig[BRIEF], ["profile", "id"]) || "");
-  S.profiles = Object.keys(S.ws.files[RUNTIME].snapshots).sort().map(id => {
-    const v = S.ws.files[RUNTIME].snapshots[id].value;
+  S.profiles = Object.keys(S.ws.files[BRIEF].snapshots).sort().map(id => {
+    const v = S.ws.files[BRIEF].snapshots[id].value;
     return {
       id,
       name: (v.profile && v.profile.display_name) || id,
@@ -308,12 +308,29 @@ function settingDefs() {
     pref("schedule.writer_sender", "运行时间 · 写作与发送", String, { schedule: true }),
     pref("schedule.supervisor", "运行时间 · 监督兜底", String, { schedule: true }),
     pref("schedule.recovery", "运行时间 · 兜底检查", String, { schedule: true }),
-    pref("recovery.enabled", "兜底检查", onOff)
+    pref("recovery.enabled", "兜底检查", onOff),
+    pref("news.discovery_queries.ja", "新闻发现查询 · 日语", v => Array.isArray(v) ? v.map(x => typeof x === 'string' ? x : x.topic ? x.topic + '：' + (x.queries || []).join(' / ') : x.lang + '：' + x.query).join('、') || '（空）' : ''),
+    pref("news.discovery_queries.zh", "新闻发现查询 · 中文", v => Array.isArray(v) ? v.map(x => typeof x === 'string' ? x : x.topic ? x.topic + '：' + (x.queries || []).join(' / ') : x.lang + '：' + x.query).join('、') || '（空）' : ''),
+    pref("news.discovery_queries.en", "新闻发现查询 · 英语", v => Array.isArray(v) ? v.map(x => typeof x === 'string' ? x : x.topic ? x.topic + '：' + (x.queries || []).join(' / ') : x.lang + '：' + x.query).join('、') || '（空）' : ''),
+    pref("news.supplement_queries.queries", "新闻补充查询", v => Array.isArray(v) ? v.map(x => typeof x === 'string' ? x : x.topic ? x.topic + '：' + (x.queries || []).join(' / ') : x.lang + '：' + x.query).join('、') || '（空）' : ''),
+    pref("deep_reading.topic_queries", "主题与查询", v => Array.isArray(v) ? v.map(x => typeof x === 'string' ? x : x.topic ? x.topic + '：' + (x.queries || []).join(' / ') : x.lang + '：' + x.query).join('、') || '（空）' : ''),
+    pref("deep_reading.selection_priority", "主题优先顺序", v => Array.isArray(v) ? v.map(x => typeof x === 'string' ? x : x.topic ? x.topic + '：' + (x.queries || []).join(' / ') : x.lang + '：' + x.query).join('、') || '（空）' : ''),
+    pref("deep_reading.discovery_queries", "通用深度阅读发现查询", v => Array.isArray(v) ? v.map(x => typeof x === 'string' ? x : x.topic ? x.topic + '：' + (x.queries || []).join(' / ') : x.lang + '：' + x.query).join('、') || '（空）' : ''),
+    pref("recap.weekly.enabled", "周回顾开关", onOff, { schedule: true }),
+    pref("recap.weekly.schedule.time", "周回顾时刻", String, { schedule: true }),
+    pref("recap.monthly.enabled", "月回顾开关", onOff, { schedule: true }),
+    pref("recap.monthly.schedule.time", "月回顾时刻", String, { schedule: true }),
+    pref("recap.archive.enabled", "月归档开关", onOff, { schedule: true }),
+    pref("recap.archive.schedule.time", "月归档时刻", String, { schedule: true })
   ];
-  const locs = E.getPath(S.orig[RUNTIME], ["weather", "locations"]) || [];
+  const locs = E.getPath(S.orig[BRIEF], ["weather", "locations"]) || [];
   locs.forEach((l, i) => defs.push({
-    id: "nearby" + i, label: "天气附近参考 · " + (l.display_area || l.location), files: [RUNTIME, BRIEF],
+    id: "nearby" + i, label: "天气附近参考 · " + (l.display_area || l.location), files: [BRIEF],
     path: ["weather", "locations", i, "nearby_reference"], links: [], fmt: v => list(v, "（无）"), local: true
+  }));
+  locs.forEach((l, i) => defs.push({
+    id: "weatherQuery" + i, label: "天气查询 · " + (l.display_area || l.location), files: [BRIEF],
+    path: ["weather", "locations", i, "search_queries"], links: [], fmt: v => (v || []).join("、"), local: true
   }));
   return defs;
 }
@@ -336,7 +353,7 @@ function writeSetting(def, value) {
 }
 
 function rerenderEditors() {
-  withFocusKept(() => { renderDaily(); renderPrefs(); });
+  withFocusKept(() => { renderDaily(); renderPrefs(); renderRecap(); });
   updateSavebar();
 }
 
@@ -430,6 +447,7 @@ function renderAll() {
   renderBanners();
   renderDaily();
   renderPrefs();
+  renderRecap();
   renderEng();
   renderDeploy();
   renderChip();
@@ -505,7 +523,7 @@ function renderDaily() {
   const p = $("#panel-daily");
   p.replaceChildren();
   if (S.loadError || !S.engine || !S.draft[BRIEF]) return;
-  const E = S.engine, rt = S.draft[RUNTIME], br = S.draft[BRIEF];
+  const E = S.engine, rt = S.draft[BRIEF], br = S.draft[BRIEF];
   const defs = defMap();
 
   const envs = el("div", { class: "envs" }, S.profiles.map(pr => {
@@ -566,7 +584,7 @@ function renderDaily() {
     el("div", { class: "note" },
       el("span", null, "最多条数、时效、深度阅读细节和运行时间在 ",
         el("button", { class: "linkbtn", type: "button", onclick: () => selectTab("prefs") }, "偏好设置"),
-        "。更换天气地点、关注主题等复杂调整：",
+        "。更换天气地点与来源等复杂调整：",
         el("button", { class: "linkbtn", type: "button", onclick: openAgentRequest }, "让 Agent 帮我调整"))));
 
   p.append(
@@ -579,7 +597,7 @@ function renderDaily() {
 // ---------------------------------------------------------------
 
 function handoffContext() {
-  const E = S.engine, br = S.orig[BRIEF] || {}, rt = S.orig[RUNTIME] || {};
+  const E = S.engine, br = S.orig[BRIEF] || {}, rt = S.orig[BRIEF] || {};
   const n = E.getPath(rt, ["news"]) || {}, dr = E.getPath(rt, ["deep_reading"]) || {}, t = n.timeliness || {};
   const cur = S.profiles.find(p => p.id === S.activeId);
   const v = doctorView();
@@ -588,6 +606,7 @@ function handoffContext() {
     skillRoot: v ? v.skillRoot : "",
     profile: { id: S.activeId, name: cur ? cur.name : S.activeId, timezone: br.timezone || "" },
     schedule: Object.assign({}, br.schedule || {}),
+    recap: E.clone(br.recap || {}),
     prefs: {
       newsTarget: n.count_target, newsMax: n.count_max,
       currentHours: t.current_hours, recentHours: t.recent_hours, expiryDays: t.hard_expiry_days,
@@ -662,14 +681,101 @@ function fields(...pairs) {
   ]));
 }
 
+function queryEditor(def) {
+  const input = el("textarea", { class: "query-editor", id: "query-" + domId(def.id), "aria-label": def.label, oninput: () => {
+    S.editorText[def.id] = input.value;
+    writeSetting(def, input.value.split(/\r?\n/).map(x => x.trim()).filter(Boolean));
+  } });
+  input.value = S.editorText[def.id] === undefined ? (readSetting(def, "draft") || []).join("\n") : S.editorText[def.id];
+  return input;
+}
+
+function searchCard(defs) {
+  const nodes = ["ja", "zh", "en"].map(lang => prefBlock([defs["news.discovery_queries." + lang]], "新闻发现 · " + lang,
+    "至少保留一条查询。", scopeAll(), queryEditor(defs["news.discovery_queries." + lang])));
+  const def = defs["news.supplement_queries.queries"];
+  const rows = readSetting(def, "draft") || [];
+  const change = (i, key, value) => { const copy = S.engine.clone(rows); copy[i][key] = value; writeSetting(def, copy); };
+  nodes.push(prefBlock([def], "新闻补充查询", "沿用现有触发条件和查询预算；至少保留一条。", scopeAll(), [
+    rows.map((row, i) => {
+      const lang = el("select", { id: "supplement-lang-" + i, "aria-label": "补充查询语言 " + (i + 1), oninput: () => change(i, "lang", lang.value) },
+        ["ja", "zh", "en"].map(x => el("option", { value: x }, x)));
+      lang.value = row.lang;
+      const key = "supplement-query-" + i;
+      const query = el("input", { type: "text", id: key, "aria-label": "补充查询 " + (i + 1), oninput: () => { S.editorText[key] = query.value; change(i, "query", query.value.trim()); } });
+      query.value = S.editorText[key] === undefined ? row.query : S.editorText[key];
+      return el("div", { class: "topic-row" }, lang, query, el("button", { type: "button", class: "btn small", disabled: rows.length <= 1, onclick: () => {
+        for (const key of Object.keys(S.editorText)) if (key.startsWith("supplement-query-")) delete S.editorText[key];
+        writeSetting(def, rows.filter((_, n) => n !== i));
+      } }, "删除"));
+    }),
+    el("button", { type: "button", class: "btn small", onclick: () => writeSetting(def, rows.concat([{ lang: "en", query: "" }])) }, "添加补充查询")
+  ]));
+  return el("div", { class: "card" }, nodes);
+}
+
+function topicCard(defs) {
+  const td = defs["deep_reading.topic_queries"], pd = defs["deep_reading.selection_priority"];
+  const topics = readSetting(td, "draft") || [], priority = readSetting(pd, "draft") || [];
+  const update = (next, nextPriority, reset) => {
+    if (reset) for (const key of Object.keys(S.editorText)) if (key.startsWith("topic-")) delete S.editorText[key];
+    S.engine.setPreference(S.draft[BRIEF], td.id, next);
+    S.engine.setPreference(S.draft[BRIEF], pd.id, nextPriority);
+    rerenderEditors();
+  };
+  const rows = topics.map((topic, i) => {
+    const name = el("input", { type: "text", id: "topic-name-" + i, "aria-label": "主题名称 " + (i + 1), oninput: () => {
+      const next = S.engine.clone(topics), renamed = name.value.trim();
+      S.editorText["topic-name-" + i] = name.value;
+      next[i].topic = renamed;
+      update(next, priority.map(x => x === topic.topic ? renamed : x));
+    } });
+    name.value = S.editorText["topic-name-" + i] === undefined ? topic.topic : S.editorText["topic-name-" + i];
+    const query = el("textarea", { class: "query-editor", id: "topic-queries-" + i, "aria-label": "主题查询 " + (i + 1), oninput: () => {
+      S.editorText["topic-queries-" + i] = query.value;
+      const next = S.engine.clone(topics); next[i].queries = query.value.split(/\r?\n/).map(x => x.trim()).filter(Boolean); update(next, priority);
+    } });
+    query.value = S.editorText["topic-queries-" + i] === undefined ? (topic.queries || []).join("\n") : S.editorText["topic-queries-" + i];
+    const move = direction => { const next = S.engine.clone(topics); [next[i], next[i + direction]] = [next[i + direction], next[i]]; update(next, priority, true); };
+    return el("div", { class: "topic-row" }, name, query,
+      el("button", { type: "button", class: "btn small", disabled: i === 0, onclick: () => move(-1) }, "上移"),
+      el("button", { type: "button", class: "btn small", disabled: i === topics.length - 1, onclick: () => move(1) }, "下移"),
+      el("button", { type: "button", class: "btn small", onclick: () => update(topics.filter((_, n) => n !== i), priority.filter(x => x !== topic.topic), true) }, "删除主题"));
+  });
+  return el("div", { class: "card" }, prefBlock([td, pd], "主题与查询", "主题名称不能重复，每个主题至少一条查询；可以删除全部主题。", scopeAll(), [rows,
+    el("button", { class: "btn small", type: "button", onclick: () => update(topics.concat([{ topic: "", queries: [""] }]), priority) }, "添加主题"),
+    el("p", { class: "small-print" }, topics.length ? "主题优先顺序：拖动下方列表。清空后按库内顺序；未列入优先顺序的主题按库内顺序追加。" : "主题库为空；只使用下方独立通用发现查询，无查询时合法跳过推荐。"),
+    orderList("topic-priority", priority, v => writeSetting(pd, v)),
+    el("button", { type: "button", class: "btn small", onclick: () => writeSetting(pd, topics.map(x => x.topic)) }, "按主题库顺序设置优先级"),
+    el("button", { type: "button", class: "btn small", onclick: () => writeSetting(pd, []) }, "清空优先级")]),
+    prefBlock([defs["deep_reading.discovery_queries"]], "通用发现 fallback", "独立于主题库，可为空；关闭深度阅读时不使用。", scopeAll(), queryEditor(defs["deep_reading.discovery_queries"])));
+}
+
+function renderRecap() {
+  const p = $("#panel-recap");
+  if (!p) return;
+  p.replaceChildren();
+  if (S.loadError || !S.engine || !S.draft[BRIEF]) return;
+  const defs = defMap(), cfg = S.draft[BRIEF];
+  const names = { weekly: "每周回顾", monthly: "每月回顾", archive: "每月归档" };
+  p.append(section("回顾与知识", "期望状态来自配置；外部定时任务实际状态：无法确认。保存不会修改调度器。时区：" + cfg.timezone,
+    el("div", { class: "card" }, ["weekly", "monthly", "archive"].map(name => {
+      const on = defs["recap." + name + ".enabled"], time = defs["recap." + name + ".schedule.time"];
+      return prefBlock([on, time], names[name], (name === "weekly" ? "每周日" : "每月 1 日") + "；关闭后 Agent 立即退出，不写数据、不通知、不归档。", scopeAll(), fields(["启用", toggle(on)], ["开始时间", timeInput(time)]));
+    })),
+    el("p", { class: "callout" }, "月回顾截止时间由归档时刻减去 10 分钟推导（归档关闭时仍保留时间锚点）。同时启用时，月回顾必须在归档前完成。配置顺序无法证明某次任务已完成。"),
+    el("p", null, "一阶知识随周回顾写入；二阶知识随月回顾写入。没有独立知识开关；关闭回顾会保留历史知识。"),
+    el("button", { class: "btn small", type: "button", onclick: () => openScheduleSync(S.scheduleBefore) }, "核对并同步定时任务…")));
+}
+
 function renderPrefs() {
   const p = $("#panel-prefs");
   p.replaceChildren();
   if (S.loadError || !S.engine || !S.draft[BRIEF]) return;
   const defs = defMap();
   const E = S.engine;
-  const nd = E.getPath(S.draft[RUNTIME], ["news"]) || {};
-  const dd = E.getPath(S.draft[RUNTIME], ["deep_reading"]) || {};
+  const nd = E.getPath(S.draft[BRIEF], ["news"]) || {};
+  const dd = E.getPath(S.draft[BRIEF], ["deep_reading"]) || {};
   const br = S.draft[BRIEF];
   const tz = (S.orig[BRIEF] && S.orig[BRIEF].timezone) || "";
 
@@ -728,23 +834,27 @@ function renderPrefs() {
           el("button", { class: "btn small", type: "button", onclick: () => openScheduleSync(S.scheduleBefore) }, "同步定时任务…"))
       ]));
 
-  const locs = S.engine.getPath(S.draft[RUNTIME], ["weather", "locations"]) || [];
+  const locs = S.engine.getPath(S.draft[BRIEF], ["weather", "locations"]) || [];
   const weatherCard = el("div", { class: "card" },
     el("div", { class: "pref" },
       el("div", { class: "pref-head" }, el("h3", { class: "pref-title" }, "天气 · 附近参考地名"), scopeLocal()),
-      el("p", { class: "pref-desc" }, "搜索天气时用来确认是你所在的区域，不会写进简报。更换天气地点涉及天气来源和搜索词，请让 Agent 协助。"),
+      el("p", { class: "pref-desc" }, "搜索天气时用来确认是你所在的区域，不会写进简报。查询可在下方修改。更换天气地点或来源请让 Agent 协助。"),
       locs.map((l, i) => {
         const def = defs["nearby" + i];
         const changed = isChanged(def);
         return el("div", { class: "loc" },
           el("div", { class: "loc-name" }, (l.display_area || l.location) + (changed ? " · 已修改" : "")),
           el("div", { class: "loc-sub" }, [l.location, l.preferred_source ? "天气来源 " + l.preferred_source : null].filter(Boolean).join(" · ")),
-          chipEditor("nearby" + i, readSetting(def, "draft") || [], v => writeSetting(def, v), "添加地名，回车确认"));
+          chipEditor("nearby" + i, readSetting(def, "draft") || [], v => writeSetting(def, v), "添加地名，回车确认"),
+          el("p", { class: "small-print" }, "预警来源：" + (l.warning_source || "未配置") + "；来源优先顺序：" + (l.source_priority || []).join(" → ")),
+          queryEditor(defs["weatherQuery" + i]));
       })));
 
   p.append(
     section("新闻", null, newsCard),
+    section("搜索配置", "查询每行一条；空白行不保存。新闻保持三语发现与现有补充触发策略。", searchCard(defs)),
     section("深度阅读", null, deepCard),
+    section("Topic Library", "可以为空；不会恢复默认主题。通用发现查询独立保留。", topicCard(defs)),
     section("邮件", null, mailCard),
     section("运行时间", null, scheduleCard),
     section("天气", null, weatherCard));
@@ -982,7 +1092,7 @@ function renderEng() {
   // platform, which this window cannot see. The agent ids recorded in config
   // (main_controller / recovery.agent_id) do not route anything, so they are
   // not shown: only behavior the config really controls is described here.
-  const br = S.orig[BRIEF] || {}, rt = S.orig[RUNTIME] || {};
+  const br = S.orig[BRIEF] || {}, rt = S.orig[BRIEF] || {};
   info("info", "谁来运行", "每天由你在 Agent 平台上建立的定时任务运行（一次完整运行或四阶段，见「部署与 Agent」）。设置窗口看不到是哪个 Agent 或模型在运行；Daily Brief 也不依赖某个特定的 Agent。");
   if (!S.loadError && S.engine && br.writer_pipeline) {
     const E = S.engine;
@@ -1057,7 +1167,7 @@ function renderDeploy() {
       "建议保留 " + (sch.recovery || "—") + " 的兜底检查：它只运行脚本，不需要强模型。"
     ]),
     modeCard("staged", "低成本模型 / 自动化", [
-      "拆成四个小任务，每段都有明确的输入、产出和停止条件。",
+      "Collector 与 Writer/Sender 是必需阶段；Supervisor 与 Recovery 是建议保留的可选兜底。",
       "每段只做一件事，便宜的模型也能稳定完成；前一段失败时后一段接手。",
       "目前 Windows 参考部署使用这种方式。"
     ], stageList));
@@ -1068,7 +1178,7 @@ function renderDeploy() {
   const doctorBusy = !S.doctor || S.doctor.loading;
   const handoffs = el("ul", { class: "handoff-list" },
     row("初次部署到这台电脑", "选择运行方式，让 Agent 初始化本机运行配置并建立每日任务。", "生成请求…", () => openDeploy("staged")),
-    row("调整复杂设置", "关注主题、天气地点和来源、搜索词等这个窗口不提供的调整。", "生成请求…", openAgentRequest),
+    row("调整复杂设置", "复杂天气地点和来源、工程参数等调整。", "生成请求…", openAgentRequest),
     row("排查环境问题", doctorBusy ? "正在检查运行环境…" : v ? v.headline.title + "。把诊断交给 Agent 处理。" : "环境检查没有完成，也可以让 Agent 直接检查。", "生成请求…",
       () => openHandoff("让 Agent 检查运行环境", null, () => H.doctorReportRequest(handoffContext(), v || {})), null, doctorBusy),
     row("同步定时任务", "改了运行时间（" + tz + "）或换了运行方式后，让 Agent 调整它平台上的任务。", "生成请求…", () => openScheduleSync(S.scheduleBefore), S.scheduleBefore ? "刚改过" : null),
@@ -1123,7 +1233,7 @@ function onSave() {
 async function doSave(plan, scheduleChanged) {
   S.busy = true; updateSavebar();
   busyDialog("正在校验、备份并保存…");
-  const before = Object.assign({}, (S.orig[BRIEF] && S.orig[BRIEF].schedule) || {});
+  const before = { daily: Object.assign({}, S.orig[BRIEF].schedule || {}), recap: S.engine.clone(S.orig[BRIEF].recap || {}) };
   const writes = {};
   for (const p of plan) writes[p.rel] = p.newText;
   let r;
@@ -1159,8 +1269,8 @@ function onDiscard() {
       el("button", { class: "btn primary", type: "button", onclick: () => {
         for (const f of S.canonical) S.draft[f] = S.engine.clone(S.orig[f]);
         S.subjectModel = parseSubject(String(S.engine.getPath(S.orig[BRIEF], ["email", "subject_format"]) || ""));
-        S.uiErrors = {};
-        closeDialog(); renderDaily(); renderPrefs(); updateSavebar(); toast("已放弃修改");
+        S.uiErrors = {}; S.editorText = {};
+        closeDialog(); renderDaily(); renderPrefs(); renderRecap(); updateSavebar(); toast("已放弃修改");
       } }, "放弃修改")));
 }
 

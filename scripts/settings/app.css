@@ -98,10 +98,13 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 .tabs { position: relative; display: flex; gap: 4px; padding: 4px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 24px; }
 .tabs button { position: relative; z-index: 1; flex: 1; border: 0; background: transparent; padding: 9px 12px; border-radius: 9px; font-size: 14.5px; color: var(--muted); font-weight: 500; transition: color .15s; }
 .tabs button[aria-selected="true"] { color: var(--ink); font-weight: 600; }
-.tab-ink { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 20px) / 4); border-radius: 9px; background: var(--surface); box-shadow: var(--shadow); transition: transform .25s cubic-bezier(.3, .7, .2, 1); }
+.tab-ink { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 24px) / 5); border-radius: 9px; background: var(--surface); box-shadow: var(--shadow); transition: transform .25s cubic-bezier(.3, .7, .2, 1); }
 .tabs[data-index="1"] .tab-ink { transform: translateX(calc(100% + 4px)); }
 .tabs[data-index="2"] .tab-ink { transform: translateX(calc(200% + 8px)); }
 .tabs[data-index="3"] .tab-ink { transform: translateX(calc(300% + 12px)); }
+.tabs[data-index="4"] .tab-ink { transform: translateX(calc(400% + 16px)); }
+.query-editor { width: 100%; min-height: 90px; padding: 10px; font: inherit; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); }
+.topic-row { padding: 14px 0; border-bottom: 1px solid var(--line); }
 @media (max-width: 600px) { .tabs button { padding: 9px 4px; font-size: 13.5px; } }
 
 /* Sections */
