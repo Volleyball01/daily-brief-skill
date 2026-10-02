@@ -372,7 +372,36 @@ function createConfigEngine(RULES) {
     return item ? (item.files || reg.default_files).slice() : null;
   }
 
-  return { RULES, CANONICAL_FILES, parseSpans, parseJsonStrict, applyEdit, diffValues, validateConfig, planWrites, preferenceFiles, isProfilePath, containsProfilePath, getPath, setPath, hasPath, deepEqual, clone, pathLabel };
+  // A preference the settings window may offer as a control: registered,
+  // user_facing, and not marked window=false. Anything else is not a setting
+  // (the window must never show a control the run does not follow).
+  function windowPreference(pathStr) {
+    const reg = RULES.preferences;
+    const item = reg && reg.items.find(i => i.id === pathStr);
+    if (!item || item.user_facing !== true || item.window === false) return null;
+    return { id: item.id, label: item.label, files: (item.files || reg.default_files).slice(), linked: (item.linked || []).slice() };
+  }
+  function windowPreferenceIds() {
+    const reg = RULES.preferences;
+    return reg ? reg.items.filter(i => i.user_facing === true && i.window !== false).map(i => i.id) : [];
+  }
+
+  // Write a preference into a draft config: the value at its path and, if the
+  // registry links other paths to it, the same value there. Paths missing from
+  // this file are skipped (the registry says which files carry the key).
+  function setPreference(draft, pathStr, value) {
+    const p = windowPreference(pathStr);
+    if (!p) throw new Error("不是设置窗口可修改的偏好：" + pathStr);
+    for (const target of [pathStr].concat(p.linked)) {
+      const path = target.split(".");
+      const parent = getPath(draft, path.slice(0, -1));
+      if (parent == null || typeof parent !== "object" || Array.isArray(parent)) continue;
+      parent[path[path.length - 1]] = clone(value);
+    }
+    return draft;
+  }
+
+  return { RULES, CANONICAL_FILES, parseSpans, parseJsonStrict, applyEdit, diffValues, validateConfig, planWrites, preferenceFiles, windowPreference, windowPreferenceIds, setPreference, isProfilePath, containsProfilePath, getPath, setPath, hasPath, deepEqual, clone, pathLabel };
 }
 
 // ---------------------------------------------------------------------

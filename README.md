@@ -94,13 +94,27 @@ Run outside the daily 08:00–08:30 window (measured in the active config timezo
 
 在 skill 根目录双击 **`Daily Brief 设置.cmd`**，会打开一个设置窗口（Chrome 应用窗口；没有 Chrome 时用 Edge），自动关联本项目的 `config/`，不需要选择文件夹。需要 PowerShell 7（`pwsh`），不需要 Node.js / Python / 安装。重复双击会打开同一个服务的新窗口（每个 config 只运行一个服务）；关闭其中一个窗口不影响其他窗口，最后一个窗口关闭几秒后后台服务自动退出，窗口异常消失时约 3 分钟后退出。
 
-窗口分三层：
+窗口分四页：
 
-- **日常设置**：当前环境（`japan-osaka` / `china-home` / `china-suzhou`）一键切换；用人话列出每天会收到什么（天气地点、新闻条数、深度阅读、邮件发送、兜底检查）。
-- **偏好设置**：新闻地区优先顺序、优先参考的新闻来源、邮件标题（预览按当前环境时区的「今天」）、当前环境的天气附近参考地名。每项说明会影响什么，以及是「所有环境通用」还是「仅当前环境」。
-- **工程状态**：配置一致性、本机运行配置（runtime contract）、邮件发送工具、Agent 分工、发送门禁、设置备份、`config/` 的 Git 状态。只显示健康状态，分四级：正常 / 需要注意 / 无法确认 / 异常。「异常」只用于设置窗口自己负责的 `config/` 一致性；本机运行配置和邮件工具是从设置窗口这个进程检查的，读不到时显示「无法确认」，读到但有问题时显示「需要注意」，都不代表 Daily Brief 实际运行失败（例如在 Claude 打包环境里初始化的 `runtime.local.json`，普通 Windows 进程可能看不到，见 Issue #37）。需要修改时交给 Agent。
+- **日常设置**：当前环境（`japan-osaka` / `china-home` / `china-suzhou`）一键切换；「每天早上你会收到」用人话列出简报内容，并可以直接改常用项：每天新闻条数，深度阅读、自动发送邮件、兜底检查三个开关。
+- **偏好设置**：新闻（目标 / 最多条数、当天 / 近期时效、旧闻不再入选的天数、地区优先顺序、优先来源）、深度阅读（每天 / 最多篇数、优先时效、不重复推荐天数）、邮件标题（预览按当前环境时区的「今天」）、每天四个阶段的运行时间、当前环境的天气附近参考地名。每项说明会影响什么，以及是「所有环境通用」还是「仅当前环境」。
+- **工程状态**：Environment Doctor（`/api/doctor`，`daily-brief/doctor@1`）的结果，按「运行必需 / 可选能力 / 已安装的 Agent 工具（事实记录）」分组，四级状态：正常 / 需要注意 / 无法确认 / 异常。每个不正常的项写明原因和下一步，可以「复制给 Agent」；可选能力缺失不会让页面显示 Daily Brief 坏了，「无法确认」只表示设置窗口这个进程看不到。下方是配置里记录的 Agent 分工、发送门禁、设置备份和 `config/` 的 Git 状态。
+- **部署与 Agent**：两种运行方式（见下）和「让 Agent 帮我…」：初次部署、调整复杂设置、排查环境问题、同步定时任务、适配到其他系统。
 
-窗口不提供 raw JSON 编辑。新闻条数、时效、深度阅读、自动发送、兜底检查等已经由配置统一控制（Issue #37：运行流程和脚本读取配置，不重复写数值），窗口目前只展示、下一版开放修改。窗口里的「让 Agent 帮我调整」会生成一份修改请求（附当前设置），复制后粘贴到你自己的 Agent 对话里；不调用任何 API。
+窗口只开放已登记在 `scripts/settings/config-rules.json` → `preferences`、并且运行流程真的读取的偏好（Issue #37 config authority）：每个控件改的就是 prompts / 脚本读取的那个键，保存时写入它所在的全部 canonical 和全部 Profile 快照（`news.count_max` 会同时写入必须与它相等的 `news.selection_policy.expansion.max_count`）。`news.count_min` / `deep_reading.count_min` 不开放（流程只定义了 0 的含义），搜索预算等运行参数不开放，也不提供 raw JSON 编辑。
+
+运行时间（`schedule.*`）是配置里的声明：设置窗口的保护时段和各阶段说明会随之改变，但 Agent 平台上的定时任务不会自动改动；保存运行时间后窗口会给出「同步定时任务」请求。
+
+所有「让 Agent 帮我…」都只生成一段文字请求（附当前设置、环境检查结果等上下文），由你复制到自己正在使用的 Agent 对话里；窗口不调用任何 API、命令行或 deeplink，请求里也不点名任何 Agent 产品。
+
+### 两种运行方式
+
+两种方式共用同一份 config、同样的质量规则、证据 / 状态文件和发送门禁，只是由谁、分几次执行不同（详见 `docs/deployment-modes.md`）：
+
+- **一次完整运行（强 Agent / 强模型）**：在 `schedule.collector` 用一个任务执行 `prompt/full-run.md`，完成采集、写作、校验、发送；建议保留 `schedule.recovery` 的机械兜底。
+- **四阶段流水线（低成本模型 / 自动化）**：Collector → Writer/Sender → Supervisor → Recovery 四个任务，每段有明确的输入、产出、停止条件和校验。当前 Windows 参考部署使用这种方式。
+
+Windows + PowerShell 7 是唯一经过真机验证的平台；其他系统通过「适配到其他系统」请求交给你的 Agent，只适配外围部分，不宣称已正式支持。
 
 ### 保存与切换的安全规则
 
@@ -152,9 +166,13 @@ Output template:
 
 Status updates must use `-PatchJsonFile`. See `scripts/调用方式.md` for invocation contracts.
 
+### One full run (strong Agent)
+
+`prompt/full-run.md` runs the Collector and Writer/Sender rules in one session (same config, same evidence / status artifacts, same gates). See `docs/deployment-modes.md` for choosing between the modes.
+
 ### Legacy combined runtime
 
-`prompt/daily-runtime.md` is retained only as a legacy combined entry. Do not use it as the production four-stage entrypoint.
+`prompt/daily-runtime.md` is retained only as a legacy combined entry (superseded by `prompt/full-run.md` for the one-full-run mode). Do not use it as the production four-stage entrypoint.
 
 ### Repository maintenance
 
@@ -221,6 +239,9 @@ See `docs/four-stage-runtime-design.md` for full design details.
 - `scripts/migrate-runtime.ps1`: moves a pre-Issue-#37 `runtime.local.json` to `~/.daily-brief/` (dry run unless `-Apply`).
 - `scripts/doctor.ps1`: read-only Environment Doctor (`-Json` for the structured `daily-brief/doctor@1` report).
 - `docs/portable-runtime-and-deployment.md`: architecture of the machine runtime, Doctor, config authority and OS glue.
+- `docs/deployment-modes.md`: the two run modes (one full run / four stages), stage contracts, Agent handoff scenarios and the non-Windows adaptation contract.
+- `prompt/full-run.md`: daily entry for the one-full-run mode (strong Agent).
+- `scripts/settings/doctor-view.js` / `scripts/settings/handoff.js`: the settings window's Doctor view model and copy-to-your-Agent request builders (pure, Node-tested).
 - `scripts/resolve-runtime.ps1` / `scripts/lib/runtime-paths.ps1`: local runtime contract — resolves every machine path or fails closed.
 - `runtime.local.example.json`: template of the machine-local runtime file (the real file is never committed).
 - `prompt/daily-runtime.md`: legacy 08:00 combined runtime entry (pointing to new four-stage prompts).
@@ -286,6 +307,7 @@ pwsh -File .\tests\test-no-machine-paths.ps1
 pwsh -File .\tests\test-config-panel.ps1
 pwsh -File .\tests\test-settings-server.ps1
 pwsh -File .\tests\test-settings-engine.ps1
+pwsh -File .\tests\test-settings-ui.ps1
 pwsh -File .\tests\test-profile-switch.ps1
 pwsh -File .\tests\test-prompts-contract.ps1
 pwsh -File .\tests\test-stage2-3-contract.ps1

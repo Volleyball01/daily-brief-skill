@@ -12,6 +12,7 @@
 > - `prompt/recovery-policy.md`      — `schedule.recovery` 机械故障恢复
 >
 > 当前文件保留为 legacy 兼容入口，未完成四阶段切换前仍可用。
+> 「一次完整运行」（强 Agent）模式的入口是 `prompt/full-run.md`，不再以本文件为基础；两种运行方式见 `docs/deployment-modes.md`。
 
 ## 运行时路径（本机 runtime contract）
 

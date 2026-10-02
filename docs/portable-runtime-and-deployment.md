@@ -251,7 +251,7 @@ Behavior that follows the switches:
 favor of `send_if_ready.enabled`; the legacy full config's
 `news.preferred_sources` now equals the runtime list the window edits.
 
-Not yet registered (deliberately left for the Phase C settings work):
+Not registered (changed through the "adjust complex settings" Agent request, not the window):
 `deep_reading.topic_queries` / `selection_priority` and the query lists
 differ between the two canonicals - the runtime copy drives the four-stage
 chain, the full copy is read only by the legacy `prompt/prompt.md`. They are
@@ -264,12 +264,12 @@ configuration, not user preferences.
 | Entry | Role |
 |-------|------|
 | `prompt/collector-runtime.md`, `writer-sender-runtime.md`, `gpt-supervisor-runtime.md`, `recovery-policy.md` | production four-stage chain |
-| `prompt/daily-runtime.md` | legacy single-stage entry; kept as the base for a "one strong Agent" run |
+| `prompt/full-run.md` | "one full run" mode for a strong Agent (Phase C); same config, artifacts and gates as the four stages |
+| `prompt/daily-runtime.md` | legacy single-stage entry |
 | `prompt/prompt.md` | legacy full maintenance / debug prompt (reads the full config) |
 
 All of them read the same registered keys; none states a value of its own.
-Legacy entries are labelled as such instead of deleted: they are the natural
-starting point for the single-strong-Agent deployment mode in Phase C.
+Legacy entries are labelled as such instead of deleted.
 
 ## 7. OS-specific glue and the Windows reference implementation
 
@@ -286,14 +286,24 @@ Windows 11 + PowerShell 7.4 is the verified reference. Core files (config,
 Profiles, registry, prompts, validators, settings HTML/CSS/JS, Doctor schema)
 contain no OS assumption beyond PowerShell 7 itself.
 
-## 8. What Phase C (PR #41) builds on
+## 8. Product layer (Phase C, PR #41)
 
-- Settings: offer the registered `user_facing` preferences, writing through
-  `preferenceFiles` + the existing save chain; the registry already lists
-  labels and which values the run actually follows.
-- Environment page: render `/api/doctor` (`daily-brief/doctor@1`) with the
-  same four status words; `next_step` texts become handoff prompts.
-- Deployment assistant: "one strong Agent" (from `prompt/daily-runtime.md`)
-  vs the four-stage chain; schedules generated from `schedule.*`.
-- Non-Windows adaptation prompts target exactly the glue in section 7 and
-  must keep the Core contracts in sections 2-6 unchanged.
+- Settings: the window offers exactly the registry's window-editable
+  preferences (`engine.windowPreference`: registered, `user_facing`, not
+  `window: false`) and writes each through `preferenceFiles` + `linked` paths
+  + the existing save chain (staged validation, backup, rollback, SHA guard,
+  run window, Profile-safe planning). `news.count_min` /
+  `deep_reading.count_min` are `window: false`: the workflow only defines
+  their zero value. `tests/settings-ui.test.js` checks that the controls equal
+  the registry.
+- Environment page: `scripts/settings/doctor-view.js` renders `/api/doctor`
+  (`daily-brief/doctor@1`) with the same four status words; overall stays the
+  Doctor's (required checks only); optional checks and Agent-tool facts are
+  listed separately; every non-ok check offers its `next_step` and a
+  copy-to-your-Agent request. The Doctor never gates saving.
+- Run modes, schedules and Agent handoff: `docs/deployment-modes.md`
+  ("one full run" via `prompt/full-run.md`, four stages via the stage
+  prompts; one config for both). Handoff texts are built by
+  `scripts/settings/handoff.js` and only copied by the user.
+- Non-Windows adaptation requests target exactly the glue in section 7 and
+  keep the Core contracts in sections 2-6 unchanged.
