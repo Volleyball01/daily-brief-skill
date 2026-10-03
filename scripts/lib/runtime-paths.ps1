@@ -50,9 +50,10 @@ $script:DailyBriefLegacyDirName = 'daily-brief'
 $script:DailyBriefRuntimeSchemaVersion = 1
 $script:DailyBriefLibRoot = $PSScriptRoot
 
-# Stage -> capabilities that must be available. Only the formal sender needs
-# the email tool; other stages degrade (brief generated but not sent) and
-# send-if-ready fails closed on its own.
+# Stage -> capabilities that must be available. Only the formal sender and
+# the recap reminder (prompt/recap-reminder.md, whose only output is an
+# email) need the email tool; other stages degrade (brief generated but not
+# sent) and send-if-ready fails closed on its own.
 $script:DailyBriefStageRequirements = @{
     'core'       = @()
     'collector'  = @()
@@ -63,6 +64,7 @@ $script:DailyBriefStageRequirements = @{
     'weekly'     = @()
     'monthly'    = @()
     'archive'    = @()
+    'reminder'   = @('email')
     'all'        = @('email')
 }
 
@@ -351,7 +353,8 @@ function Resolve-DailyBriefRuntime {
       Resolve all runtime paths for one stage, or throw RUNTIME_CONFIG_ERROR.
     .PARAMETER Stage
       core | collector | writer | supervisor | sender | recovery | weekly |
-      monthly | archive | all. Only 'sender' and 'all' require the email tool.
+      monthly | archive | reminder | all. Only 'sender', 'reminder' and 'all'
+      require the email tool.
     #>
     param(
         [string]$Stage = 'core'

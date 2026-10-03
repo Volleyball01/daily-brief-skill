@@ -75,9 +75,40 @@ Configuration establishes the required order; it does not prove that an
 external Agent actually finished. Existing execution and failure contracts
 remain applicable.
 
+### Trigger: run automatically or remind me (Issue #45)
+
+Each recap task has `trigger`: `"scheduled"` or `"reminder"`. An absent field
+means `"scheduled"` (the behavior above, unchanged); any other value, including
+`null`, fails validation and makes the Agent entry points stop.
+
+- `scheduled`: `schedule.time` is the run time; the platform task runs the
+  entry prompt.
+- `reminder`: `schedule.time` is the reminder time; the platform task runs
+  `prompt/recap-reminder.md`, which reads timezone and recap settings from the
+  canonical config, checks which daily briefs and recaps exist, and emails a
+  reminder through the runtime email tool. The user starts the recap manually.
+  A reminder-mode monthly recap has no derived deadline and reads and writes
+  `archive/YYYY-MM` when the month was already archived (refreshing its
+  INDEX.md). Archive skips a month that is already archived.
+
+`monthly-before-archive` applies only to an enabled **scheduled** monthly task;
+the archive time stays its deadline anchor whether archive is disabled or in
+reminder mode, so scheduled behavior does not change. `enabled` keeps its
+meaning in both modes: disabled means no run, no reminder, and a manual start
+exits immediately.
+
+`scripts/migrate-config.ps1` makes the default explicit: in preview it reports
+`recap_trigger` per file; `-Apply` inserts `"trigger": "scheduled"` after each
+task's `enabled` line (no other byte changes, verified by reparse, same backup
+and rollback). Running it on the real `config/` is a separate, explicitly
+approved step; until then the absent field keeps today's behavior.
+
 ## Settings safety and acceptance
 
 Five tabs: daily, preferences, recap/knowledge, engineering and deployment.
+Each recap row offers 自动运行 / 提醒我; the time label, explanation and the
+derived-deadline hint (scheduled monthly only) follow the choice, and the
+schedule-sync request covers the reminder tasks.
 Configured state is shown separately from external scheduler state, which is
 unknown until inspected on the user's platform. Handoff requests include the
 saved old/new schedules and enabled states, timezone, task entry points, and

@@ -317,7 +317,9 @@ Recovery performs mechanical checks only. It does NOT perform content P0/P1 revi
 
 ## Weekly & Monthly Recap
 
-In addition to the daily morning brief, this skill supports two periodic review tasks. These are triggered by independent cron jobs, outside the daily main task scope. They do not search the web or send email.
+In addition to the daily morning brief, this skill supports two periodic review tasks. These are triggered by independent cron jobs, outside the daily main task scope. They do not search the web or send email (only the optional recap reminder below sends a reminder email).
+
+Each of `recap.weekly` / `recap.monthly` / `recap.archive` has a `trigger` (Issue #45): `scheduled` (default when absent) means the platform task runs the entry file at `schedule.time`; `reminder` means `schedule.time` is a reminder time: the platform task runs `prompt/recap-reminder.md`, which checks completeness and emails a reminder through the runtime email tool (`resolve-runtime.ps1 -Stage reminder`), and the user starts the recap manually afterwards. Any other value fails closed. `enabled=false` still means no run, no reminder, and manual starts exit immediately.
 
 ### Weekly Recap
 
@@ -325,7 +327,7 @@ In addition to the daily morning brief, this skill supports two periodic review 
 - **Runtime instruction file**: `prompt/weekly-runtime.md`
 - **Maintenance design file**: `prompt/weekly-recap.md`
 - **Path resolver**: `scripts/list-weekly-brief-paths.ps1`
-- **Input**: reads Mon-Sun daily briefs for the current week; cross-month days are located by each day's own YYYY-MM directory; output is saved to the Sunday's month
+- **Input**: reads Mon-Sun daily briefs for the current week (a manual run may name an ISO week `YYYY-Wxx` to backfill); cross-month days are located by each day's own YYYY-MM directory; output is saved to the Sunday's month (its archive directory when that month is already archived)
 - **Output**: `YYYY-Wxx-本周回顾.md`, saved to `<runtime.output.root>/YYYY-MM/`
 - **Constraint**: no web search; skip if fewer than 2 daily briefs exist
 
@@ -335,8 +337,8 @@ In addition to the daily morning brief, this skill supports two periodic review 
 - **Instruction file**: `prompt/monthly-recap.md`
 - **Design doc**: `docs/monthly-recap-design.md`
 - **Input**: all daily briefs + weekly recaps from the previous month
-- **Output**: `YYYY-MM-月度回顾.md`, saved to `<runtime.output.root>/YYYY-MM/`
-- **Time constraint**: derive the deadline from `recap.archive.schedule.time` minus 10 minutes in config timezone (also when archive is disabled); abort on timeout, no partial output, no retry. No separate deadline authority.
+- **Output**: `YYYY-MM-月度回顾.md`, saved to `<runtime.output.root>/YYYY-MM/`, or written back to `<runtime.output.archive_root>/YYYY-MM/` (with an INDEX.md refresh) when the month is already archived
+- **Time constraint**: only for `trigger=scheduled`: derive the deadline from `recap.archive.schedule.time` minus 10 minutes in config timezone (also when archive is disabled); abort on timeout, no partial output, no retry. No separate deadline authority. `trigger=reminder` runs have no deadline.
 - **Archive**: desired archive schedule and enabled flag come from `recap.archive`; configuration does not verify external task execution.
 
 All weekly/monthly date and time decisions use the `timezone` field of the active canonical `config/daily-brief.config.json`; no fixed JST assumption.
@@ -347,7 +349,12 @@ All weekly/monthly date and time decisions use the `timezone` field of the activ
 - **Instruction file**: `prompt/monthly-archive.md`
 - **Input**: previous month's `<runtime.output.root>/YYYY-MM/` directory (contains daily briefs, weekly recaps, monthly recaps)
 - **Output**: entire directory moved to `<runtime.output.archive_root>/YYYY-MM/`; INDEX.md generated
-- **Constraint**: source pre-scan (zero-byte detection); three-way target conflict handling; three-step post-move verification
+- **Constraint**: an already-archived month is skipped (no second move; INDEX.md is refreshed when the monthly recap arrived later); source pre-scan (zero-byte detection); three-way target conflict handling; three-step post-move verification
+
+### Recap Reminder
+
+- **Trigger**: platform task for a `trigger=reminder` recap at its `schedule.time`; the task text only names `prompt/recap-reminder.md` and the recap (`weekly` / `monthly` / `archive`).
+- **Behavior**: reads timezone and recap settings from canonical config, exits silently when the recap is disabled or now `scheduled`, checks which daily briefs / weekly / monthly recaps exist, and sends one reminder email with the manual trigger instructions. Read-only otherwise; no recap generation.
 
 ### Knowledge Index
 

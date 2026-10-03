@@ -300,7 +300,9 @@ function createConfigEngine(RULES) {
       } else if (rule.kind === "recapOrder") {
         const c = root.recap;
         const mins = s => /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(s) ? Number(s.slice(0,2))*60+Number(s.slice(3)) : undefined;
-        if (c && c.monthly && c.monthly.schedule && c.archive && c.archive.schedule && c.monthly.enabled === true) {
+        // Only an automatic (trigger absent = "scheduled") monthly run carries
+        // the derived deadline; a reminder-mode monthly is started by hand.
+        if (c && c.monthly && c.monthly.schedule && c.archive && c.archive.schedule && c.monthly.enabled === true && (c.monthly.trigger === undefined || c.monthly.trigger === "scheduled")) {
           const m=mins(c.monthly.schedule.time), a=mins(c.archive.schedule.time);
           if(m!==undefined && a!==undefined && m>=a-10) add(rule, tokenize(rule.path), rule.message);
         }
@@ -386,7 +388,7 @@ function createConfigEngine(RULES) {
     const reg = RULES.preferences;
     const item = reg && reg.items.find(i => i.id === pathStr);
     if (!item || item.user_facing !== true || item.window === false) return null;
-    return { id: item.id, label: item.label, files: (item.files || reg.default_files).slice(), linked: (item.linked || []).slice() };
+    return { id: item.id, label: item.label, files: (item.files || reg.default_files).slice(), linked: (item.linked || []).slice(), default: clone(item.default), insertAfter: item.insert_after };
   }
   function windowPreferenceIds() {
     const reg = RULES.preferences;
@@ -396,6 +398,8 @@ function createConfigEngine(RULES) {
   // Write a preference into a draft config: the value at its path and, if the
   // registry links other paths to it, the same value there. Paths missing from
   // this file are skipped (the registry says which files carry the key).
+  // A key with a registry default may be absent; when it is added, it lands
+  // right after its "insert_after" sibling so the file stays readable.
   function setPreference(draft, pathStr, value) {
     const p = windowPreference(pathStr);
     if (!p) throw new Error("不是设置窗口可修改的偏好：" + pathStr);
@@ -403,7 +407,12 @@ function createConfigEngine(RULES) {
       const path = target.split(".");
       const parent = getPath(draft, path.slice(0, -1));
       if (parent == null || typeof parent !== "object" || Array.isArray(parent)) continue;
-      parent[path[path.length - 1]] = clone(value);
+      const key = path[path.length - 1];
+      if (!Object.prototype.hasOwnProperty.call(parent, key) && p.insertAfter && Object.prototype.hasOwnProperty.call(parent, p.insertAfter)) {
+        const entries = Object.entries(parent);
+        for (const k of Object.keys(parent)) delete parent[k];
+        for (const [k, v] of entries) { parent[k] = v; if (k === p.insertAfter) parent[key] = clone(value); }
+      } else parent[key] = clone(value);
     }
     return draft;
   }

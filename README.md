@@ -107,7 +107,7 @@ Run outside the daily run window, `schedule.collector` through the whole `schedu
 
 所有「让 Agent 帮我…」都只生成一段文字请求（附当前设置、环境检查结果等上下文），由你复制到自己正在使用的 Agent 对话里；窗口不调用任何 API、命令行或 deeplink，请求里也不点名任何 Agent 产品。
 
-Settings v2 的迁移、搜索与回顾语义见 [Config & Settings v2](docs/config-settings-v2.md)。Topic Library 可为空；保存期望调度不会修改平台实际任务。
+Settings v2 的迁移、搜索与回顾语义见 [Config & Settings v2](docs/config-settings-v2.md)。Topic Library 可为空；保存期望调度不会修改平台实际任务。「定期回顾」每项可选「自动运行」或「提醒我」（`recap.*.trigger`，Issue #45）：提醒模式下平台任务只执行 `prompt/recap-reminder.md` 发提醒邮件，回顾由你之后手动触发。
 
 ### 两种运行方式
 

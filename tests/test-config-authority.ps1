@@ -71,8 +71,11 @@ try {
             Assert-True ($canonicalNames -contains $name) "preference $($item.id) lists unknown file $name"
             foreach ($rel in @("config/$name") + @($profileIds | ForEach-Object { "config/profiles/$_/$name" })) {
                 $v = Get-At (Read-Json (Join-Path $repoRoot $rel)) $item.id
-                Assert-True $v.Exists "preference $($item.id) missing in $rel"
+                # A registered default (Issue #45 recap triggers) lets the key be absent.
+                $hasDefault = $item.Contains('default')
+                Assert-True ($v.Exists -or $hasDefault) "preference $($item.id) missing in $rel"
                 if ($v.Exists) { $values[$rel] = ($v.Value | ConvertTo-Json -Compress -Depth 5) }
+                elseif ($hasDefault) { $values[$rel] = ($item.default | ConvertTo-Json -Compress -Depth 5) }
             }
         }
         Assert-True (@($values.Values | Sort-Object -Unique).Count -le 1) "preference $($item.id) has more than one value across files/snapshots: $(($values.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join '; ')"

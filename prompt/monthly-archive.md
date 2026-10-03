@@ -4,7 +4,9 @@
 `enabled=false` 时立即结束：不解析 runtime、不读写日报/知识库、不发通知、不移动目录。手动触发同样遵守开关。
 schedule 是期望的外部触发时刻，不证明外部定时任务已建立；执行日期、周/月范围与时间判断都使用 config 时区。平台上的现有任务必须由用户自己的 Agent 单独核对和同步。
 
-触发日与时刻只读取 `recap.archive.schedule.day_of_month` / `recap.archive.schedule.time`。当 monthly 与 archive 同时启用，先校验开始时间与派生截止关系。不得提前于配置归档时刻开始移动；本契约要求月回顾在派生截止前结束，但配置不能证明某次 Agent 实际已完成。发生可见的未完成/并发写入迹象时暂缓归档并报告，不引入新的锁或执行器。
+触发方式读取 `recap.archive.trigger`：缺省（字段不存在）= `scheduled`（自动运行，`schedule.time` 是运行时刻）；`reminder`（提醒我）时 `schedule.time` 只是提醒时刻（由 `prompt/recap-reminder.md` 发提醒），归档由用户之后手动触发本文件，不受下面的开始时刻限制；其他任何值（含 `null`）立即停止，不解析 runtime、不移动目录，报告「recap.archive.trigger 无效」并建议运行 `scripts/validate-config.ps1`。
+
+触发日与时刻只读取 `recap.archive.schedule.day_of_month` / `recap.archive.schedule.time`。当 monthly 与 archive 同时启用且月报为自动运行，先校验开始时间与派生截止关系。自动运行时不得提前于配置归档时刻开始移动；本契约要求月回顾在派生截止前结束，但配置不能证明某次 Agent 实际已完成。发生可见的未完成/并发写入迹象时暂缓归档并报告，不引入新的锁或执行器。
 目标月份按 config timezone 的日期计算，不能直接使用主机日期。
 
 本文件是 daily-brief skill 月度归档任务的指令文件。SKILL.md 的「Weekly & Monthly Recap > Monthly Archive」章节定义了入口和约束，本文件定义具体执行规则。
@@ -42,6 +44,16 @@ schedule 是期望的外部触发时刻，不证明外部定时任务已建立�
 - 源目录：`<runtime.output.root>/<target_month>`
 - 归档目标目录：`<runtime.output.archive_root>/<target_month>`
 - 新目录创建：`<runtime.output.root>/<current_month>`
+
+### 1b. 已归档检查（Issue #45，先于预扫描）
+
+- 源目录 `<runtime.output.root>/<target_month>` **不存在**，且归档目标 `<runtime.output.archive_root>/<target_month>` 存在并含正式简报 → 上月已归档：**跳过步骤 2–5，不移动、不重命名、不创建 _BCK**。然后：
+  1. 若目标目录中的月报 `YYYY-MM-月度回顾.md` 存在，而 INDEX.md 缺失、未列出该月报或其统计与实际文件不符（月报晚于归档写入）→ 按步骤 7 重新扫描并更新 INDEX.md（保留原「归档时间」，加一行「索引更新时间」）。
+  2. 执行步骤 6（当月目录已存在则不动）。
+  3. 只在更新了 INDEX 时发通知：title `📦 简报归档索引已更新`，body `<target_month> 已归档，本次补充更新 INDEX`，audience owner，channels ["desktop"]；否则不发通知，只在运行摘要说明「已归档，跳过」。
+  4. 结束任务。
+- 源目录存在 → 按原步骤 2 起执行（包括目标已存在时的 _BCK 处理，行为不变）。
+- 源目录与归档目标都不存在 → 按步骤 2 的「正式简报数量为 0」处理。
 
 ### 2. 源目录预扫描
 
@@ -127,6 +139,7 @@ New-Item -ItemType Directory `<runtime.output.root>/<current_month>`
 
 - 表格按日期排序，日报在前，周报/月报列于末尾（日期列分别显示 Wxx / YYYY-MM）。
 - 大小列单位统一为 KB（文件小于 1 KB 显示 < 1 KB）。
+- 补充更新（步骤 1b，或月报写回归档目录后由 `prompt/monthly-recap.md` 执行）：重新扫描目录全部文件，按本格式整体重写 INDEX.md；「归档时间」沿用原值（原 INDEX 缺失时写「未知」），其后加一行 `索引更新时间：YYYY-MM-DD HH:MM（当前生效 config 时区）`。只改 INDEX.md，不动其他文件。
 
 ### 8. 发桌面通知
 

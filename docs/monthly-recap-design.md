@@ -6,6 +6,8 @@
 
 ## 时间安排
 
+> 现行规则以 `prompt/monthly-recap.md` 和 config `recap.*` 为准（Issue #42 / #45）：时刻与时区来自 config；派生截止时间只约束自动运行（`trigger=scheduled`）；提醒模式（`trigger=reminder`）没有截止时间，上月已归档时读写 `archive/YYYY-MM`。下表是最初设计时的默认值。
+
 | 项目 | 值 |
 |------|-----|
 | 执行时间 | 每月 1 日 00:05 JST |
