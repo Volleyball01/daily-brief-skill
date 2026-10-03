@@ -870,6 +870,23 @@ function topicBlock(defs) {
   S.open = S.open || {};
   // Library and priority change together (rename follows into priority).
   // Structural changes reset per-row raw text and move the open state along.
+  //
+  // Rename origin: the priority entry a topic owns is identified by its
+  // position, pinned in S.editorText["topic-slot-<i>"] at the first keystroke
+  // of an edit (while the name is still unique). Later keystrokes rewrite only
+  // that slot, so a name briefly identical to another topic never captures or
+  // strands that topic's entry. Every structural change (update with
+  // openFlags) and every priority edit (setPriority) drops the pinned slots.
+  const slotKey = (i) => "topic-slot-" + i;
+  const ownSlot = (i) => {
+    if (slotKey(i) in S.editorText) return S.editorText[slotKey(i)];
+    const name = topics[i].topic;
+    return topics.some((o, n) => n !== i && o.topic === name) ? -1 : priority.indexOf(name);
+  };
+  const setPriority = (v) => {
+    for (const key of Object.keys(S.editorText)) if (key.startsWith("topic-slot-")) delete S.editorText[key];
+    writeSetting(pd, v);
+  };
   const update = (next, nextPriority, openFlags) => {
     if (openFlags) {
       for (const key of Object.keys(S.editorText)) if (key.startsWith("topic-")) delete S.editorText[key];
@@ -890,16 +907,16 @@ function topicBlock(defs) {
     focusId(focus ? focus(b) : "sum-topic-" + b);
   };
   const remove = (i) => {
-    const t = topics[i];
+    const t = topics[i], slot = ownSlot(i);
     openDialog(
       el("h2", null, t.topic ? "删除主题「" + t.topic + "」？" : "删除这个未命名主题？"),
-      el("p", null, "它的 " + (t.queries || []).length + " 条查询会一起移除" + (priority.includes(t.topic) ? "，也会从推荐优先顺序里去掉" : "") + "。保存之前，可以用「放弃修改」恢复。"),
+      el("p", null, "它的 " + (t.queries || []).length + " 条查询会一起移除" + (slot >= 0 ? "，也会从推荐优先顺序里去掉" : "") + "。保存之前，可以用「放弃修改」恢复。"),
       actions(
         el("button", { class: "btn ghost", type: "button", onclick: closeDialog }, "取消"),
         el("button", { class: "btn danger", type: "button", onclick: () => {
           const f = flags(); f.splice(i, 1);
           closeDialog();
-          update(topics.filter((_, n) => n !== i), priority.filter(x => x !== t.topic), f);
+          update(topics.filter((_, n) => n !== i), priority.filter((_, n) => n !== slot), f);
           focusId(topics.length > 1 ? "sum-topic-" + Math.max(0, i - 1) : "topic-add");
         } }, "删除主题")));
   };
@@ -910,13 +927,13 @@ function topicBlock(defs) {
     const changed = !origTopics.some(o => E.deepEqual(o, t));
     const nameKey = "topic-name-" + i;
     const name = textField({ class: "field-in", id: nameKey, maxlength: "40", "aria-label": "主题名称", placeholder: "例如：城市规划", value: S.editorText[nameKey] === undefined ? t.topic : S.editorText[nameKey] }, v => {
+      const slot = ownSlot(i);
+      S.editorText[slotKey(i)] = slot;
       S.editorText[nameKey] = v;
-      const next = E.clone(topics), renamed = v.trim();
+      const next = E.clone(topics), renamed = v.trim(), nextPriority = priority.slice();
       next[i].topic = renamed;
-      // While the old name is (temporarily) shared with another topic, the
-      // priority entry belongs to that other topic and must not follow.
-      const shared = topics.some((o, n) => n !== i && o.topic === t.topic);
-      update(next, shared ? priority : priority.map(x => x === t.topic ? renamed : x));
+      if (slot >= 0) nextPriority[slot] = renamed;
+      update(next, nextPriority);
     });
     const li = el("li", { class: "topic-item" });
     const grip = el("span", { class: "grip", svg: ICON.grip, title: "拖动排序（或 Alt+↑/↓）", "aria-hidden": "true", onmousedown: () => { li.draggable = true; } });
@@ -970,14 +987,14 @@ function topicBlock(defs) {
   const prioBody = [
     el("p", { class: "disc-hint" }, "深度阅读按这个顺序挑选主题。列表为空时，直接跟随主题库的顺序；没有列进来的主题，按主题库顺序接在后面。"),
     priority.length
-      ? [orderList("topic-priority", priority, v => writeSetting(pd, v)),
+      ? [orderList("topic-priority", priority, setPriority),
         missing.length ? el("p", { class: "small-print" }, "接在后面：" + missing.join("、")) : null,
         el("div", { class: "inline-actions" },
-          el("button", { class: "btn small", type: "button", id: "topic-priority-reset", disabled: E.deepEqual(priority, libraryOrder), onclick: () => writeSetting(pd, libraryOrder) }, "按主题库顺序重排"),
-          el("button", { class: "btn small ghost", type: "button", id: "topic-priority-clear", onclick: () => { writeSetting(pd, []); focusId("topic-priority-custom"); } }, "清空，改为跟随主题库"))]
+          el("button", { class: "btn small", type: "button", id: "topic-priority-reset", disabled: E.deepEqual(priority, libraryOrder), onclick: () => setPriority(libraryOrder) }, "按主题库顺序重排"),
+          el("button", { class: "btn small ghost", type: "button", id: "topic-priority-clear", onclick: () => { setPriority([]); focusId("topic-priority-custom"); } }, "清空，改为跟随主题库"))]
       : el("div", { class: "empty with-action" },
         el("span", null, topics.length ? "现在跟随主题库顺序。" : "主题库为空，没有可排序的主题。"),
-        el("button", { class: "btn small", type: "button", id: "topic-priority-custom", disabled: !libraryOrder.length, onclick: () => writeSetting(pd, libraryOrder) }, "自定义顺序"))
+        el("button", { class: "btn small", type: "button", id: "topic-priority-custom", disabled: !libraryOrder.length, onclick: () => setPriority(libraryOrder) }, "自定义顺序"))
   ];
   const fallback = readSetting(fd, "draft") || [];
   const advanced = el("div", { class: "pref pref-sub" },
