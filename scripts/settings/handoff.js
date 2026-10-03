@@ -31,9 +31,17 @@ const RECAPS = [
   { key: "monthly", name: "每月回顾", prompt: "prompt/monthly-recap.md" },
   { key: "archive", name: "每月归档", prompt: "prompt/monthly-archive.md" }
 ];
+// Issue #45: an absent trigger means "scheduled". In reminder mode the
+// platform task only runs prompt/recap-reminder.md with the recap's key.
+const REMINDER_PROMPT = "prompt/recap-reminder.md";
+function recapTrigger(value) { const t = (value || {}).trigger; return t === undefined ? "scheduled" : t; }
 function recapLine(task, value) {
-  const v = value || {}, s = v.schedule || {};
-  return task.name + "：" + (v.enabled === false ? "关闭" : v.enabled === true ? "启用" : "未知") + " / " + (task.key === "weekly" ? (s.weekday || "?") : "每月 " + (s.day_of_month || "?") + " 日") + " " + (s.time || "?") + " — " + task.prompt;
+  const v = value || {}, s = v.schedule || {}, t = recapTrigger(v);
+  const when = (task.key === "weekly" ? (s.weekday || "?") : "每月 " + (s.day_of_month || "?") + " 日") + " " + (s.time || "?");
+  const state = v.enabled === false ? "关闭" : v.enabled === true ? "启用" : "未知";
+  if (t === "reminder") return task.name + "：" + state + " · 提醒我 / " + when + " 提醒 — 平台任务执行 " + REMINDER_PROMPT + "（" + task.key + "），回顾由用户之后手动执行 " + task.prompt;
+  if (t === "scheduled") return task.name + "：" + state + " · 自动运行 / " + when + " — " + task.prompt;
+  return task.name + "：" + state + " · 触发方式无效（" + JSON.stringify(t) + "）/ " + when + " — 先修正 config，不要改任务";
 }
 function runWindow(ctx) {
   const s = sch(ctx);
@@ -90,7 +98,7 @@ function settingsRequest(ctx, wish) {
     "- 自动发送：" + (pr.autoSend ? "开启" : "关闭") + "；兜底检查：" + (pr.recoveryOn ? "开启" : "关闭"),
     "",
     "## 请这样做",
-    "1. 设置窗口里已经能直接改的项：新闻条数与时效、新闻搜索词（三语发现和补充查询）、深度阅读的关注主题（Topic Library）与推荐优先顺序、备用发现查询（通用 fallback）、天气搜索词和附近地名、「定期回顾」页的回顾与归档开关/时刻。先指出窗口里的位置；复杂天气地点与来源、工程参数再由你协助修改。",
+    "1. 设置窗口里已经能直接改的项：新闻条数与时效、新闻搜索词（三语发现和补充查询）、深度阅读的关注主题（Topic Library）与推荐优先顺序、备用发现查询（通用 fallback）、天气搜索词和附近地名、「定期回顾」页的回顾与归档开关、触发方式（自动运行 / 提醒我）与时刻。先指出窗口里的位置；复杂天气地点与来源、工程参数再由你协助修改。",
     "2. 说明会改哪些键、有什么影响，我确认后再改。天气地点等 Profile 字段只改当前环境（canonical + 当前 config/profiles/<id>/ 快照）。",
     "3. 改完运行 pwsh -File tests/test-config-authority.ps1。",
     rules(ctx)
@@ -180,14 +188,15 @@ function scheduleSyncRequest(ctx, before) {
     "## 变化（config schedule.*，时区 " + ((ctx.profile && ctx.profile.timezone) || "?") + "）",
     changed.length ? changed.map(st => "- " + st.name + "：" + b[st.key] + " → " + s[st.key]) : STAGES.map(st => "- " + st.name + "：" + (s[st.key] || "?")),
     "- Collector 与 Writer/Sender 必需；Supervisor 与 Recovery 是建议保留的可选兜底。",
-    ctx.recap ? RECAPS.map(t => "- " + (before && before.recap ? recapLine(t, before.recap[t.key]) + " → " : "") + recapLine(t, ctx.recap[t.key])) : [],
+    ctx.recap ? RECAPS.map(t => { const was = before && before.recap ? recapLine(t, before.recap[t.key]) : null, now = recapLine(t, ctx.recap[t.key]); return "- " + (was && was !== now ? was + " → " : "") + now; }) : [],
     "",
     background(ctx),
     "",
     "## 请这样做",
     "1. config 里的时刻只是声明，不会自动改你平台上的任务。请先列出你平台上与 Daily Brief 有关的定时任务（名称、当前时刻、执行内容），判断它们属于「一次完整运行」还是「四阶段流水线」（见 docs/deployment-modes.md）。",
-    "2. 核对每日及 Weekly / Monthly / Archive 的 enabled、触发日、时刻与时区；月回顾截止由归档时刻减去 10 分钟推导，回顾须先完成。给出差异，我确认后再修改；不要新建重复任务，也不要复制完整规则到任务里。",
-    "3. 修改后再列一次任务，确认时刻与 config 一致。",
+    "2. 核对每日及 Weekly / Monthly / Archive 的 enabled、触发方式（trigger）、触发日、时刻与时区；只有月回顾与归档都启用且都自动运行时，月回顾才有截止时间（归档时刻减去 10 分钟），回顾须先完成；任一方为提醒或归档关闭时没有截止时间。给出差异，我确认后再修改；不要新建重复任务，也不要复制完整规则到任务里。",
+    "3. 每个回顾按触发方式只保留一个平台任务：「自动运行」（trigger=scheduled，缺省）到点执行它的入口 prompt；「提醒我」（trigger=reminder）到点只执行 " + REMINDER_PROMPT + "，任务说明只写这个文件和回顾名（weekly / monthly / archive），不写规则、时区、路径或邮箱。换了触发方式时，用新任务替换旧任务，不要两个都留；关闭（enabled=false）的回顾，问我是暂停还是删除。提醒任务要用本机邮件工具发信，先用 pwsh -File scripts/resolve-runtime.ps1 -Stage reminder 确认可用；验证提醒时先让它「只预览」，不要发出真实邮件。",
+    "4. 修改后再列一次任务，确认时刻、触发方式与 config 一致。",
     rules(ctx)
   ]);
 }

@@ -53,7 +53,10 @@
       { "id": "recap.monthly.enabled", "label": "recap.monthly.enabled", "user_facing": true, "consumers": ["prompt/monthly-recap.md", "scripts/settings/app.js"] },
       { "id": "recap.monthly.schedule.time", "label": "recap.monthly.schedule.time", "user_facing": true, "consumers": ["prompt/monthly-recap.md", "scripts/settings/app.js"] },
       { "id": "recap.archive.enabled", "label": "recap.archive.enabled", "user_facing": true, "consumers": ["prompt/monthly-archive.md", "scripts/settings/app.js"] },
-      { "id": "recap.archive.schedule.time", "label": "recap.archive.schedule.time", "user_facing": true, "consumers": ["prompt/monthly-archive.md", "scripts/settings/app.js"] }
+      { "id": "recap.archive.schedule.time", "label": "recap.archive.schedule.time", "user_facing": true, "consumers": ["prompt/monthly-archive.md", "scripts/settings/app.js"] },
+      { "id": "recap.weekly.trigger", "label": "recap.weekly.trigger", "user_facing": true, "default": "scheduled", "insert_after": "enabled", "consumers": ["prompt/weekly-runtime.md", "prompt/recap-reminder.md", "scripts/settings/app.js"] },
+      { "id": "recap.monthly.trigger", "label": "recap.monthly.trigger", "user_facing": true, "default": "scheduled", "insert_after": "enabled", "consumers": ["prompt/monthly-recap.md", "prompt/recap-reminder.md", "scripts/settings/app.js"] },
+      { "id": "recap.archive.trigger", "label": "recap.archive.trigger", "user_facing": true, "default": "scheduled", "insert_after": "enabled", "consumers": ["prompt/monthly-archive.md", "prompt/recap-reminder.md", "scripts/settings/app.js"] }
     ]
   },
   "rule_sets": {
@@ -241,7 +244,10 @@
       { "id": "recap.archive-enabled", "kind": "type", "path": "recap.archive.enabled", "type": "boolean" },
       { "id": "recap.archive-time", "kind": "type", "path": "recap.archive.schedule.time", "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
       { "id": "recap.archive-day", "kind": "type", "path": "recap.archive.schedule.day_of_month", "type": "integer", "min": 1, "max": 1 },
-      { "id": "monthly-before-archive", "kind": "recapOrder", "path": "recap.monthly.schedule.time", "message": "月回顾开始时间必须早于归档时间减去 10 分钟的派生截止时间（同一天）。" }
+      { "id": "recap.weekly-trigger", "kind": "type", "path": "recap.weekly.trigger", "type": "string", "enum": ["scheduled", "reminder"], "optional": true },
+      { "id": "recap.monthly-trigger", "kind": "type", "path": "recap.monthly.trigger", "type": "string", "enum": ["scheduled", "reminder"], "optional": true },
+      { "id": "recap.archive-trigger", "kind": "type", "path": "recap.archive.trigger", "type": "string", "enum": ["scheduled", "reminder"], "optional": true },
+      { "id": "monthly-before-archive", "kind": "recapOrder", "path": "recap.monthly.schedule.time", "message": "月回顾与归档都启用且都自动运行时，月回顾开始时间必须早于归档时间减去 10 分钟的派生截止时间（同一天）。" }
     ]
   }
 }

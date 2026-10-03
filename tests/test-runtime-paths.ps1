@@ -125,11 +125,19 @@ try {
     Assert-True ($j.email.available -eq $false -and @($j.warnings).Count -ge 1) "Case 5: missing email must surface as a warning for non-sender stages"
     $r = Invoke-Child $resolveScript @("-Stage", "sender")
     Assert-True ($r.ExitCode -eq 2 -and $r.Text -match 'requires the email tool') "Case 5: sender stage must fail without email"
+    $r = Invoke-Child $resolveScript @("-Stage", "reminder")
+    Assert-True ($r.ExitCode -eq 2 -and $r.Text -match 'requires the email tool') "Case 5: recap reminder stage must fail without email (its only output is an email)"
+    foreach ($recapStage in @("weekly", "monthly", "archive")) {
+        $r = Invoke-Child $resolveScript @("-Stage", $recapStage)
+        Assert-True ($r.ExitCode -eq 0) "Case 5: $recapStage stage must resolve without email"
+    }
     Write-RuntimeFile $rtPath (New-ValidRuntime $dataRoot (Join-Path $tempRoot "missing-mail.ps1"))
     $r = Invoke-Child $resolveScript @("-Stage", "collector")
     Assert-True ($r.ExitCode -eq 0) "Case 5: collector must still resolve when the configured email tool is missing"
     $r = Invoke-Child $resolveScript @("-Stage", "sender")
     Assert-True ($r.ExitCode -eq 2 -and $r.Text -match 'does not exist') "Case 5: sender must fail when the email tool file is missing"
+    $r = Invoke-Child $resolveScript @("-Stage", "reminder")
+    Assert-True ($r.ExitCode -eq 2 -and $r.Text -match 'does not exist') "Case 5: reminder must fail when the email tool file is missing"
     $r = Invoke-Child $resolveScript @("-Stage", "bogus")
     Assert-True ($r.ExitCode -eq 2 -and $r.Text -match 'unknown stage') "Case 5: unknown stage must fail"
 

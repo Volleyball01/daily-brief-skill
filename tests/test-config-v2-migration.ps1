@@ -84,7 +84,70 @@ try {
     & pwsh -NoProfile -File "$repo/scripts/migrate-config.ps1" -ConfigRoot $scratch -Apply | Out-Null
     Assert ($LASTEXITCODE -eq 0) 'v2 migration must be idempotent'
     Assert ($cfg.time_budget.active_profile -eq 'relaxed' -and -not $cfg.time_budget.profiles.relaxed.after_weather_news) 'migration must not activate a cutoff'
+    foreach ($task in @('weekly', 'monthly', 'archive')) { Assert ($cfg.recap.$task.trigger -ceq 'scheduled') "legacy migration must write explicit recap.$task.trigger=scheduled" }
     Write-Output 'PASS: explicit 4 runtime / 6 full -> 6 canonical; preview, backup, idempotency, no cutoff'
+
+    # Issue #45: a v2 layout without recap triggers (today's repository config)
+    # gets an explicit "scheduled" -- one inserted line per task, nothing else.
+    $v2 = Join-Path $scratch 'v2-trigger'
+    New-Item -ItemType Directory -Path $v2 | Out-Null
+    $v2Files = @(& git -C $repo ls-tree -r --name-only dae1252 -- config | Where-Object { $_ -match '\.json$' })
+    Assert ($v2Files.Count -ge 4) 'v2 fixture must contain canonical + snapshots'
+    foreach ($file in $v2Files) {
+        $path = Join-Path $v2 ($file -replace '^config/', '')
+        New-Item -ItemType Directory -Path (Split-Path $path) -Force | Out-Null
+        $text = (& git -C $repo show "dae1252:$file") -join "`n"
+        [IO.File]::WriteAllText($path, $text + "`n", $enc)
+    }
+    $v2Hashes = @{}
+    Get-ChildItem $v2 -Recurse -File | ForEach-Object { $v2Hashes[$_.FullName] = (Get-FileHash $_.FullName).Hash }
+    $preview = & pwsh -NoProfile -File "$repo/scripts/migrate-config.ps1" -ConfigRoot $v2
+    Assert ($LASTEXITCODE -eq 0) 'v2 trigger preview failed'
+    $rows = @(($preview -join "`n") | ConvertFrom-Json)
+    Assert ($rows.Count -eq $v2Files.Count -and @($rows | Where-Object { $_.recap_trigger -notlike 'add explicit scheduled*weekly, monthly, archive' }).Count -eq 0) "preview must report the trigger step per file: $($preview -join ' ')"
+    foreach ($path in $v2Hashes.Keys) { Assert ((Get-FileHash $path).Hash -eq $v2Hashes[$path]) 'trigger preview wrote config' }
+    Assert (-not (Test-Path (Join-Path $v2 '.backup'))) 'trigger preview created a backup'
+
+    # Fail closed before staging: an unknown trigger value is never rewritten,
+    # and a recap task the text inserter cannot place is refused.
+    $canon = Join-Path $v2 'daily-brief.config.json'
+    $canonText = [IO.File]::ReadAllText($canon, $enc)
+    foreach ($bad in @(
+        @{ name = 'unknown-trigger'; text = $canonText.Replace('"weekly": {', '"weekly": {' + "`n" + '      "trigger": "manual",') },
+        @{ name = 'no-enabled'; text = [regex]::Replace($canonText, '("monthly": \{\s*)"enabled": true,\s*', '$1') }
+    )) {
+        Assert ($bad.text -cne $canonText) "fixture edit did not apply: $($bad.name)"
+        [IO.File]::WriteAllText($canon, $bad.text, $enc)
+        $badHash = (Get-FileHash $canon).Hash
+        & pwsh -NoProfile -File "$repo/scripts/migrate-config.ps1" -ConfigRoot $v2 -Apply 2>&1 | Out-Null
+        Assert ($LASTEXITCODE -ne 0) "trigger migration must refuse: $($bad.name)"
+        Assert ((Get-FileHash $canon).Hash -eq $badHash) "refused trigger migration changed the canonical: $($bad.name)"
+        foreach ($path in $v2Hashes.Keys) { if ($path -ne $canon) { Assert ((Get-FileHash $path).Hash -eq $v2Hashes[$path]) "refused trigger migration changed a snapshot: $($bad.name)" } }
+        Remove-Item -LiteralPath (Join-Path $v2 '.backup') -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    [IO.File]::WriteAllText($canon, $canonText, $enc)
+
+    & pwsh -NoProfile -File "$repo/scripts/migrate-config.ps1" -ConfigRoot $v2 -Apply | Out-Null
+    Assert ($LASTEXITCODE -eq 0) 'v2 trigger migration failed'
+    foreach ($file in $v2Files) {
+        $path = Join-Path $v2 ($file -replace '^config/', '')
+        $old = @((& git -C $repo show "dae1252:$file"))
+        $new = @([IO.File]::ReadAllText($path, $enc).TrimEnd("`n") -split "`n")
+        $added = @($new | Where-Object { $_ -match '^\s*"trigger": "scheduled",$' })
+        Assert ($added.Count -eq 3) "$file must gain exactly three trigger lines"
+        Assert ((@($new | Where-Object { $_ -notmatch '^\s*"trigger": "scheduled",$' }) -join "`n") -ceq ($old -join "`n")) "$file changed beyond the inserted trigger lines"
+        $c = [IO.File]::ReadAllText($path, $enc) | ConvertFrom-Json -AsHashtable
+        Assert (@($c.recap.weekly.Keys)[1] -eq 'trigger' -and @($c.recap.monthly.Keys)[1] -eq 'trigger' -and @($c.recap.archive.Keys)[1] -eq 'trigger') "$file trigger must follow enabled"
+    }
+    Assert (@(Get-ChildItem (Join-Path $v2 '.backup') -Recurse -Filter daily-brief.config.json | Where-Object { $_.FullName -match 'original' }).Count -eq $v2Files.Count) 'trigger migration must back up every original'
+    $migrated = @{}
+    Get-ChildItem $v2 -Recurse -File -Filter '*.json' | Where-Object { $_.FullName -notmatch '\.backup' } | ForEach-Object { $migrated[$_.FullName] = (Get-FileHash $_.FullName).Hash }
+    $again = & pwsh -NoProfile -File "$repo/scripts/migrate-config.ps1" -ConfigRoot $v2
+    Assert (@((($again -join "`n") | ConvertFrom-Json) | Where-Object { $_.recap_trigger -ne 'explicit' }).Count -eq 0) 'migrated layout must report explicit triggers'
+    & pwsh -NoProfile -File "$repo/scripts/migrate-config.ps1" -ConfigRoot $v2 -Apply | Out-Null
+    Assert ($LASTEXITCODE -eq 0) 'repeated trigger migration must validate'
+    foreach ($path in $migrated.Keys) { Assert ((Get-FileHash $path).Hash -eq $migrated[$path]) 'repeated trigger migration rewrote a file' }
+    Write-Output 'PASS: v2 recap trigger made explicit by minimal insertion; preview, fail-closed, backup, idempotency'
 } finally {
     if ([IO.Path]::GetFullPath($scratch).StartsWith([IO.Path]::GetFullPath([IO.Path]::GetTempPath()))) { Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue }
 }

@@ -17,8 +17,8 @@
 
 .PARAMETER Stage
   core | collector | writer | supervisor | sender | recovery | weekly |
-  monthly | archive | all. Default: core. Only sender / all require the
-  email tool.
+  monthly | archive | reminder | all. Default: core. Only sender / reminder /
+  all require the email tool.
 
 .PARAMETER OutFile
   Optional. Write the JSON (UTF-8, no BOM) to this new file instead of

@@ -81,6 +81,10 @@ try {
     $brief = [IO.File]::ReadAllText((Join-Path $ws "daily-brief.config.json"), $utf8NoBom) | ConvertFrom-Json
     $real = [IO.File]::ReadAllText((Join-Path $repoRoot "config/daily-brief.config.json"), $utf8NoBom) | ConvertFrom-Json
     Assert-True ($brief.send_if_ready.enabled -eq $false -and $brief.recovery.enabled -eq $false -and $brief.schedule.collector -ne $real.schedule.collector) "fixture: the scratch config must carry the UI edits"
+    foreach ($rel in @("daily-brief.config.json") + @(Get-ChildItem (Join-Path $ws "profiles") -Directory | ForEach-Object { "profiles/$($_.Name)/daily-brief.config.json" })) {
+        $c = [IO.File]::ReadAllText((Join-Path $ws $rel), $utf8NoBom) | ConvertFrom-Json
+        Assert-True ($c.recap.weekly.trigger -ceq "reminder" -and $c.recap.monthly.trigger -ceq "reminder" -and $null -eq $c.recap.archive.PSObject.Properties["trigger"]) "fixture: $rel must carry the recap trigger edits (Issue #45)"
+    }
     Write-Output "PASS: UI edits pass validate-config.ps1 (canonicals + every snapshot)"
 
     # ---------------------------------------------------------------

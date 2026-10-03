@@ -446,6 +446,7 @@ details.preview summary { cursor: pointer; }
 .recap-row.off .recap-when { opacity: .7; }
 .recap-time { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
 .recap-time label { font-size: 13px; color: var(--ink-2); }
+.recap-at { display: inline-flex; align-items: center; gap: 10px; }
 .state-note { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 14px 22px 16px; border-top: 1px dashed var(--line-strong); font-size: 13px; color: var(--ink-2); }
 .state-note > div { display: grid; gap: 4px; }
 .state-note strong { color: var(--ink); font-weight: 600; }

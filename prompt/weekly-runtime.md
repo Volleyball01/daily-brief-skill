@@ -25,10 +25,13 @@ schedule 是期望的外部触发时刻，不证明外部定时任务已建立�
 
 每周触发日与时刻读取 `recap.weekly.schedule.weekday` / `recap.weekly.schedule.time`。知识提取从属于成功周报，不设独立 knowledge 开关。
 
+触发方式读取 `recap.weekly.trigger`（Issue #45）：缺省（字段不存在）= `scheduled`，平台任务到点直接执行本文件；`reminder` 时 `schedule.time` 只是提醒时刻（由 `prompt/recap-reminder.md` 发提醒），周报由用户之后手动触发本文件，规则完全相同；其他任何值（含 `null`）立即停止，不解析 runtime、不读写数据，报告「recap.weekly.trigger 无效」并建议运行 `scripts/validate-config.ps1`。
+
 ## 1. 日期范围
 
 - 使用 `config/daily-brief.config.json` 中的 timezone（如 `Asia/Tokyo` / `Asia/Shanghai`）确定的本地日期。
-- 周报范围按任务定义计算。
+- 默认范围：config 时区今天所在的 ISO 周（周一至周日）。
+- 手动补跑：用户在触发时明确给出 ISO 周（如 `2026-W39`）时，范围改为该周的周一至周日；只接受 `YYYY-Wxx` 且该周日不晚于 config 时区今天，格式不对或是未来的周时停止并说明，不猜测。补跑只换周范围，其余规则不变。
 - 不使用 UTC 日期替代 config 时区周范围。
 
 ## 2. 日报路径查找
@@ -96,6 +99,7 @@ Agent 只读取脚本输出文件，不读取脚本源码，不自行构造路�
 - 路径：`<output_root>/<周日所属YYYY-MM>/YYYY-Wxx-本周回顾.md`（`<output_root>` = runtime `output.root`）。
 - 跨月周按周日所在月份归档。
 - 补跑场景：若周日所属月份目录不存在，创建后再写入。
+- 周日所属月份已被归档（`<output_root>/<YYYY-MM>` 不存在、`<archive_root>/<YYYY-MM>` 存在）：写入 `<archive_root>/<YYYY-MM>/`，不得重新创建 `<output_root>/<YYYY-MM>`；写盘成功后按 `prompt/monthly-archive.md` 第 7 步的补充更新规则更新该目录的 INDEX.md（失败只记 warning）。
 - 若文件已存在，覆盖重新生成。
 
 执行顺序固定：

@@ -43,6 +43,45 @@ function Assert-KnownRuntimeFields($Full, $Legacy, [string]$Path = '') {
         }
     }
 }
+# Issue #45: recap tasks gain an explicit trigger. Absent means "scheduled",
+# so this step only makes the existing meaning explicit. It inserts one
+# `"trigger": "scheduled"` member after each task's "enabled" member in the
+# original text (formatting and every other byte unchanged) and proves the
+# result by reparsing; anything unexpected fails closed.
+$recapTasks = @('weekly', 'monthly', 'archive')
+function Get-MissingTriggers($Config) {
+    if ($Config['recap'] -isnot [System.Collections.IDictionary]) { return @() }
+    return @($recapTasks | Where-Object { $Config.recap[$_] -is [System.Collections.IDictionary] -and -not $Config.recap[$_].Contains('trigger') })
+}
+function Add-RecapTriggerText([string]$Text, $Config, [string[]]$Tasks) {
+    $recap = [regex]::Match($Text, '"recap"\s*:\s*\{')
+    if (-not $recap.Success) { throw 'Cannot locate recap in config text; review before migration.' }
+    foreach ($task in $Tasks) {
+        $open = [regex]::new('"' + $task + '"\s*:\s*\{').Match($Text, $recap.Index)
+        if (-not $open.Success) { throw "Cannot locate recap.$task in config text; review before migration." }
+        $enabled = [regex]::new('"enabled"\s*:\s*(true|false)').Match($Text, $open.Index + $open.Length)
+        if (-not $enabled.Success) { throw "Cannot locate recap.$task.enabled in config text; review before migration." }
+        $gap = $Text.Substring($open.Index + $open.Length, $enabled.Index - $open.Index - $open.Length)
+        $member = '"trigger": "scheduled"'
+        if ($gap -match '\r?\n') {
+            $eol = if ($Text.Contains("`r`n")) { "`r`n" } else { "`n" }
+            $lineStart = $Text.LastIndexOf("`n", $enabled.Index) + 1
+            $indent = [regex]::Match($Text.Substring($lineStart), '^[ \t]*').Value
+            $insert = ',' + $eol + $indent + $member
+        } else { $insert = ', ' + $member }
+        $at = $enabled.Index + $enabled.Length
+        $Text = $Text.Substring(0, $at) + $insert + $Text.Substring($at)
+    }
+    $after = $Text | ConvertFrom-Json -AsHashtable
+    foreach ($task in $Tasks) {
+        if ($after.recap[$task].trigger -cne 'scheduled') { throw "Inserted recap.$task.trigger did not parse back; review before migration." }
+        $after.recap[$task].Remove('trigger')
+    }
+    if (($after | ConvertTo-Json -Depth 100 -Compress) -cne ($Config | ConvertTo-Json -Depth 100 -Compress)) {
+        throw 'Trigger insertion changed other config content; review before migration.'
+    }
+    return $Text
+}
 function Test-SharedEqual($a, $b) {
     if ($a -is [System.Collections.IDictionary] -and $b -is [System.Collections.IDictionary]) {
         foreach ($k in $b.Keys) { if ($a.Contains($k) -and -not (Test-SharedEqual $a[$k] $b[$k])) { return $false } }
@@ -53,11 +92,17 @@ function Test-SharedEqual($a, $b) {
 foreach ($dir in $dirs) {
     $bPath = Join-Path $dir $brief
     $rPath = Join-Path $dir $runtime
-    $b = [IO.File]::ReadAllText($bPath, $enc) | ConvertFrom-Json -AsHashtable
+    $bText = [IO.File]::ReadAllText($bPath, $enc)
+    $b = $bText | ConvertFrom-Json -AsHashtable
     $hashes[$bPath] = (Get-FileHash -LiteralPath $bPath).Hash
     if (-not (Test-Path -LiteralPath $rPath)) {
         if (-not $b.Contains('recap')) { throw 'Incomplete layout: neither old runtime nor v2 recap contract exists.' }
-        $report += [pscustomobject]@{ profile = $b.profile.id; layout = 'canonical-v2'; topics = @($b.deep_reading.topic_queries).Count }
+        $missing = @(Get-MissingTriggers $b)
+        $report += [pscustomobject]@{
+            profile = $b.profile.id; layout = 'canonical-v2'; topics = @($b.deep_reading.topic_queries).Count
+            recap_trigger = if ($missing.Count) { 'add explicit scheduled (unchanged behavior): ' + ($missing -join ', ') } else { 'explicit' }
+        }
+        if ($missing.Count) { $writes[$bPath] = Add-RecapTriggerText $bText $b $missing }
         continue
     }
     $r = [IO.File]::ReadAllText($rPath, $enc) | ConvertFrom-Json -AsHashtable
@@ -84,9 +129,9 @@ foreach ($dir in $dirs) {
         foreach ($leaf in $r[$key].Keys) { if (-not $b[$key].Contains($leaf)) { $b[$key][$leaf] = $r[$key][$leaf] } }
     }
     $b['recap'] = [ordered]@{
-        weekly = [ordered]@{ enabled = $true; schedule = [ordered]@{ weekday = 'Sunday'; time = '21:00' } }
-        monthly = [ordered]@{ enabled = $true; schedule = [ordered]@{ day_of_month = 1; time = '00:05' } }
-        archive = [ordered]@{ enabled = $true; schedule = [ordered]@{ day_of_month = 1; time = '01:00' } }
+        weekly = [ordered]@{ enabled = $true; trigger = 'scheduled'; schedule = [ordered]@{ weekday = 'Sunday'; time = '21:00' } }
+        monthly = [ordered]@{ enabled = $true; trigger = 'scheduled'; schedule = [ordered]@{ day_of_month = 1; time = '00:05' } }
+        archive = [ordered]@{ enabled = $true; trigger = 'scheduled'; schedule = [ordered]@{ day_of_month = 1; time = '01:00' } }
     }
     $writes[$bPath] = ($b | ConvertTo-Json -Depth 100) + "`n"
     $oldPaths += $rPath

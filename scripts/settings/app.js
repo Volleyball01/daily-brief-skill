@@ -294,7 +294,7 @@ function settingDefs() {
   const pref = (id, label, fmt, extra) => {
     const p = E.windowPreference(id);
     if (!p) throw new Error("设置窗口只能修改已登记、会被运行流程读取的偏好：" + id);
-    return Object.assign({ id, label, files: p.files, path: id.split("."), links: p.linked.map(x => x.split(".")), fmt }, extra || {});
+    return Object.assign({ id, label, files: p.files, path: id.split("."), links: p.linked.map(x => x.split(".")), fmt, dflt: p.default }, extra || {});
   };
   const defs = [
     pref("news.count_target", "新闻目标条数", unit("条")),
@@ -328,7 +328,10 @@ function settingDefs() {
     pref("recap.monthly.enabled", "月回顾开关", onOff, { schedule: true }),
     pref("recap.monthly.schedule.time", "月回顾时刻", String, { schedule: true }),
     pref("recap.archive.enabled", "月归档开关", onOff, { schedule: true }),
-    pref("recap.archive.schedule.time", "月归档时刻", String, { schedule: true })
+    pref("recap.archive.schedule.time", "月归档时刻", String, { schedule: true }),
+    pref("recap.weekly.trigger", "周回顾触发方式", triggerFmt, { schedule: true }),
+    pref("recap.monthly.trigger", "月回顾触发方式", triggerFmt, { schedule: true }),
+    pref("recap.archive.trigger", "月归档触发方式", triggerFmt, { schedule: true })
   ];
   const locs = E.getPath(S.orig[BRIEF], ["weather", "locations"]) || [];
   locs.forEach((l, i) => defs.push({
@@ -370,14 +373,25 @@ function topicDiff(a, b) {
   return (parts.join("；") || "调整了主题") + "（现在 " + b.length + " 个主题）";
 }
 
+// Recap trigger (Issue #45). An absent key means "scheduled".
+const TRIGGER_TEXT = { scheduled: "自动运行", reminder: "提醒我" };
+function triggerFmt(v) { return TRIGGER_TEXT[v === undefined ? "scheduled" : v] || String(v); }
+
 function defMap() { return Object.fromEntries(settingDefs().map(d => [d.id, d])); }
 
 function readSetting(def, which) { return S.engine.getPath(S[which][def.files[0]], def.path); }
+// The value the run follows: a registered default fills an absent key.
+function effectiveSetting(def, which) { const v = readSetting(def, which); return v === undefined ? def.dflt : v; }
 
 function writeSetting(def, value) {
   const E = S.engine;
   for (const f of def.files) {
-    if (!def.local) { E.setPreference(S.draft[f], def.id, value); continue; }
+    if (!def.local) {
+      E.setPreference(S.draft[f], def.id, value);
+      // Choosing the default for a key the file never had leaves the file as it was.
+      if (def.dflt !== undefined && E.deepEqual(value, def.dflt) && !E.hasPath(S.orig[f], def.path)) delete E.getPath(S.draft[f], def.path.slice(0, -1))[def.path[def.path.length - 1]];
+      continue;
+    }
     const parent = E.getPath(S.draft[f], def.path.slice(0, -1));
     if (parent == null || typeof parent !== "object") continue;
     const key = def.path[def.path.length - 1];
@@ -424,7 +438,10 @@ const ISSUE_TEXT = {
   "deep-selection-priority-in-topics": "推荐优先顺序里有已经不在主题库中的主题。",
   "deep-priority-unique": "推荐优先顺序里有重复的主题。",
   "weather-location-queries": "至少保留一条天气搜索词。",
-  "monthly-before-archive": "每月回顾的开始时间要早于每月归档前 10 分钟。"
+  "monthly-before-archive": "每月回顾和每月归档都自动运行时，回顾的开始时间要早于归档前 10 分钟。",
+  "recap.weekly-trigger": "触发方式只能是「自动运行」或「提醒我」。",
+  "recap.monthly-trigger": "触发方式只能是「自动运行」或「提醒我」。",
+  "recap.archive-trigger": "触发方式只能是「自动运行」或「提醒我」。"
 };
 
 function issuesForDefs(defs) {
@@ -1021,23 +1038,44 @@ function renderRecap() {
   const recap = cfg.recap || {};
   const archiveAt = (recap.archive && recap.archive.schedule && recap.archive.schedule.time) || "";
   const deadline = minusMinutes(archiveAt, 10);
+  // Issue #45: the derived deadline exists only when monthly and archive are
+  // both enabled and both run automatically (absent trigger = automatic).
+  const auto = t => !!t && t.enabled !== false && t.trigger !== "reminder";
+  const archiveAuto = auto(recap.archive);
   const jobs = [
-    { k: "weekly", icon: ICON.calendar, title: "每周回顾", when: "每周日", what: "整理这一周的日报，沉淀一阶知识。" },
-    { k: "monthly", icon: ICON.layers, title: "每月回顾", when: "每月 1 日", what: "综合各周回顾和跨周趋势，沉淀二阶知识。" },
-    { k: "archive", icon: ICON.archive, title: "每月归档", when: "每月 1 日", what: "整理并归档上个月的资料。" }
+    { k: "weekly", icon: ICON.calendar, title: "每周回顾", when: "每周日", what: "整理这一周的日报，沉淀一阶知识。",
+      remind: "到时间只发一封提醒邮件，告诉你本周日报是否齐全；周报由你手动开始，也可以指定周数补跑之前的一周。" },
+    { k: "monthly", icon: ICON.layers, title: "每月回顾", when: "每月 1 日", what: "综合各周回顾和跨周趋势，沉淀二阶知识。",
+      remind: "到时间只发一封提醒邮件；由你手动开始，没有截止时间。上个月已经归档也能运行，月报会写回归档目录。" },
+    { k: "archive", icon: ICON.archive, title: "每月归档", when: "每月 1 日", what: "整理并归档上个月的资料。",
+      remind: "到时间只发一封提醒邮件，告诉你月回顾是否已完成；由你手动开始。已经归档过的月份会跳过，不会重复移动。" }
   ];
   const rows = jobs.map(j => {
-    const on = defs["recap." + j.k + ".enabled"], time = defs["recap." + j.k + ".schedule.time"];
+    const on = defs["recap." + j.k + ".enabled"], time = defs["recap." + j.k + ".schedule.time"], trig = defs["recap." + j.k + ".trigger"];
     const enabled = readSetting(on, "draft") !== false;
-    const issues = issuesForDefs([on, time]);
-    return el("div", { class: "recap-row" + (enabled ? "" : " off") + (isChanged(on) || isChanged(time) ? " changed" : "") },
+    const mode = effectiveSetting(trig, "draft");
+    const remind = mode === "reminder";
+    const at = readSetting(time, "draft") || "—";
+    const issues = issuesForDefs([on, time, trig]);
+    const modeSwitch = el("div", { class: "segmented recap-trigger", role: "group", "aria-label": j.title + "的触发方式" },
+      ["scheduled", "reminder"].map(m => el("button", {
+        type: "button", id: "trigger-" + j.k + "-" + m, "aria-pressed": String(mode === m),
+        onclick: () => { if (mode !== m) writeSetting(trig, m); }
+      }, TRIGGER_TEXT[m])));
+    let hint = null;
+    if (enabled && !remind && j.k === "monthly" && archiveAuto && deadline)
+      hint = "需在 " + deadline + " 前完成（每月归档 " + archiveAt + " 自动运行前 10 分钟）";
+    else if (enabled && !remind && j.k === "monthly")
+      hint = "每月归档" + (recap.archive && recap.archive.enabled === false ? "已关闭" : "设为提醒") + "，月回顾没有截止时间。";
+    return el("div", { class: "recap-row" + (enabled ? "" : " off") + (isChanged(on) || isChanged(time) || isChanged(trig) ? " changed" : "") },
       el("div", { class: "digest-icon", svg: j.icon }),
       el("div", { class: "recap-main" },
-        el("div", { class: "digest-title" }, j.title, el("span", { class: "recap-when" }, j.when + " · " + (readSetting(time, "draft") || "—"))),
-        el("div", { class: "digest-text" }, enabled ? j.what : "已关闭：到时间也不运行，不写数据、不通知、不归档。"),
+        el("div", { class: "digest-title" }, j.title, el("span", { class: "recap-when" }, j.when + " · " + at + (remind ? " 提醒" : ""))),
+        el("div", { class: "digest-text" }, enabled ? (remind ? j.remind : j.what + "到时间由你平台上的定时任务自动运行。") : "已关闭：到时间不运行、也不提醒；手动开始也会直接结束，不写数据、不通知、不归档。"),
         el("div", { class: "recap-time" },
-          el("label", { for: "time-" + domId(time.id) }, "开始时间"), timeInput(time),
-          j.k === "monthly" && deadline ? el("span", { class: "field-hint" }, "需在 " + deadline + " 前完成（每月归档 " + archiveAt + " 前 10 分钟" + (recap.archive && recap.archive.enabled === false ? "，归档关闭时仍以它为锚点" : "") + "）") : null),
+          modeSwitch,
+          el("span", { class: "recap-at" }, el("label", { for: "time-" + domId(time.id) }, remind ? "提醒时间" : "运行时间"), timeInput(time)),
+          hint ? el("span", { class: "field-hint" }, hint) : null),
         issues.length ? el("div", { class: "pref-error" }, issues.join(" ")) : null),
       el("div", { class: "digest-control" }, toggle(on, j.title)));
   });
@@ -1049,7 +1087,8 @@ function renderRecap() {
         rows,
         el("div", { class: "state-note" },
           el("div", null,
-            el("div", null, el("strong", null, "期望状态"), "　回顾任务每次启动时按这里的开关决定是否执行。"),
+            el("div", null, el("strong", null, "期望状态"), "　回顾和提醒任务每次启动时，按这里的开关和触发方式决定做什么。"),
+            el("div", null, el("strong", null, "提醒我"), "　到时间不自动运行，只按本机的邮件工具给你发一封提醒，列出材料是否齐全；之后由你让 Agent 手动开始。"),
             el("div", null, el("strong", null, "实际定时任务"), "　无法确认。设置窗口看不到你平台上的定时任务，保存也不会修改它们。")),
           el("button", { class: "btn small", type: "button", onclick: () => openScheduleSync(S.scheduleBefore) }, "同步定时任务…")))),
     section("知识从哪里来", null,
@@ -1439,7 +1478,7 @@ function openDeploy(modeId) {
 
 function openScheduleSync(before) {
   openHandoff("同步定时任务",
-    "配置里的运行时间不会自动改动你平台上的定时任务。这份请求让 Agent 找到 Daily Brief 的任务，按新的时刻调整（改之前会先列给你确认）。",
+    "配置里的运行时间和回顾的触发方式不会自动改动你平台上的定时任务。这份请求让 Agent 找到 Daily Brief 的任务，按新的时刻调整；设为「提醒我」的回顾改成只发提醒的任务（改之前会先列给你确认）。",
     () => H.scheduleSyncRequest(handoffContext(), before));
 }
 
@@ -1529,15 +1568,15 @@ function onSave() {
       d.diff ? el("div", { class: "to" }, d.diff(readSetting(d, "orig"), readSetting(d, "draft"))) : [
         el("div", { class: "from" }, d.fmt(readSetting(d, "orig"))),
         el("div", { class: "to" }, d.fmt(readSetting(d, "draft")))]))),
-    schedule ? el("p", { class: "callout warn" }, "运行时间只改配置；你平台上的定时任务需要另外同步，保存后会提供同步请求。") : null,
+    schedule ? el("p", { class: "callout warn" }, "运行时间和触发方式只改配置；你平台上的定时任务需要另外同步，保存后会提供同步请求。") : null,
     el("p", { class: "small-print" },
       "会写入 " + plan.length + " 个配置文件：当前使用的配置" + (snapshots ? "，以及" + (everyEnv ? "各环境" : "当前环境") + "的快照（" + snapshots + " 个），切换环境后设置不会丢失" : "") + "。保存前会先校验并自动备份，失败会自动恢复。下一次运行就会按新设置执行。"),
     actions(
       el("button", { class: "btn ghost", type: "button", onclick: closeDialog }, "取消"),
-      el("button", { class: "btn primary", type: "button", onclick: () => doSave(plan, schedule) }, "保存")));
+      el("button", { class: "btn primary", type: "button", onclick: () => doSave(plan, schedule, defs.some(d => d.id.endsWith(".trigger"))) }, "保存")));
 }
 
-async function doSave(plan, scheduleChanged) {
+async function doSave(plan, scheduleChanged, triggerChanged) {
   S.busy = true; updateSavebar();
   busyDialog("正在校验、备份并保存…");
   const before = { daily: Object.assign({}, S.orig[BRIEF].schedule || {}), recap: S.engine.clone(S.orig[BRIEF].recap || {}) };
@@ -1554,8 +1593,10 @@ async function doSave(plan, scheduleChanged) {
     if (scheduleChanged) {
       S.scheduleBefore = before;
       renderDeploy();
-      openHandoff("运行时间已保存",
-        "配置、设置窗口的保护时段和各阶段的说明已经按新时间生效。你平台上的定时任务不会自动改动：复制下面的请求给你的 Agent，让它把任务改到新的时刻。",
+      openHandoff(triggerChanged ? "定期回顾设置已保存" : "运行时间已保存",
+        triggerChanged
+          ? "配置已经按新的触发方式和时间生效。你平台上的定时任务不会自动改动：复制下面的请求给你的 Agent，让它把「自动运行」的回顾设成到点运行，把「提醒我」的回顾改成到点只发提醒的任务。"
+          : "配置、设置窗口的保护时段和各阶段的说明已经按新时间生效。你平台上的定时任务不会自动改动：复制下面的请求给你的 Agent，让它把任务改到新的时刻。",
         () => H.scheduleSyncRequest(handoffContext(), before), null, "同步请求已复制，粘贴到你的 Agent 对话里即可");
     }
     refreshAll();

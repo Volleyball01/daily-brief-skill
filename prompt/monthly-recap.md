@@ -4,6 +4,14 @@
 `enabled=false` 时立即结束：不解析 runtime、不读写日报/知识库、不发通知、不移动目录。手动触发同样遵守开关。
 schedule 是期望的外部触发时刻，不证明外部定时任务已建立；执行日期、周/月范围与时间判断都使用 config 时区。平台上的现有任务必须由用户自己的 Agent 单独核对和同步。
 
+## 触发方式（Issue #45）
+
+同时读取 `recap.monthly.trigger`：缺省（字段不存在）= `scheduled`。
+- `scheduled`（自动运行）：`schedule.time` 是运行时刻，平台任务到点直接执行本文件；归档也启用且自动运行时受下文派生截止时间约束。
+- `reminder`（提醒我）：`schedule.time` 只是提醒时刻（由 `prompt/recap-reminder.md` 发提醒邮件），月报由用户在之后任意时间手动触发本文件；不检查派生截止时间，上月目录已被归档时按下文「读取」从归档目录读取并写回。
+- 其他任何值（含 `null`）：立即停止，不解析 runtime、不写盘，报告「recap.monthly.trigger 无效」并建议运行 `scripts/validate-config.ps1`。
+`enabled=false` 时两种方式都立即结束（见上）。
+
 本文件是 daily-brief skill 月报任务的指令文件。SKILL.md 的「Weekly & Monthly Recap」章节定义了入口和约束，设计文档见 `docs/monthly-recap-design.md`，本文件定义具体执行规则。
 
 ## 运行时路径（本机 runtime contract）
@@ -19,13 +27,19 @@ schedule 是期望的外部触发时刻，不证明外部定时任务已建立�
 ## 时间约束
 
 - 每月触发日与时刻只读取 `recap.monthly.schedule.day_of_month` / `recap.monthly.schedule.time`；使用当前 config 的 `timezone`，不得假设固定 JST。
-- 截止时间唯一计算规则：同一触发日的 `recap.archive.schedule.time` 减去 10 分钟（归档准备余量）。即使 archive.enabled=false，仍保留这个时间锚点以维持有限执行窗口；不得另存 completion_deadline。每次写盘或追加知识前重新检查当前 config 时区时间；到达派生截止时间即停止，失败通知，不写半成品、不重试。monthly 与 archive 同时 enabled 时必须满足 monthly 开始 < 派生截止 < archive 开始；先运行 config 校验，失败立即停止。
+- 派生截止时间只在 monthly 与 archive **都启用且都是 `trigger=scheduled`**（字段缺省即 scheduled）时存在；这时它约束本次运行。以下任一情况没有截止时间，任何时间运行都允许，跳过本条全部截止检查：`recap.monthly.trigger=reminder`；`recap.archive.trigger=reminder`（归档的提醒时刻不是月报的截止时间）；`recap.archive.enabled=false`（没有自动归档，就没有由归档推导的截止时间）。
+- 截止时间唯一计算规则：同一触发日的 `recap.archive.schedule.time` 减去 10 分钟（归档准备余量）；不得另存 completion_deadline。截止时间存在时，每次写盘或追加知识前重新检查当前 config 时区时间；到达派生截止时间即停止，失败通知，不写半成品、不重试。截止时间存在时必须满足 monthly 开始 < 派生截止 < archive 开始；先运行 config 校验，失败立即停止。
 
 ## 读取
 
 1. 读取 `config/daily-brief.config.json` 的 `timezone` 字段，作为本任务统一的时区基准。获取系统时间并转换为该时区。计算刚结束的上一个自然月 YYYY-MM。例如在 config 时区 2026-07-01 运行时，目标月份为 2026-06。
-2. 读取 `<runtime.output.root>/YYYY-MM/` 目录下上月所有日报和周报 Markdown。
-3. 如果上月日报少于 5 篇，跳过生成，不发通知。
+2. 确定上月目录 `<month_dir>`（只看是否存在正式日报 `YYYY-MM-DD-早间简报.md`）：
+   - `<runtime.output.root>/YYYY-MM/` 有正式日报、`<runtime.output.archive_root>/YYYY-MM/` 没有 → `<month_dir>` = 前者（尚未归档）。
+   - 前者不存在或没有正式日报、归档目录有 → `<month_dir>` = `<runtime.output.archive_root>/YYYY-MM/`（已归档；手动运行时常见）。
+   - 两处都有正式日报 → 停止，不写盘，报告两处路径，由用户决定；不得合并、移动或猜测。
+   - 两处都没有 → 视为日报不足（见第 4 步）。
+3. 读取 `<month_dir>` 下上月所有日报和周报 Markdown。
+4. 如果上月日报少于 5 篇，跳过生成，不发通知。
 
 ## 写作要求
 
@@ -39,8 +53,9 @@ schedule 是期望的外部触发时刻，不证明外部定时任务已建立�
 ## 输出
 
 - 文件名：`YYYY-MM-月度回顾.md`
-- 保存到 `<runtime.output.root>/YYYY-MM/` 目录。
+- 保存到读取时确定的 `<month_dir>`：未归档时为 `<runtime.output.root>/YYYY-MM/`，已归档时写回 `<runtime.output.archive_root>/YYYY-MM/`。不得为已归档月份重新创建 `<runtime.output.root>/YYYY-MM/`。
 - 如果文件已存在，覆盖（重新生成）。
+- 写回归档目录时（月报晚于归档写入），月报写盘成功后按 `prompt/monthly-archive.md` 第 7 步的格式重新扫描该目录并更新其中的 INDEX.md：保留原「归档时间」，加一行「索引更新时间」，统计与表格包含本月报。INDEX 更新失败不影响已生成的月报，只在运行摘要中说明。
 
 ## 通知
 
@@ -49,7 +64,7 @@ schedule 是期望的外部触发时刻，不证明外部定时任务已建立�
 ```json
 {
   "title": "📦 月度简报回顾已生成",
-  "body": "YYYY-MM 月度回顾.md 已保存至 <runtime.output.root>/YYYY-MM/",
+  "body": "YYYY-MM 月度回顾.md 已保存至 <month_dir>",
   "audience": "owner",
   "channels": ["bridge-owner-wechat", "desktop", "console"]
 }

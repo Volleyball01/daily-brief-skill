@@ -24,7 +24,12 @@ const E = createConfigEngine(rules);
 const BRIEF = "daily-brief.config.json", RUNTIME = "daily-brief.config.json";
 function assert(cond, msg) { if (!cond) { console.log("FAIL: " + msg); process.exit(1); } }
 function pass(msg) { console.log("PASS: " + msg); }
-function read(rel) { const text = fs.readFileSync(path.join(ws, rel), "utf8"); return { text, value: E.parseJsonStrict(text, rel) }; }
+function read(rel) {
+  // Keep the implicit-default fixture independent of whether the real config
+  // has been migrated. Only the scratch workspace is written by this test.
+  const text = fs.readFileSync(path.join(ws, rel), "utf8").replace(/^[ \t]*"trigger": "scheduled",\r?\n/gm, "");
+  return { text, value: E.parseJsonStrict(text, rel) };
+}
 
 // ---------------------------------------------------------------------
 // 1. Only registered, window-editable preferences get a control.
@@ -281,6 +286,140 @@ const plan = () => E.planWrites(wsModel, Object.fromEntries([BRIEF].map(f => [f,
     fs.writeFileSync(path.join(ws, w.rel), w.newText);
   }
   pass("new controls: " + p.length + " files planned, every copy changed, linked expansion.max_count, all valid; written to the workspace");
+}
+
+// Issue #45: drive the real recap rows (renderRecap + settingDefs +
+// writeSetting from app.js) to switch 自动运行 / 提醒我, then save into the
+// workspace so the PowerShell side validates what the window would write.
+{
+  const vm = require("vm");
+  const app = fs.readFileSync(path.join(repo, "scripts/settings/app.js"), "utf8");
+  const cut = (from, to) => { const a = app.indexOf(from), b = app.indexOf(to); assert(a > 0 && b > a, "app.js slice " + from + " .. " + to); return app.slice(a, b); };
+  const code = cut("function settingDefs()", "function rerenderEditors(") + cut("function renderRecap()", "function renderPrefs()");
+  const node = (tag, attrs, ...kids) => ({ tag, attrs: attrs || {}, kids: kids.flat(Infinity).filter(k => k != null && k !== false), append(...k) { this.kids.push(...k.flat(Infinity)); }, addEventListener() {} });
+  const S = { engine: E, orig, draft, uiErrors: {} };
+  const ISSUE = { "monthly-before-archive": "每月回顾和每月归档都自动运行时，回顾的开始时间要早于归档前 10 分钟。" };
+  let panel = null, syncOpened = 0;
+  const ctx = {
+    S, BRIEF, el: node, ICON: {}, console, hoursLabel: String, formatNetDate: String, briefToday: () => null,
+    $: () => panel,
+    isChanged: def => !E.deepEqual(E.getPath(orig[BRIEF], def.path), E.getPath(draft[BRIEF], def.path)),
+    issuesForDefs: defs => E.validateConfig(draft[BRIEF], BRIEF).filter(i => i.severity === "error" && defs.some(d => d.path.every((x, n) => i.path[n] === x))).map(i => ISSUE[i.rule] || i.message),
+    timeInput: def => node("input", { id: "time-" + def.id.replace(/\./g, "-"), value: E.getPath(draft[BRIEF], def.path) }),
+    toggle: def => node("button", { id: "sw-" + def.id.replace(/\./g, "-") }),
+    domId: id => id.replace(/\./g, "-"),
+    section: (title, desc, ...kids) => node("section", { title, desc }, ...kids),
+    scopeAll: () => null,
+    openScheduleSync: () => { syncOpened++; },
+    rerenderEditors: () => render()
+  };
+  vm.createContext(ctx);
+  vm.runInContext(code, ctx);
+  function render() { panel = node("panel", {}); panel.replaceChildren = (...k) => { panel.kids = k; }; vm.runInContext("renderRecap()", ctx); }
+  const all = () => { const out = []; const v = n => { if (Array.isArray(n)) n.forEach(v); else if (n && typeof n === "object") { out.push(n); (n.kids || []).forEach(v); } }; v(panel); return out; };
+  const byId = id => { const n = all().find(x => x.attrs && x.attrs.id === id); assert(n, "rendered control #" + id + " not found"); return n; };
+  const text = n => (n.kids || []).map(k => typeof k === "string" ? k : k && typeof k === "object" ? text(k) : "").join("");
+  const row = k => all().find(n => n.attrs && /recap-row/.test(n.attrs.class || "") && text(n).startsWith({ weekly: "每周回顾", monthly: "每月回顾", archive: "每月归档" }[k]));
+  const defs = vm.runInContext("defMap()", ctx);
+  const recapBefore = E.clone(orig[BRIEF].recap);
+  for (const k of ["weekly", "monthly", "archive"]) assert(!("trigger" in recapBefore[k]), "fixture: implicit-default coverage must omit the trigger");
+
+  render();
+  for (const k of ["weekly", "monthly", "archive"]) {
+    assert(byId("trigger-" + k + "-scheduled").attrs["aria-pressed"] === "true" && byId("trigger-" + k + "-reminder").attrs["aria-pressed"] === "false", k + ": absent trigger renders as 自动运行");
+    assert(text(row(k)).includes("运行时间") && !text(row(k)).includes("提醒时间"), k + ": scheduled row labels the run time");
+  }
+  const archiveAt = orig[BRIEF].recap.archive.schedule.time;
+  assert(/需在 \d\d:\d\d 前完成/.test(text(row("monthly"))) && text(row("monthly")).includes(archiveAt + " 自动运行前 10 分钟"), "both scheduled: monthly shows the derived deadline");
+  assert(!/需在 .* 前完成/.test(text(row("weekly")) + text(row("archive"))), "deadline hint only on the monthly row: " + text(row("weekly")) + " / " + text(row("archive")));
+  assert(defs["recap.monthly.trigger"].fmt(undefined) === "自动运行" && defs["recap.monthly.trigger"].fmt("reminder") === "提醒我", "review dialog wording");
+  assert(defs["recap.monthly.trigger"].schedule === true, "a trigger change offers the schedule-sync request after saving");
+
+  // Clicking the already-active option changes nothing.
+  byId("trigger-weekly-scheduled").attrs.onclick();
+  assert(E.deepEqual(draft[BRIEF].recap, recapBefore), "re-selecting 自动运行 must not add a key");
+
+  // 自动运行 -> 提醒我 on monthly.
+  byId("trigger-monthly-reminder").attrs.onclick();
+  assert(draft[BRIEF].recap.monthly.trigger === "reminder", "提醒我 writes recap.monthly.trigger=reminder");
+  assert(JSON.stringify(Object.keys(draft[BRIEF].recap.monthly)) === JSON.stringify(["enabled", "trigger", "schedule"]), "trigger lands right after enabled");
+  assert(byId("trigger-monthly-reminder").attrs["aria-pressed"] === "true", "re-render shows 提醒我 pressed");
+  const m = text(row("monthly"));
+  assert(m.includes("提醒时间") && m.includes(orig[BRIEF].recap.monthly.schedule.time + " 提醒") && m.includes("没有截止时间") && !/需在 .* 前完成/.test(m), "reminder monthly: reminder label, no deadline: " + m);
+  assert(text(row("weekly")).includes("运行时间"), "other rows keep their own mode");
+
+  // Reminder monthly may be reminded after the archive time (manual run, no deadline).
+  vm.runInContext("writeSetting(defMap()['recap.monthly.schedule.time'], '09:00')", ctx);
+  assert(E.validateConfig(draft[BRIEF], BRIEF).filter(i => i.severity === "error").length === 0, "reminder monthly after the archive time is valid");
+  // Switching back to 自动运行 at 09:00 is refused by the shared rule, shown on the row.
+  byId("trigger-monthly-scheduled").attrs.onclick();
+  assert(!("trigger" in draft[BRIEF].recap.monthly), "back to the default removes the key the file never had");
+  assert(E.validateConfig(draft[BRIEF], BRIEF).some(i => i.rule === "monthly-before-archive") && text(row("monthly")).includes("都自动运行时"), "scheduled monthly after the deadline is reported on the row");
+  // Archive in reminder mode or disabled: its time is no monthly deadline (Issue #45).
+  byId("trigger-archive-reminder").attrs.onclick();
+  assert(E.validateConfig(draft[BRIEF], BRIEF).filter(i => i.severity === "error").length === 0, "archive reminder time is not a monthly deadline");
+  assert(text(row("monthly")).includes("每月归档设为提醒，月回顾没有截止时间") && !/需在 .* 前完成/.test(text(row("monthly"))), "monthly row: no deadline while archive only reminds");
+  byId("trigger-archive-scheduled").attrs.onclick();
+  vm.runInContext("writeSetting(defMap()['recap.archive.enabled'], false)", ctx);
+  assert(E.validateConfig(draft[BRIEF], BRIEF).filter(i => i.severity === "error").length === 0 && text(row("monthly")).includes("每月归档已关闭，月回顾没有截止时间"), "disabled archive: no archive-derived deadline");
+  vm.runInContext("writeSetting(defMap()['recap.archive.enabled'], true)", ctx);
+  assert(!("trigger" in draft[BRIEF].recap.archive) && draft[BRIEF].recap.archive.enabled === true, "archive restored");
+  vm.runInContext("writeSetting(defMap()['recap.monthly.schedule.time'], " + JSON.stringify(recapBefore.monthly.schedule.time) + ")", ctx);
+  assert(E.deepEqual(draft[BRIEF].recap, recapBefore), "round trip leaves the draft unchanged (nothing to save)");
+  assert(E.diffValues(orig[BRIEF], draft[BRIEF]).every(e => e.path[0] !== "recap"), "round trip plans no recap write");
+
+  // Disabled keeps its meaning in both modes.
+  byId("trigger-weekly-reminder").attrs.onclick();
+  vm.runInContext("writeSetting(defMap()['recap.archive.enabled'], false)", ctx);
+  assert(text(row("archive")).includes("不运行、也不提醒") && text(row("archive")).includes("手动开始也会直接结束"), "disabled row: no run, no reminder, manual exits");
+  vm.runInContext("writeSetting(defMap()['recap.archive.enabled'], true)", ctx);
+  byId("trigger-monthly-reminder").attrs.onclick();
+  const s2 = all().find(n => n.tag === "button" && text(n).includes("同步定时任务"));
+  s2.attrs.onclick();
+  assert(syncOpened === 1, "the recap tab offers the schedule-sync request");
+
+  // Save plan: weekly + monthly reminder reach canonical and every snapshot with
+  // one inserted line each; the rest of each file is byte-identical.
+  const writes = plan();
+  assert(writes.length === profiles.length + 1, "trigger reaches canonical and every snapshot");
+  for (const w of writes) {
+    const v = E.parseJsonStrict(w.newText, w.rel);
+    assert(v.recap.weekly.trigger === "reminder" && v.recap.monthly.trigger === "reminder" && !("trigger" in v.recap.archive), w.rel + " carries the triggers");
+    assert(E.validateConfig(v, BRIEF).filter(i => i.severity === "error").length === 0, w.rel + " valid");
+    const inserted = w.newText.split("\n").filter(l => /^\s*"trigger": "reminder",$/.test(l));
+    assert(inserted.length === 2, w.rel + " gains exactly two trigger lines");
+    const before = wsModel.files[BRIEF][w.rel === BRIEF ? "canonical" : "snapshots"];
+    const oldText = w.rel === BRIEF ? before.text : before[w.rel.split("/")[1]].text;
+    const strip = t => t.split("\n").filter(l => !/^\s*"trigger": "reminder",$/.test(l)).join("\n");
+    // Other edits from the previous section share this draft; compare the recap span only.
+    const block = t => { const sp = E.parseSpans(t).get(JSON.stringify(["recap"])); return t.slice(sp.start, sp.end); };
+    assert(strip(block(w.newText)) === block(oldText), w.rel + " recap block changed beyond the inserted lines");
+    fs.writeFileSync(path.join(ws, w.rel), w.newText);
+  }
+  pass("recap trigger UI: 自动运行 / 提醒我 segmented rows, labels and deadline follow the mode, default stays implicit, shared rule on the row, save plan written to the workspace");
+
+  // A migrated config retains explicit scheduled after a reminder round trip.
+  // Exercise the same rendering, click handlers and shared write planner.
+  const migrated = E.clone(wsModel);
+  const entries = [migrated.files[BRIEF].canonical, ...Object.values(migrated.files[BRIEF].snapshots)];
+  for (const entry of entries) {
+    for (const k of ["weekly", "monthly", "archive"]) E.setPreference(entry.value, "recap." + k + ".trigger", "scheduled");
+    entry.text = JSON.stringify(entry.value, null, 2) + "\n";
+  }
+  S.orig = { [BRIEF]: E.clone(migrated.files[BRIEF].canonical.value) };
+  S.draft = E.clone(S.orig);
+  const migratedPlan = () => E.planWrites(migrated, { [BRIEF]: E.diffValues(S.orig[BRIEF], S.draft[BRIEF]) });
+  render();
+  for (const k of ["weekly", "monthly", "archive"]) {
+    byId("trigger-" + k + "-reminder").attrs.onclick();
+    const reminderWrites = migratedPlan();
+    assert(reminderWrites.length === profiles.length + 1, k + ": explicit trigger edit reaches every snapshot");
+    for (const w of reminderWrites) assert(E.parseJsonStrict(w.newText, w.rel).recap[k].trigger === "reminder", k + ": explicit scheduled -> reminder save: " + w.rel);
+    byId("trigger-" + k + "-scheduled").attrs.onclick();
+    assert(S.draft[BRIEF].recap[k].trigger === "scheduled" && migratedPlan().length === 0, k + ": explicit scheduled round trip keeps the field and plans no writes");
+  }
+  S.orig = orig; S.draft = draft;
+  pass("migrated recap trigger UI: explicit scheduled -> reminder reaches every snapshot; round trip retains scheduled without changes");
 }
 
 // Out-of-range relations are caught by the same rules the window shows.

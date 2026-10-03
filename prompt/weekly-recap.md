@@ -69,7 +69,7 @@
 ## 输出
 
 - 文件名：`YYYY-Wxx-本周回顾.md`
-- 保存到周日日期所属月份的目录：`<runtime.output.root>/<sunday-YYYY-MM>/YYYY-Wxx-本周回顾.md`。
+- 保存到周日日期所属月份的目录：`<runtime.output.root>/<sunday-YYYY-MM>/YYYY-Wxx-本周回顾.md`；该月已归档时按 `prompt/weekly-runtime.md` 写入归档目录。
 - 如果文件已存在，覆盖（重新生成）。
 
 ## 通知

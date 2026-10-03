@@ -445,7 +445,14 @@ function Invoke-ConfigRules {
                     }
                 }
                 "recapOrder" {
-                    if ($Root.recap.monthly.enabled) {
+                    # Issue #45: the derived deadline exists only when both tasks are
+                    # enabled and run automatically (trigger absent = "scheduled").
+                    $auto = {
+                        param($t)
+                        if (-not (Test-IsObject $t) -or $t.enabled -isnot [bool] -or -not $t.enabled) { return $false }
+                        return (-not $t.Contains('trigger')) -or ($t.trigger -ceq 'scheduled')
+                    }
+                    if ((& $auto $Root.recap.monthly) -and (& $auto $Root.recap.archive)) {
                         $m = [string]$Root.recap.monthly.schedule.time
                         $a = [string]$Root.recap.archive.schedule.time
                         if ($m -match '^([01][0-9]|2[0-3]):[0-5][0-9]$' -and $a -match '^([01][0-9]|2[0-3]):[0-5][0-9]$') {
@@ -603,6 +610,8 @@ else {
                 foreach ($name in $files) {
                     if (-not $canonicals.ContainsKey($name)) { Add-Issue "config/$name" "error" "preference-registry" @() "偏好 $($item.id) 指向未知的配置文件 $name。"; continue }
                     $v = Get-ValueAtPath $canonicals[$name].Value $segs
+                    # A registered default (Issue #45 recap triggers) means the key may be absent.
+                    if (-not $v.Exists -and $item.Contains("default")) { continue }
                     if (-not $v.Exists) { Add-Issue "config/$name" "error" "preference-missing" $segs "偏好 $($item.id)（$($item.label)）必须写在 $name 中：运行流程从这里读取。"; continue }
                     $text = Format-Canonical $v.Value @() $null
                     if ($null -eq $first) { $first = $text; $firstName = $name }
