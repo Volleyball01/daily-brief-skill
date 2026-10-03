@@ -46,7 +46,7 @@ Shared files (this skill, `config/`, profiles, prompts) contain **no machine pat
 
 ## Config Authority
 
-User preferences and run parameters have exactly one source: config. They are registered in `scripts/settings/config-rules.json` (`preferences`): news counts and timeliness, region order and preferred sources, Deep Reading on/off / counts / freshness / dedupe, automatic delivery (`send_if_ready.enabled`), the email subject, the daily `schedule.*` and `recovery.enabled`, plus the search budgets. Prompts, scripts and this file refer to these keys and never restate their values; `scripts/validate-config.ps1` keeps every copy of a preference equal across both canonicals and all Profile snapshots.
+User preferences and run parameters have exactly one source: config. They are registered in `scripts/settings/config-rules.json` (`preferences`): news counts and timeliness, region order and preferred sources, Deep Reading on/off / counts / freshness / dedupe, automatic delivery (`send_if_ready.enabled`), the email subject, the daily `schedule.*` and `recovery.enabled`, plus the search budgets. Prompts, scripts and this file refer to these keys and never restate their values; `scripts/validate-config.ps1` keeps every copy of a preference equal across the sole canonical and all Profile snapshots.
 
 - `deep_reading.enabled=false`: no Deep Reading search; the brief keeps the `## 📖 今日值得读` heading with the single line `今日未启用深度阅读推荐。`.
 - `send_if_ready.enabled=false`: the formal brief is generated and approved as usual but not sent. `send-if-ready.ps1` prints `DELIVERY_DISABLED_BY_CONFIG` and exits 3 without touching status; stages treat it as the user's choice (no retry, no status change, no failure email); recovery reports `AUTO_SEND_DISABLED`.
@@ -321,7 +321,7 @@ In addition to the daily morning brief, this skill supports two periodic review 
 
 ### Weekly Recap
 
-- **Trigger**: every Sunday 21:00 in the active config timezone (independent cron job, active)
+- **Trigger**: desired schedule from `recap.weekly.schedule` in canonical config timezone; obey `recap.weekly.enabled` before any side effects. External scheduler state is unknown until inspected.
 - **Runtime instruction file**: `prompt/weekly-runtime.md`
 - **Maintenance design file**: `prompt/weekly-recap.md`
 - **Path resolver**: `scripts/list-weekly-brief-paths.ps1`
@@ -331,19 +331,19 @@ In addition to the daily morning brief, this skill supports two periodic review 
 
 ### Monthly Recap
 
-- **Trigger**: 1st of each month 00:05 in the active config timezone (independent cron job, active)
+- **Trigger**: desired schedule from `recap.monthly.schedule`; obey `recap.monthly.enabled`.
 - **Instruction file**: `prompt/monthly-recap.md`
 - **Design doc**: `docs/monthly-recap-design.md`
 - **Input**: all daily briefs + weekly recaps from the previous month
 - **Output**: `YYYY-MM-月度回顾.md`, saved to `<runtime.output.root>/YYYY-MM/`
-- **Time constraint**: must complete by 00:50 in the active config timezone; abort on timeout, no partial output, no retry
-- **Archive**: auto-archived at 01:00 in the active config timezone by the monthly archive task (`prompt/monthly-archive.md`)
+- **Time constraint**: derive the deadline from `recap.archive.schedule.time` minus 10 minutes in config timezone (also when archive is disabled); abort on timeout, no partial output, no retry. No separate deadline authority.
+- **Archive**: desired archive schedule and enabled flag come from `recap.archive`; configuration does not verify external task execution.
 
 All weekly/monthly date and time decisions use the `timezone` field of the active canonical `config/daily-brief.config.json`; no fixed JST assumption.
 
 ### Monthly Archive
 
-- **Trigger**: 1st of each month 01:00 in the active config timezone (independent cron job)
+- **Trigger**: desired schedule from `recap.archive.schedule`; obey `recap.archive.enabled` before resolving runtime or moving directories.
 - **Instruction file**: `prompt/monthly-archive.md`
 - **Input**: previous month's `<runtime.output.root>/YYYY-MM/` directory (contains daily briefs, weekly recaps, monthly recaps)
 - **Output**: entire directory moved to `<runtime.output.archive_root>/YYYY-MM/`; INDEX.md generated
@@ -367,15 +367,15 @@ All weekly/monthly date and time decisions use the `timezone` field of the activ
 ### Cron Job Reference
 
 - `设计参考/` holds historical point-in-time snapshots of platform task configurations (per-platform subfolders) and the earlier per-Agent assignments; reference only, not live data and not part of this contract — see `设计参考/README.md`.
-- Production daily entries are the four stage prompts (`prompt/collector-runtime.md`, `prompt/writer-sender-runtime.md`, `prompt/gpt-supervisor-runtime.md`, `prompt/recovery-policy.md`) + `config/daily-runtime.config.json`. The alternative "one full run" mode for a strong Agent is `prompt/full-run.md`: one session applies the Collector and Writer/Sender rules and writes the same evidence / status, so recovery (and Supervisor, if deployed) still apply; it has no config of its own (`docs/deployment-modes.md`). `prompt/daily-runtime.md` (single-stage) and `prompt/prompt.md` (full maintenance prompt) are legacy entries kept for single-run / debugging use; they read the same config keys.
+- Production daily entries are the four stage prompts (`prompt/collector-runtime.md`, `prompt/writer-sender-runtime.md`, `prompt/gpt-supervisor-runtime.md`, `prompt/recovery-policy.md`) + `config/daily-brief.config.json`. The alternative "one full run" mode for a strong Agent is `prompt/full-run.md`: one session applies the Collector and Writer/Sender rules and writes the same evidence / status, so recovery (and Supervisor, if deployed) still apply; it has no config of its own (`docs/deployment-modes.md`). `prompt/daily-runtime.md` (single-stage) and `prompt/prompt.md` (full maintenance prompt) are legacy entries kept for single-run / debugging use; they read the same config keys.
 - The intended weekly runtime entry is `prompt/weekly-runtime.md` + `scripts/list-weekly-brief-paths.ps1`.
 - Proposed weekly/monthly task specs and runtime sync notes: `docs/proposed-cron-jobs.md` (written in one platform's job format as an example; adapt to the platform you use)
 
 ## Profile Switching
 
-Daily Brief supports 3 switchable profiles (`japan-osaka` / `china-home` / `china-suzhou`). Each profile is a directory under `config/profiles/<id>/` holding complete snapshots of both canonical configs (`daily-brief.config.json` + `daily-runtime.config.json`); switching overwrites the canonicals with the snapshot, no merge logic.
+Daily Brief supports 3 switchable profiles (`japan-osaka` / `china-home` / `china-suzhou`). Each profile is a directory under `config/profiles/<id>/` holding one complete snapshot of the canonical config (`daily-brief.config.json`); switching overwrites the canonical with the snapshot, no merge logic.
 
-- Switch entry: `pwsh -File scripts/switch-profile.ps1 -Profile <id>` (validate → temp backup → replace both canonicals → verify `profile.id` + byte equality → rollback on failure). The backup is transaction-only and removed on success; git owns permanent history (`config/profiles/.backup/` is gitignored).
+- Switch entry: `pwsh -File scripts/switch-profile.ps1 -Profile <id>` (validate → temp backup → replace canonical → verify `profile.id` + byte equality → rollback on failure). The backup is transaction-only and removed on success; git owns permanent history (`config/profiles/.backup/` is gitignored).
 - Canonicals after a switch are byte-identical to the profile snapshot; do not hand-edit profile metadata.
 - Switch only outside the daily run window (`schedule.collector` through `schedule.recovery`, config timezone); the script prints a reminder. Switching is a manual, low-frequency operation and must not run concurrently — two simultaneous switches can overwrite each other mid-swap; run one switch at a time and let it finish.
 - Differences between profiles are limited to `profile.*`, `timezone`, `validator_timezone_id`, and `weather.locations[]`; all other sections must stay identical.
@@ -457,7 +457,7 @@ Deep Reading is independent from News and answers "what is worth reading careful
 
 - Prefer content within `freshness_days`.
 - Evergreen content is allowed when configured, but state that it is not today's news and explain its durable value.
-- Use `deep_reading.topic_queries` for topic-to-query mapping; rotate topics by `selection_priority` order. Do not guess topics from the flat `discovery_queries` list.
+- Use `deep_reading.topic_queries` for topic-to-query mapping; order by `selection_priority`, then append unlisted topics in library order (empty priority uses library order). Rotate topics by local weekday, modulo the nonempty ordered library. Do not guess topics from flat `discovery_queries`. An empty Topic Library is valid: do not restore defaults; use independent general discovery fallback within the existing budget, or emit legal null if no query/candidate exists. Disabled Deep Reading skips both.
 - `preferred_sources` are quality hints, not definitive sources; always open the final source page for verification. World Bank / Our World in Data / Pew / The Pudding are high-quality candidates but still require final page verification.
 - Rotate the starting topics by local weekday instead of searching every topic daily.
 - Before web research, deduplicate using `knowledge/deep_reading.jsonl`. If the jsonl does not exist or is unreadable, fall back to scanning recent briefs within `dedupe_days` and skip previously recommended URLs.

@@ -16,8 +16,8 @@
 const STAGES = [
   { key: "collector", name: "采集（Collector）", prompt: "prompt/collector-runtime.md" },
   { key: "writer_sender", name: "写作与发送（Writer/Sender）", prompt: "prompt/writer-sender-runtime.md" },
-  { key: "supervisor", name: "监督兜底（Supervisor）", prompt: "prompt/gpt-supervisor-runtime.md" },
-  { key: "recovery", name: "兜底检查（Recovery）", prompt: "prompt/recovery-policy.md → scripts/recover-daily-brief.ps1" }
+  { key: "supervisor", name: "监督兜底（Supervisor，建议保留，可选）", prompt: "prompt/gpt-supervisor-runtime.md" },
+  { key: "recovery", name: "兜底检查（Recovery，建议保留，可选）", prompt: "prompt/recovery-policy.md → scripts/recover-daily-brief.ps1" }
 ];
 
 const MODES = {
@@ -26,6 +26,15 @@ const MODES = {
 };
 
 function sch(ctx) { return ctx.schedule || {}; }
+const RECAPS = [
+  { key: "weekly", name: "每周回顾", prompt: "prompt/weekly-runtime.md" },
+  { key: "monthly", name: "每月回顾", prompt: "prompt/monthly-recap.md" },
+  { key: "archive", name: "每月归档", prompt: "prompt/monthly-archive.md" }
+];
+function recapLine(task, value) {
+  const v = value || {}, s = v.schedule || {};
+  return task.name + "：" + (v.enabled === false ? "关闭" : v.enabled === true ? "启用" : "未知") + " / " + (task.key === "weekly" ? (s.weekday || "?") : "每月 " + (s.day_of_month || "?") + " 日") + " " + (s.time || "?") + " — " + task.prompt;
+}
 function runWindow(ctx) {
   const s = sch(ctx);
   return (s.collector || "?") + "–" + (s.recovery || "?") + "（" + ((ctx.profile && ctx.profile.timezone) || "config 时区") + "，含 " + (s.recovery || "?") + " 这一分钟）";
@@ -40,6 +49,7 @@ function background(ctx) {
     "- 当前环境（Location Profile）：" + (p.name || p.id || "未知") + (p.id ? "（" + p.id + "，时区 " + (p.timezone || "?") + "）" : ""),
     "- 每日运行时刻（config schedule.*，config 时区）：采集 " + (s.collector || "?") + " / 写作发送 " + (s.writer_sender || "?") + " / 监督兜底 " + (s.supervisor || "?") + " / 兜底检查 " + (s.recovery || "?")
   ];
+  if (ctx.recap) lines.push("- 长期任务期望状态（不代表平台实际状态）：", ...RECAPS.map(t => "  - " + recapLine(t, ctx.recap[t.key])));
   if (pf.platform) lines.push("- 这台电脑（来自环境检查）：" + [pf.os || pf.platform, pf.arch, pf.shell ? "PowerShell " + pf.shell : ""].filter(Boolean).join(" · "));
   return lines;
 }
@@ -49,7 +59,7 @@ function rules(ctx, extra) {
     "",
     "## 必须遵守",
     "- 先读 SKILL.md、docs/deployment-modes.md、docs/portable-runtime-and-deployment.md，以仓库里的契约为准；文档和实际情况不一致时先告诉我，不要自行改文档。",
-    "- 用户偏好只改 config：同一偏好在 config/daily-brief.config.json、config/daily-runtime.config.json（按 scripts/settings/config-rules.json 的 preferences 登记）和全部 config/profiles/*/ 快照里保持同一个值；不改 config schema、Profile 结构、状态 / 证据格式和工作流语义。",
+    "- 用户偏好只改唯一 config/daily-brief.config.json（按 scripts/settings/config-rules.json 的 preferences 登记）及全部 config/profiles/*/ 快照；不重建独立运行配置，不改 config schema、Profile、状态 / 证据格式和工作流语义。",
     "- 共享文件不写机器路径；本机路径只在 ~/.daily-brief/runtime.local.json（用 scripts/init-runtime.ps1 生成）。任何地方都不保存密码、令牌等密钥。",
     "- 不要在每日运行时段 " + runWindow(ctx) + " 内修改配置、迁移或改定时任务。",
     "- 发送真实邮件、新建 / 修改 / 删除定时任务、删除文件之前，先说明并等我确认。"
@@ -80,7 +90,7 @@ function settingsRequest(ctx, wish) {
     "- 自动发送：" + (pr.autoSend ? "开启" : "关闭") + "；兜底检查：" + (pr.recoveryOn ? "开启" : "关闭"),
     "",
     "## 请这样做",
-    "1. 先判断：设置窗口里已经能直接改的项（新闻条数与时效、深度阅读、自动发送、邮件标题、运行时间、兜底检查、地区顺序、来源、附近地名）请直接告诉我在窗口哪里改；只有窗口不提供的调整（如关注主题、天气地点与来源、搜索词）才由你修改。",
+    "1. 设置窗口里已经能直接改的项：新闻条数与时效、新闻搜索词（三语发现和补充查询）、深度阅读的关注主题（Topic Library）与推荐优先顺序、备用发现查询（通用 fallback）、天气搜索词和附近地名、「定期回顾」页的回顾与归档开关/时刻。先指出窗口里的位置；复杂天气地点与来源、工程参数再由你协助修改。",
     "2. 说明会改哪些键、有什么影响，我确认后再改。天气地点等 Profile 字段只改当前环境（canonical + 当前 config/profiles/<id>/ 快照）。",
     "3. 改完运行 pwsh -File tests/test-config-authority.ps1。",
     rules(ctx)
@@ -162,19 +172,21 @@ function deployRequest(ctx, modeId) {
 
 // 5. Schedule changed in config -> the user's Agent updates its tasks.
 function scheduleSyncRequest(ctx, before) {
-  const s = sch(ctx), b = before || {};
+  const s = sch(ctx), b = before && before.daily || before || {};
   const changed = STAGES.filter(st => b[st.key] && b[st.key] !== s[st.key]);
   return join([
     "请帮我把 Daily Brief 的定时任务同步到新的运行时刻。",
     "",
     "## 变化（config schedule.*，时区 " + ((ctx.profile && ctx.profile.timezone) || "?") + "）",
     changed.length ? changed.map(st => "- " + st.name + "：" + b[st.key] + " → " + s[st.key]) : STAGES.map(st => "- " + st.name + "：" + (s[st.key] || "?")),
+    "- Collector 与 Writer/Sender 必需；Supervisor 与 Recovery 是建议保留的可选兜底。",
+    ctx.recap ? RECAPS.map(t => "- " + (before && before.recap ? recapLine(t, before.recap[t.key]) + " → " : "") + recapLine(t, ctx.recap[t.key])) : [],
     "",
     background(ctx),
     "",
     "## 请这样做",
     "1. config 里的时刻只是声明，不会自动改你平台上的任务。请先列出你平台上与 Daily Brief 有关的定时任务（名称、当前时刻、执行内容），判断它们属于「一次完整运行」还是「四阶段流水线」（见 docs/deployment-modes.md）。",
-    "2. 给出每个任务的新时刻（按 config 时区换算到调度器时区），我确认后再修改；不要新建重复任务，也不要改任务的执行内容。",
+    "2. 核对每日及 Weekly / Monthly / Archive 的 enabled、触发日、时刻与时区；月回顾截止由归档时刻减去 10 分钟推导，回顾须先完成。给出差异，我确认后再修改；不要新建重复任务，也不要复制完整规则到任务里。",
     "3. 修改后再列一次任务，确认时刻与 config 一致。",
     rules(ctx)
   ]);

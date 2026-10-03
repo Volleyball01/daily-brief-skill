@@ -107,7 +107,7 @@ try {
     # 3a. "<key>=<value>" / "<key> (<value>)" for every numeric preference.
     foreach ($item in $items) {
         $v = (Get-At $brief $item.id)
-        if (-not $v.Exists) { $v = Get-At (Read-Json (Join-Path $repoRoot "config/daily-runtime.config.json")) $item.id }
+        if (-not $v.Exists) { $v = Get-At (Read-Json (Join-Path $repoRoot "config/daily-brief.config.json")) $item.id }
         if ($v.Value -isnot [long] -and $v.Value -isnot [int] -and $v.Value -isnot [double]) { continue }
         $leaf = [regex]::Escape(@($item.id -split '\.')[-1])
         $val = [regex]::Escape([string]$v.Value)
@@ -185,7 +185,7 @@ try {
     }
     $r = Test-Validate $ws
     Assert-True ($r.Code -eq 0) "turning Deep Reading off everywhere must be accepted: $($r.Text)"
-    Assert-True (-not (Get-At (Read-Json (Join-Path $ws "daily-runtime.config.json")) "deep_reading.enabled").Value) "fixture: deep_reading.enabled must now be false"
+    Assert-True (-not (Get-At (Read-Json (Join-Path $ws "daily-brief.config.json")) "deep_reading.enabled").Value) "fixture: deep_reading.enabled must now be false"
 
     # ===================================================================
     Write-Output "[5] behavior follows config: send-if-ready, recovery, validator"

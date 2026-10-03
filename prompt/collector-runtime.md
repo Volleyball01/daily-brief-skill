@@ -17,8 +17,8 @@
 ## 规则
 
 - 使用 config 中的 timezone 日期，所有日期字段统一。
-- 读取 `config/daily-runtime.config.json`。
-- 用户偏好与运行参数只来自 `config/daily-runtime.config.json`（登记在 `scripts/settings/config-rules.json` 的 `preferences`）。下文用键名引用（如 `news.count_target`），不写具体数值；数值一律以 config 为准，本文件不是第二个事实源。
+- 读取 `config/daily-brief.config.json`。
+- 用户偏好与运行参数只来自 `config/daily-brief.config.json`（登记在 `scripts/settings/config-rules.json` 的 `preferences`）。下文用键名引用（如 `news.count_target`），不写具体数值；数值一律以 config 为准，本文件不是第二个事实源。
 - 可读取 `templates/daily-brief.md` 了解字段预期，但不写入最终简报。
 
 ## 执行优先级
@@ -282,3 +282,11 @@ collector-status.json 的完整性字段（`discovery_languages_attempted` / `ne
 - 不写入、不追加、不修改 `knowledge/*.jsonl`（weather / deep_reading / events 索引由周报通过 `append-knowledge.ps1` 统一维护）；仅允许读取 `knowledge/deep_reading.jsonl` 用于去重。
 - 不启动 reviewer subagent。
 - Collector 失败时不得编造 evidence。
+
+## Topic Library 与独立发现查询（Issue #42）
+
+查询权威键：`news.discovery_queries.ja`、`news.discovery_queries.zh`、`news.discovery_queries.en` 与 `news.supplement_queries.queries`；按已有三语首轮、补充触发和预算规则执行。
+
+读取 `deep_reading.topic_queries` 与 `deep_reading.selection_priority`：按 priority 中的顺序排列主题，未列入 priority 的主题按库内顺序追加；priority 为空时直接使用库内顺序。沿用 SKILL.md 的按日期轮换主题规则。仅从库中选择，不从平铺查询推断主题。
+Topic Library 可以为零，绝不恢复默认主题。`deep_reading.discovery_queries` 是独立通用发现 fallback：没有主题或主题查询没有合格结果时，若非空且 enabled=true，可在现有搜索预算内使用；也为空时产出合法 deep_reading=null，交给 Writer 表示今日暂无合适推荐。disabled 时不搜索，也不使用 fallback。
+迁移明确从旧运行库 4 主题与完整库 6 主题收敛到完整的 6 主题及原 selection_priority；这是可见的行为收敛。

@@ -17,9 +17,17 @@
 5. 若 `weekly-recap.md` 与本文件在"怎么执行"方面冲突，一律以本文件（`weekly-runtime.md`）为准。
 6. 读取 `weekly-recap.md` 不得导致 Agent：自行查找或拼接日报路径；绕过 list-weekly-brief-paths.ps1；重新搜索新闻、天气或 Deep Reading；绕过 append-knowledge.ps1；手工追加 JSONL。
 
+## 配置开关与期望调度（Issue #42）
+
+先读取唯一权威 `config/daily-brief.config.json` 的 `recap.weekly.enabled`、`recap.weekly.schedule` 和 `timezone`，再解析本机 runtime 或读取数据。
+`enabled=false` 时立即结束：不解析 runtime、不读写日报/知识库、不发通知、不移动目录。手动触发同样遵守开关。
+schedule 是期望的外部触发时刻，不证明外部定时任务已建立；执行日期、周/月范围与时间判断都使用 config 时区。平台上的现有任务必须由用户自己的 Agent 单独核对和同步。
+
+每周触发日与时刻读取 `recap.weekly.schedule.weekday` / `recap.weekly.schedule.time`。知识提取从属于成功周报，不设独立 knowledge 开关。
+
 ## 1. 日期范围
 
-- 使用 `config/daily-runtime.config.json` 中的 timezone（如 `Asia/Tokyo` / `Asia/Shanghai`）确定的本地日期。
+- 使用 `config/daily-brief.config.json` 中的 timezone（如 `Asia/Tokyo` / `Asia/Shanghai`）确定的本地日期。
 - 周报范围按任务定义计算。
 - 不使用 UTC 日期替代 config 时区周范围。
 

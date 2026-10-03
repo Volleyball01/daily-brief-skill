@@ -20,8 +20,8 @@
 ## 规则
 
 - 使用 config 中的 timezone 日期，所有日期字段统一。
-- 读取 `config/daily-runtime.config.json`。
-- 用户偏好与运行参数只来自 `config/daily-runtime.config.json`（登记在 `scripts/settings/config-rules.json` 的 `preferences`）。下文用键名引用（如 `news.count_target`），不写具体数值；数值一律以 config 为准，本文件不是第二个事实源。
+- 读取 `config/daily-brief.config.json`。
+- 用户偏好与运行参数只来自 `config/daily-brief.config.json`（登记在 `scripts/settings/config-rules.json` 的 `preferences`）。下文用键名引用（如 `news.count_target`），不写具体数值；数值一律以 config 为准，本文件不是第二个事实源。
 - 读取 `templates/daily-brief.md` 作为输出格式模板。
 - `docs/brief-style-policy.md` 是 Mandatory Chinese Polish Pass 的权威规则参考，本文件的规则与其保持一致。
 - 写作前先做一次 evidence 健康检查（见「Evidence Repair」）；只有整体可消费时才开始写作。

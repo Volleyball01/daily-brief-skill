@@ -1,3 +1,12 @@
+## 配置开关与期望调度（Issue #42）
+
+先读取唯一权威 `config/daily-brief.config.json` 的 `recap.archive.enabled`、`recap.archive.schedule` 和 `timezone`，再解析本机 runtime 或读取数据。
+`enabled=false` 时立即结束：不解析 runtime、不读写日报/知识库、不发通知、不移动目录。手动触发同样遵守开关。
+schedule 是期望的外部触发时刻，不证明外部定时任务已建立；执行日期、周/月范围与时间判断都使用 config 时区。平台上的现有任务必须由用户自己的 Agent 单独核对和同步。
+
+触发日与时刻只读取 `recap.archive.schedule.day_of_month` / `recap.archive.schedule.time`。当 monthly 与 archive 同时启用，先校验开始时间与派生截止关系。不得提前于配置归档时刻开始移动；本契约要求月回顾在派生截止前结束，但配置不能证明某次 Agent 实际已完成。发生可见的未完成/并发写入迹象时暂缓归档并报告，不引入新的锁或执行器。
+目标月份按 config timezone 的日期计算，不能直接使用主机日期。
+
 本文件是 daily-brief skill 月度归档任务的指令文件。SKILL.md 的「Weekly & Monthly Recap > Monthly Archive」章节定义了入口和约束，本文件定义具体执行规则。
 
 执行前必须读取并遵守：

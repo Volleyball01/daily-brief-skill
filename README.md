@@ -13,7 +13,7 @@ Routine daily delivery does not start blocking reviewer subagents. Writer subage
 
 ## What This Does
 
-- Collects local weather for the locations configured in the active profile (canonical `config/daily-runtime.config.json` `weather.locations[]`).
+- Collects local weather for the locations configured in the active profile (canonical `config/daily-brief.config.json` `weather.locations[]`).
 - Selects verified daily news from reliable final source pages.
 - Adds one Deep Reading recommendation when a suitable source is available.
 - Validates the Markdown output with a deterministic PowerShell validator.
@@ -82,7 +82,7 @@ pwsh -File .\scripts\resolve-runtime.ps1 -Stage writer     # 打印本机路径 
 
 ## Profiles
 
-Three switchable profiles live under `config/profiles/` (`japan-osaka`, `china-home`, `china-suzhou`), each a complete snapshot of the two canonical configs (`daily-brief.config.json` + `daily-runtime.config.json`). Switch with:
+Three switchable profiles live under `config/profiles/` (`japan-osaka`, `china-home`, `china-suzhou`), each one complete snapshot of the sole canonical `daily-brief.config.json`. Switch with:
 
 ```powershell
 pwsh -File .\scripts\switch-profile.ps1 -Profile china-home
@@ -107,18 +107,20 @@ Run outside the daily run window, `schedule.collector` through the whole `schedu
 
 所有「让 Agent 帮我…」都只生成一段文字请求（附当前设置、环境检查结果等上下文），由你复制到自己正在使用的 Agent 对话里；窗口不调用任何 API、命令行或 deeplink，请求里也不点名任何 Agent 产品。
 
+Settings v2 的迁移、搜索与回顾语义见 [Config & Settings v2](docs/config-settings-v2.md)。Topic Library 可为空；保存期望调度不会修改平台实际任务。
+
 ### 两种运行方式
 
 两种方式共用同一份 config、同样的质量规则、证据 / 状态文件和发送门禁，只是由谁、分几次执行不同（详见 `docs/deployment-modes.md`）：
 
 - **一次完整运行（强 Agent / 强模型）**：在 `schedule.collector` 用一个任务执行 `prompt/full-run.md`，完成采集、写作、校验、发送；建议保留 `schedule.recovery` 的机械兜底。
-- **四阶段流水线（低成本模型 / 自动化）**：Collector → Writer/Sender → Supervisor → Recovery 四个任务，每段有明确的输入、产出、停止条件和校验。当前 Windows 参考部署使用这种方式。
+- **四阶段流水线（低成本模型 / 自动化）**：Collector → Writer/Sender 为必需阶段；Supervisor 与 Recovery 是建议保留的可选兜底，每段有明确的输入、产出、停止条件和校验。当前 Windows 参考部署使用这种方式。
 
 Windows + PowerShell 7 是唯一经过真机验证的平台；其他系统通过「适配到其他系统」请求交给你的 Agent，只适配外围部分，不宣称已正式支持。
 
 ### 保存与切换的安全规则
 
-- **只经本机服务写入**：`scripts/settings/settings-server.ps1` 只监听 `127.0.0.1` 随机端口，API 需要窗口 URL 里的一次性 token，并校验 `Host`；只能写入 `config/` 下已有的两份 canonical 和 `config/profiles/<id>/` 快照。
+- **只经本机服务写入**：`scripts/settings/settings-server.ps1` 只监听 `127.0.0.1` 随机端口，API 需要窗口 URL 里的一次性 token，并校验 `Host`；只能写入 `config/` 下已有的一份 canonical 和 `config/profiles/<id>/` 快照。
 - **Profile 同步**：共享字段写入 canonical 和全部 `config/profiles/*/` 快照；`profile.*`、`timezone`、`validator_timezone_id`、`weather.locations[]` 只写入 canonical 和当前 Profile 快照（与 `switch-profile.ps1` 的约定一致，切换后修改不会丢失）。
 - **外部修改保护**：窗口载入后若任何配置文件被别处改过（SHA-256 不一致），保存和切换都会被拒绝，提示重新载入；窗口重新获得焦点时会自动检查。
 - **先校验再写**：修改先写到临时副本并通过 `validate-config.ps1`（规则 + canonical/快照一致性），不通过则磁盘不变。
@@ -132,7 +134,7 @@ Windows + PowerShell 7 是唯一经过真机验证的平台；其他系统通过
 校验规则只有一份：`scripts/settings/config-rules.json`（类型、范围、必填、枚举、字段间约束如 `count_min ≤ count_target ≤ count_max`、搜索预算安全线、`time_budget.active_profile` 必须是 enabled 的 profile、`selection_priority` ⊆ `topic_queries`、不得含机器绝对路径或疑似密钥字段等）。设置窗口用 `scripts/settings/engine.js` 即时提示，`scripts/validate-config.ps1` 在命令行和每次写入前后执行同一份规则：
 
 ```powershell
-pwsh -File .\scripts\validate-config.ps1                       # 校验 config/：两份 canonical + 全部 Profile 快照 + 一致性
+pwsh -File .\scripts\validate-config.ps1                       # 校验 config/：一份 canonical + 全部 Profile 快照 + 一致性
 pwsh -File .\scripts\validate-config.ps1 -ConfigPath <文件>      # 只校验单个文件
 ```
 
@@ -158,7 +160,7 @@ For production daily execution, use the stage-specific runtime files:
 
 Shared runtime config:
 
-- `config/daily-runtime.config.json`
+- `config/daily-brief.config.json`
 
 Output template:
 
@@ -248,7 +250,7 @@ See `docs/four-stage-runtime-design.md` for full design details.
 - `prompt/collector-runtime.md`: 08:00 Collector stage prompt.
 - `prompt/writer-sender-runtime.md`: 08:10 Writer/Sender stage prompt.
 - `prompt/gpt-supervisor-runtime.md`: 08:20 conditional Supervisor rescue prompt (file name kept for compatibility).
-- `config/daily-runtime.config.json`: minimal routine daily runtime config (settings only; paths come from the runtime resolver).
+- `config/daily-brief.config.json`: sole config authority for all entries (settings only; machine paths come from the runtime resolver).
 - `prompt/prompt.md`: full maintenance/debug prompt for the main controller.
 - `prompt/weekly-runtime.md`: short weekly recap runtime entry.
 - `templates/daily-brief.md`: Markdown output template.

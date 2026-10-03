@@ -73,7 +73,7 @@ function Assert-Fails {
 }
 
 $brief = "daily-brief.config.json"
-$runtime = "daily-runtime.config.json"
+$runtime = "daily-brief.config.json"
 
 try {
     New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
@@ -85,9 +85,9 @@ try {
     $allRules = @($rules.rule_sets.Values | ForEach-Object { $_ })
     $ids = @($allRules | ForEach-Object { $_.id })
     Assert-True ($ids.Count -eq @($ids | Sort-Object -Unique).Count) "rule ids must be unique."
-    $knownKinds = @("type", "compare", "unique", "subsetOf", "keyOf", "ascendingTimes", "noMachinePaths", "noSecretKeys")
+    $knownKinds = @("type", "compare", "unique", "subsetOf", "keyOf", "ascendingTimes", "noMachinePaths", "noSecretKeys", "recapOrder")
     foreach ($r in $allRules) { Assert-True ($r.kind -in $knownKinds) "rule $($r.id) has unknown kind $($r.kind)." }
-    foreach ($name in @($brief, $runtime)) { Assert-True ($rules.files.Contains($name)) "rules must cover $name." }
+    foreach ($name in @($brief)) { Assert-True ($rules.files.Contains($name)) "rules must cover $name." }
     Assert-True (@($rules.profile_paths) -join "," -eq "profile,timezone,validator_timezone_id,weather.locations") "profile_paths must match SKILL.md Profile Switching (profile.*, timezone, validator_timezone_id, weather.locations[])."
     foreach ($f in @("index.html", "app.js", "app.css", "engine.js")) {
         $src = [IO.File]::ReadAllText((Join-Path $settingsDir $f), $utf8NoBom)
@@ -118,7 +118,7 @@ try {
     # ---------------------------------------------------------------
     $r = Invoke-Validator @()
     Assert-True ($r.ExitCode -eq 0 -and $r.Output -match "CONFIG_VALIDATION: PASS") "repository config/ must pass. Output:`n$($r.Output)"
-    foreach ($name in @($brief, $runtime)) {
+    foreach ($name in @($brief)) {
         $r = Invoke-Validator @("-ConfigPath", (Join-Path $repoRoot "config/$name"))
         Assert-True ($r.ExitCode -eq 0) "single-file mode must pass for config/$name. Output:`n$($r.Output)"
     }
@@ -152,15 +152,14 @@ try {
     Assert-Fails "selection_priority not in topic_queries" $ws "deep-selection-priority-in-topics"
 
     $ws = New-Workspace "schedule-format"
-    foreach ($name in @($brief, $runtime)) { Edit-Canonical $ws $name '"recovery": "08:30"' '"recovery": "8:30am"' }
+    foreach ($name in @($brief)) { Edit-Canonical $ws $name '"recovery": "08:30"' '"recovery": "8:30am"' }
     Assert-Fails "schedule time format" $ws "schedule-recovery"
 
     $ws = New-Workspace "schedule-order"
-    foreach ($name in @($brief, $runtime)) { Edit-Canonical $ws $name '"supervisor": "08:20"' '"supervisor": "08:40"' }
+    foreach ($name in @($brief)) { Edit-Canonical $ws $name '"supervisor": "08:20"' '"supervisor": "08:40"' }
     Assert-Fails "schedule stages out of order" $ws "schedule-order"
 
     $ws = New-Workspace "blank-location"
-    Edit-Canonical $ws $runtime '"display_area": "大阪·八尾",' '"display_area": "   ",'
     Edit-Canonical $ws $brief '"display_area": "大阪·八尾",' '"display_area": "   ",'
     Assert-Fails "whitespace-only weather display_area" $ws "weather-location-display-area"
 
@@ -174,11 +173,11 @@ try {
     Assert-Fails "secret-like key" $ws "no-secret-keys"
 
     $ws = New-Workspace "windows-tz"
-    foreach ($name in @($brief, $runtime)) { Edit-Canonical $ws $name '"Tokyo Standard Time"' '"Mars Standard Time"' }
+    foreach ($name in @($brief)) { Edit-Canonical $ws $name '"Tokyo Standard Time"' '"Mars Standard Time"' }
     Assert-Fails "unresolvable validator_timezone_id" $ws "validator-timezone"
 
     $ws = New-Workspace "iana-tz"
-    foreach ($name in @($brief, $runtime)) { Edit-Canonical $ws $name '"timezone": "Asia/Tokyo"' '"timezone": "Asia/Osakaa"' }
+    foreach ($name in @($brief)) { Edit-Canonical $ws $name '"timezone": "Asia/Tokyo"' '"timezone": "Asia/Osakaa"' }
     Assert-Fails "invalid IANA timezone" $ws "timezone"
 
     $ws = New-Workspace "invalid-json"
@@ -197,16 +196,9 @@ try {
     Edit-Text (Join-Path $ws "profiles/$other/$brief") '"dedupe_days": 7,' '"dedupe_days": 9,'
     Assert-Fails "shared field differs in another profile" $ws "profile-shared-drift"
 
-    $ws = New-Workspace "cross-file"
-    Edit-Canonical $ws $brief '"display_name": "日本·大阪"' '"display_name": "日本·大阪（改）"'
-    Assert-Fails "brief/runtime profile mismatch" $ws "cross-file"
-
-    # Config authority: a registered preference copied into both canonicals
-    # (and every snapshot) must have one value.
-    $ws = New-Workspace "preference-cross-file"
-    Edit-Text (Join-Path $ws $runtime) '"count_target": 4,' '"count_target": 5,'
-    foreach ($d in Get-ChildItem -LiteralPath (Join-Path $ws "profiles") -Directory) { Edit-Text (Join-Path $d.FullName $runtime) '"count_target": 4,' '"count_target": 5,' }
-    Assert-Fails "same preference with two values (brief vs runtime)" $ws "preference-cross-file"
+    $ws = New-Workspace "independent-runtime"
+    [IO.File]::WriteAllText((Join-Path $ws 'daily-runtime.config.json'), '{}', $utf8NoBom)
+    Assert-Fails "independent runtime authority forbidden" $ws "independent-runtime"
 
     $ws = New-Workspace "preference-missing"
     Edit-Text (Join-Path $ws $runtime) '"freshness_days": 30,' ''
@@ -220,7 +212,7 @@ try {
     # A profile-only field changed in canonical + active snapshot (both files)
     # is a legitimate per-profile edit and must pass.
     $ws = New-Workspace "profile-edit"
-    foreach ($name in @($brief, $runtime)) { Edit-Canonical $ws $name '"八尾市 雨雲レーダー tenki.jp"' '"八尾市 雨雲レーダー"' }
+    foreach ($name in @($brief)) { Edit-Canonical $ws $name '"八尾市 雨雲レーダー tenki.jp"' '"八尾市 雨雲レーダー"' }
     $r = Invoke-Validator @("-ConfigRoot", $ws)
     Assert-True ($r.ExitCode -eq 0) "profile-only edit applied to canonical + active snapshot must pass. Output:`n$($r.Output)"
     Write-Output "PASS: profile-only edit"
@@ -228,7 +220,7 @@ try {
     # A shared edit propagated to canonical + every snapshot must pass; a
     # registered preference must also change in every file that carries it.
     $ws = New-Workspace "shared-edit"
-    foreach ($name in @($brief, $runtime)) {
+    foreach ($name in @($brief)) {
         Edit-Text (Join-Path $ws $name) '"dedupe_days": 7,' '"dedupe_days": 9,'
         foreach ($d in Get-ChildItem -LiteralPath (Join-Path $ws "profiles") -Directory) { Edit-Text (Join-Path $d.FullName $name) '"dedupe_days": 7,' '"dedupe_days": 9,' }
     }

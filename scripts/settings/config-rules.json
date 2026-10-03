@@ -2,10 +2,8 @@
   "schema_version": 1,
   "_note": "Single source of validation rules for the settings UI (scripts/settings/) and scripts/validate-config.ps1. Path syntax: dot keys, [] = every array item, [n] = item n, * = every object member.",
   "profile_paths": ["profile", "timezone", "validator_timezone_id", "weather.locations"],
-  "cross_file_paths": ["profile", "timezone", "validator_timezone_id", "weather.locations"],
   "files": {
-    "daily-brief.config.json": { "required_marker": "main_controller", "rule_sets": ["common", "brief"] },
-    "daily-runtime.config.json": { "required_marker": "post_write_check", "rule_sets": ["common", "runtime"] }
+    "daily-brief.config.json": { "required_marker": "main_controller", "rule_sets": ["common", "brief", "runtime", "recap"] }
   },
   "machine_path_patterns": [
     { "pattern": "(?<![A-Za-z0-9])[A-Za-z]:[\\\\/]", "flags": "", "label": "Windows 盘符绝对路径" },
@@ -14,8 +12,8 @@
   ],
   "forbidden_key_pattern": { "pattern": "password|passwd|secret|token|api[_-]?key|credential", "flags": "i" },
   "preferences": {
-    "_note": "Config authority (Issue #37 Phase B). Each item is a value the daily run follows. Its only source is config: every file in 'files' (default: both canonicals) must carry it, copies must be equal (validate-config rule preference-cross-file), the settings window writes all of them, and every 'consumers' file reads the key instead of restating the value (tests/test-config-authority.ps1). user_facing=false marks run parameters that are not offered as settings. window=false: a user preference the settings window does not offer (the workflow only defines its zero value; changing it goes through the Agent). linked: paths that must always equal this value (rule news-expansion-eq-count-max); the window writes them together.",
-    "default_files": ["daily-brief.config.json", "daily-runtime.config.json"],
+    "_note": "One canonical authority. Shared preferences propagate to every Profile; weather.locations is Profile-specific. Consumers read config keys.",
+    "default_files": ["daily-brief.config.json"],
     "items": [
       { "id": "news.count_min", "label": "新闻最少条数", "user_facing": true, "window": false, "consumers": ["prompt/collector-runtime.md"] },
       { "id": "news.count_target", "label": "新闻目标条数", "user_facing": true, "consumers": ["prompt/collector-runtime.md", "prompt/daily-runtime.md", "prompt/prompt.md", "scripts/settings/app.js"] },
@@ -42,7 +40,20 @@
       { "id": "news.query_limit", "label": "新闻查询上限", "user_facing": false, "consumers": ["prompt/collector-runtime.md"] },
       { "id": "news.candidate_limit", "label": "新闻候选页上限", "user_facing": false, "consumers": ["prompt/collector-runtime.md", "prompt/prompt.md"] },
       { "id": "news.supplement_queries.max_queries", "label": "补充查询上限", "user_facing": false, "consumers": ["prompt/collector-runtime.md"] },
-      { "id": "news.selection_policy.post_target_lookahead_limit", "label": "达标后前瞻核验数", "user_facing": false, "consumers": ["prompt/collector-runtime.md"] }
+      { "id": "news.selection_policy.post_target_lookahead_limit", "label": "达标后前瞻核验数", "user_facing": false, "consumers": ["prompt/collector-runtime.md"] },
+      { "id": "news.discovery_queries.ja", "label": "news.discovery_queries.ja", "user_facing": true, "consumers": ["prompt/collector-runtime.md", "scripts/settings/app.js"] },
+      { "id": "news.discovery_queries.zh", "label": "news.discovery_queries.zh", "user_facing": true, "consumers": ["prompt/collector-runtime.md", "scripts/settings/app.js"] },
+      { "id": "news.discovery_queries.en", "label": "news.discovery_queries.en", "user_facing": true, "consumers": ["prompt/collector-runtime.md", "scripts/settings/app.js"] },
+      { "id": "news.supplement_queries.queries", "label": "news.supplement_queries.queries", "user_facing": true, "consumers": ["prompt/collector-runtime.md", "scripts/settings/app.js"] },
+      { "id": "deep_reading.topic_queries", "label": "deep_reading.topic_queries", "user_facing": true, "consumers": ["prompt/collector-runtime.md", "scripts/settings/app.js"] },
+      { "id": "deep_reading.selection_priority", "label": "deep_reading.selection_priority", "user_facing": true, "consumers": ["prompt/collector-runtime.md", "scripts/settings/app.js"] },
+      { "id": "deep_reading.discovery_queries", "label": "deep_reading.discovery_queries", "user_facing": true, "consumers": ["prompt/collector-runtime.md", "scripts/settings/app.js"] },
+      { "id": "recap.weekly.enabled", "label": "recap.weekly.enabled", "user_facing": true, "consumers": ["prompt/weekly-runtime.md", "scripts/settings/app.js"] },
+      { "id": "recap.weekly.schedule.time", "label": "recap.weekly.schedule.time", "user_facing": true, "consumers": ["prompt/weekly-runtime.md", "scripts/settings/app.js"] },
+      { "id": "recap.monthly.enabled", "label": "recap.monthly.enabled", "user_facing": true, "consumers": ["prompt/monthly-recap.md", "scripts/settings/app.js"] },
+      { "id": "recap.monthly.schedule.time", "label": "recap.monthly.schedule.time", "user_facing": true, "consumers": ["prompt/monthly-recap.md", "scripts/settings/app.js"] },
+      { "id": "recap.archive.enabled", "label": "recap.archive.enabled", "user_facing": true, "consumers": ["prompt/monthly-archive.md", "scripts/settings/app.js"] },
+      { "id": "recap.archive.schedule.time", "label": "recap.archive.schedule.time", "user_facing": true, "consumers": ["prompt/monthly-archive.md", "scripts/settings/app.js"] }
     ]
   },
   "rule_sets": {
@@ -65,7 +76,6 @@
       { "id": "schedule-supervisor", "kind": "type", "path": "schedule.supervisor", "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
       { "id": "schedule-recovery", "kind": "type", "path": "schedule.recovery", "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
       { "id": "schedule-order", "kind": "ascendingTimes", "paths": ["schedule.collector", "schedule.writer_sender", "schedule.supervisor", "schedule.recovery"], "message": "schedule 的四个时刻必须按 collector < writer_sender < supervisor < recovery 递增，且在同一天内。" },
-
       { "id": "weather-locations", "kind": "type", "path": "weather.locations", "type": "array", "minItems": 1 },
       { "id": "weather-location-id", "kind": "type", "path": "weather.locations[].id", "type": "string", "nonBlank": true },
       { "id": "weather-location-role", "kind": "type", "path": "weather.locations[].role", "type": "string", "nonBlank": true },
@@ -84,7 +94,6 @@
       { "id": "weather-require-warning-check", "kind": "type", "path": "weather.require_warning_check", "type": "boolean" },
       { "id": "weather-required-fields", "kind": "type", "path": "weather.required_fields", "type": "array", "minItems": 1 },
       { "id": "weather-required-fields-item", "kind": "type", "path": "weather.required_fields[]", "type": "string", "nonBlank": true },
-
       { "id": "news-count-min", "kind": "type", "path": "news.count_min", "type": "integer", "min": 0 },
       { "id": "news-count-target", "kind": "type", "path": "news.count_target", "type": "integer", "min": 0 },
       { "id": "news-count-max", "kind": "type", "path": "news.count_max", "type": "integer", "min": 0 },
@@ -107,7 +116,7 @@
       { "id": "news-supplement-max", "kind": "type", "path": "news.supplement_queries.max_queries", "type": "integer", "min": 0 },
       { "id": "news-supplement-triggers", "kind": "type", "path": "news.supplement_queries.triggers", "type": "array", "minItems": 1 },
       { "id": "news-supplement-trigger-item", "kind": "type", "path": "news.supplement_queries.triggers[]", "type": "string", "nonBlank": true },
-      { "id": "news-supplement-queries", "kind": "type", "path": "news.supplement_queries.queries", "type": "array", "minItems": 1 },
+      { "id": "news-supplement-queries", "kind": "type", "path": "news.supplement_queries.queries", "type": "array", "minItems": 0 },
       { "id": "news-supplement-query-lang", "kind": "type", "path": "news.supplement_queries.queries[].lang", "type": "string", "enum": ["ja", "zh", "en"] },
       { "id": "news-supplement-query-text", "kind": "type", "path": "news.supplement_queries.queries[].query", "type": "string", "nonBlank": true },
       { "id": "news-preverify-sort", "kind": "type", "path": "news.selection_policy.preverify_sort", "type": "boolean" },
@@ -125,7 +134,6 @@
       { "id": "news-latest-update", "kind": "type", "path": "news.timeliness.use_latest_substantive_update", "type": "boolean" },
       { "id": "news-preferred-sources", "kind": "type", "path": "news.preferred_sources", "type": "array", "optional": true },
       { "id": "news-preferred-sources-item", "kind": "type", "path": "news.preferred_sources[]", "type": "string", "nonBlank": true },
-
       { "id": "deep-enabled", "kind": "type", "path": "deep_reading.enabled", "type": "boolean" },
       { "id": "deep-count-min", "kind": "type", "path": "deep_reading.count_min", "type": "integer", "min": 0 },
       { "id": "deep-count-target", "kind": "type", "path": "deep_reading.count_target", "type": "integer", "min": 0 },
@@ -138,14 +146,13 @@
       { "id": "deep-query-limit", "kind": "type", "path": "deep_reading.query_limit", "type": "integer", "min": 1, "optional": true },
       { "id": "deep-candidate-limit", "kind": "type", "path": "deep_reading.candidate_limit", "type": "integer", "min": 1, "optional": true },
       { "id": "deep-initial-le-query-limit", "kind": "compare", "left": "deep_reading.initial_query_limit", "op": "<=", "right": "deep_reading.query_limit", "message": "deep_reading.initial_query_limit 不能大于 query_limit。" },
-      { "id": "deep-topic-queries", "kind": "type", "path": "deep_reading.topic_queries", "type": "array", "minItems": 1 },
+      { "id": "deep-topic-queries", "kind": "type", "path": "deep_reading.topic_queries", "type": "array", "minItems": 0 },
       { "id": "deep-topic-name", "kind": "type", "path": "deep_reading.topic_queries[].topic", "type": "string", "nonBlank": true },
       { "id": "deep-topic-query-list", "kind": "type", "path": "deep_reading.topic_queries[].queries", "type": "array", "minItems": 1 },
       { "id": "deep-topic-query-item", "kind": "type", "path": "deep_reading.topic_queries[].queries[]", "type": "string", "nonBlank": true },
       { "id": "deep-topic-unique", "kind": "unique", "path": "deep_reading.topic_queries[].topic" },
       { "id": "deep-selection-priority", "kind": "type", "path": "deep_reading.selection_priority", "type": "array", "optional": true },
       { "id": "deep-selection-priority-in-topics", "kind": "subsetOf", "path": "deep_reading.selection_priority[]", "of": "deep_reading.topic_queries[].topic", "message": "deep_reading.selection_priority 中的每个主题都必须在 deep_reading.topic_queries[].topic 中有对应查询。" },
-
       { "id": "evidence-enabled", "kind": "type", "path": "evidence.enabled", "type": "boolean" },
       { "id": "evidence-date-folder", "kind": "type", "path": "evidence.date_folder_format", "type": "string", "nonBlank": true },
       { "id": "evidence-file-weather", "kind": "type", "path": "evidence.files.weather", "type": "string", "nonBlank": true },
@@ -153,9 +160,7 @@
       { "id": "evidence-file-deep", "kind": "type", "path": "evidence.files.deep_reading", "type": "string", "nonBlank": true },
       { "id": "evidence-file-sources", "kind": "type", "path": "evidence.files.sources", "type": "string", "nonBlank": true },
       { "id": "evidence-file-collector", "kind": "type", "path": "evidence.files.collector_status", "type": "string", "nonBlank": true },
-
       { "id": "cleanup-flags", "kind": "type", "path": "cleanup.success_cleanup.*", "type": "boolean" },
-
       { "id": "throttle-enabled", "kind": "type", "path": "throttle.enabled", "type": "boolean" },
       { "id": "throttle-batch-delay", "kind": "type", "path": "throttle.search_batch_delay_ms", "type": "array", "minItems": 2, "maxItems": 2 },
       { "id": "throttle-batch-delay-item", "kind": "type", "path": "throttle.search_batch_delay_ms[]", "type": "integer", "min": 0 },
@@ -165,7 +170,10 @@
       { "id": "throttle-cooldown-item", "kind": "type", "path": "throttle.first_429_cooldown_ms[]", "type": "integer", "min": 0 },
       { "id": "throttle-cooldown-order", "kind": "compare", "left": "throttle.first_429_cooldown_ms[0]", "op": "<=", "right": "throttle.first_429_cooldown_ms[1]", "message": "throttle.first_429_cooldown_ms 必须是 [最小值, 最大值]。" },
       { "id": "throttle-max-429", "kind": "type", "path": "throttle.max_429_before_stop", "type": "integer", "min": 1 },
-      { "id": "throttle-degraded-factor", "kind": "type", "path": "throttle.degraded_source_budget_factor", "type": "number", "min": 0, "max": 1, "exclusiveMin": true }
+      { "id": "throttle-degraded-factor", "kind": "type", "path": "throttle.degraded_source_budget_factor", "type": "number", "min": 0, "max": 1, "exclusiveMin": true },
+      { "id": "deep-discovery", "kind": "type", "path": "deep_reading.discovery_queries", "type": "array" },
+      { "id": "deep-discovery-item", "kind": "type", "path": "deep_reading.discovery_queries[]", "type": "string", "nonBlank": true },
+      { "id": "deep-priority-unique", "kind": "unique", "path": "deep_reading.selection_priority[]" }
     ],
     "brief": [
       { "id": "validator-command-contract", "kind": "type", "path": "validator.command_contract", "type": "string", "nonBlank": true },
@@ -215,6 +223,25 @@
       { "id": "runtime-send-if-ready-usage", "kind": "type", "path": "send_if_ready.usage", "type": "string", "nonBlank": true },
       { "id": "runtime-deep-nonfatal", "kind": "type", "path": "deep_reading.failure_is_nonfatal", "type": "boolean" },
       { "id": "runtime-post-write-min-bytes", "kind": "type", "path": "post_write_check.min_bytes", "type": "integer", "min": 1 }
+    ],
+    "recap": [
+      { "id": "recap-object", "kind": "type", "path": "recap", "type": "object" },
+      { "id": "recap.weekly-object", "kind": "type", "path": "recap.weekly", "type": "object" },
+      { "id": "recap.weekly-schedule", "kind": "type", "path": "recap.weekly.schedule", "type": "object" },
+      { "id": "recap.monthly-object", "kind": "type", "path": "recap.monthly", "type": "object" },
+      { "id": "recap.monthly-schedule", "kind": "type", "path": "recap.monthly.schedule", "type": "object" },
+      { "id": "recap.archive-object", "kind": "type", "path": "recap.archive", "type": "object" },
+      { "id": "recap.archive-schedule", "kind": "type", "path": "recap.archive.schedule", "type": "object" },
+      { "id": "recap.weekly-enabled", "kind": "type", "path": "recap.weekly.enabled", "type": "boolean" },
+      { "id": "recap.weekly-time", "kind": "type", "path": "recap.weekly.schedule.time", "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+      { "id": "recap.weekly-day", "kind": "type", "path": "recap.weekly.schedule.weekday", "type": "string", "enum": ["Sunday"] },
+      { "id": "recap.monthly-enabled", "kind": "type", "path": "recap.monthly.enabled", "type": "boolean" },
+      { "id": "recap.monthly-time", "kind": "type", "path": "recap.monthly.schedule.time", "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+      { "id": "recap.monthly-day", "kind": "type", "path": "recap.monthly.schedule.day_of_month", "type": "integer", "min": 1, "max": 1 },
+      { "id": "recap.archive-enabled", "kind": "type", "path": "recap.archive.enabled", "type": "boolean" },
+      { "id": "recap.archive-time", "kind": "type", "path": "recap.archive.schedule.time", "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+      { "id": "recap.archive-day", "kind": "type", "path": "recap.archive.schedule.day_of_month", "type": "integer", "min": 1, "max": 1 },
+      { "id": "monthly-before-archive", "kind": "recapOrder", "path": "recap.monthly.schedule.time", "message": "月回顾开始时间必须早于归档时间减去 10 分钟的派生截止时间（同一天）。" }
     ]
   }
 }

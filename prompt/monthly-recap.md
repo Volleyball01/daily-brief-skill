@@ -1,3 +1,9 @@
+## 配置开关与期望调度（Issue #42）
+
+先读取唯一权威 `config/daily-brief.config.json` 的 `recap.monthly.enabled`、`recap.monthly.schedule` 和 `timezone`，再解析本机 runtime 或读取数据。
+`enabled=false` 时立即结束：不解析 runtime、不读写日报/知识库、不发通知、不移动目录。手动触发同样遵守开关。
+schedule 是期望的外部触发时刻，不证明外部定时任务已建立；执行日期、周/月范围与时间判断都使用 config 时区。平台上的现有任务必须由用户自己的 Agent 单独核对和同步。
+
 本文件是 daily-brief skill 月报任务的指令文件。SKILL.md 的「Weekly & Monthly Recap」章节定义了入口和约束，设计文档见 `docs/monthly-recap-design.md`，本文件定义具体执行规则。
 
 ## 运行时路径（本机 runtime contract）
@@ -12,12 +18,12 @@
 
 ## 时间约束
 
-- 每月 1 日 00:05 由 cron 触发执行（早于 01:00 月度归档任务）。触发时刻以 runtime 主机时钟为准；本任务内部的所有日期与时间判断一律使用**当前生效 config 的 timezone**（`config/daily-brief.config.json` → `timezone` 字段），不得假设固定 JST。
-- 必须在 00:50（当前生效 config 时区）前完成。超时未写盘 → 失败通知，不写半成品。
+- 每月触发日与时刻只读取 `recap.monthly.schedule.day_of_month` / `recap.monthly.schedule.time`；使用当前 config 的 `timezone`，不得假设固定 JST。
+- 截止时间唯一计算规则：同一触发日的 `recap.archive.schedule.time` 减去 10 分钟（归档准备余量）。即使 archive.enabled=false，仍保留这个时间锚点以维持有限执行窗口；不得另存 completion_deadline。每次写盘或追加知识前重新检查当前 config 时区时间；到达派生截止时间即停止，失败通知，不写半成品、不重试。monthly 与 archive 同时 enabled 时必须满足 monthly 开始 < 派生截止 < archive 开始；先运行 config 校验，失败立即停止。
 
 ## 读取
 
-1. 读取 `config/daily-brief.config.json` 的 `timezone` 字段，作为本任务统一的时区基准。获取系统时间并转换为该时区。计算刚结束的上一个自然月 YYYY-MM。例如在 config 时区 2026-07-01 00:05 运行时，目标月份为 2026-06。
+1. 读取 `config/daily-brief.config.json` 的 `timezone` 字段，作为本任务统一的时区基准。获取系统时间并转换为该时区。计算刚结束的上一个自然月 YYYY-MM。例如在 config 时区 2026-07-01 运行时，目标月份为 2026-06。
 2. 读取 `<runtime.output.root>/YYYY-MM/` 目录下上月所有日报和周报 Markdown。
 3. 如果上月日报少于 5 篇，跳过生成，不发通知。
 

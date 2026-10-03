@@ -21,7 +21,7 @@ const H = require(path.join(repo, "scripts/settings/handoff.js"));
 const rules = JSON.parse(fs.readFileSync(path.join(repo, "scripts/settings/config-rules.json"), "utf8"));
 const E = createConfigEngine(rules);
 
-const BRIEF = "daily-brief.config.json", RUNTIME = "daily-runtime.config.json";
+const BRIEF = "daily-brief.config.json", RUNTIME = "daily-brief.config.json";
 function assert(cond, msg) { if (!cond) { console.log("FAIL: " + msg); process.exit(1); } }
 function pass(msg) { console.log("PASS: " + msg); }
 function read(rel) { const text = fs.readFileSync(path.join(ws, rel), "utf8"); return { text, value: E.parseJsonStrict(text, rel) }; }
@@ -55,14 +55,184 @@ function read(rel) { const text = fs.readFileSync(path.join(ws, rel), "utf8"); r
 // ---------------------------------------------------------------------
 const wsModel = { files: {} };
 const profiles = fs.readdirSync(path.join(ws, "profiles"), { withFileTypes: true }).filter(d => d.isDirectory() && !d.name.startsWith(".")).map(d => d.name).sort();
-for (const name of [BRIEF, RUNTIME]) {
+for (const name of [BRIEF]) {
   wsModel.files[name] = { canonical: read(name), snapshots: {} };
   for (const id of profiles) wsModel.files[name].snapshots[id] = read("profiles/" + id + "/" + name);
 }
 const orig = { [BRIEF]: wsModel.files[BRIEF].canonical.value, [RUNTIME]: wsModel.files[RUNTIME].canonical.value };
 const draft = { [BRIEF]: E.clone(orig[BRIEF]), [RUNTIME]: E.clone(orig[RUNTIME]) };
 const setPref = (id, v) => { for (const f of E.windowPreference(id).files) E.setPreference(draft[f], id, v); };
-const plan = () => E.planWrites(wsModel, Object.fromEntries([BRIEF, RUNTIME].map(f => [f, E.diffValues(orig[f], draft[f])])));
+const plan = () => E.planWrites(wsModel, Object.fromEntries([BRIEF].map(f => [f, E.diffValues(orig[f], draft[f])])));
+// Execute the actual supplement control's last-row deletion handler. No DOM
+// implementation is needed for this control contract; its generated nodes
+// retain the same attributes and event handlers as the real browser.
+{
+  const vm = require("vm");
+  const app = fs.readFileSync(path.join(repo, "scripts/settings/app.js"), "utf8");
+  const start = app.indexOf("function searchBlock("), end = app.indexOf("function topicBlock(");
+  assert(start > 0 && end > start, "app.js must define searchBlock before topicBlock");
+  const control = app.slice(start, end);
+  const id = "news.supplement_queries.queries";
+  setPref(id, [E.clone(orig[BRIEF].news.supplement_queries.queries[0])]);
+  const defs = Object.fromEntries([id, ...["ja", "zh", "en"].map(lang => "news.discovery_queries." + lang)].map(id => [id, { id }]));
+  const node = (tag, attrs, ...kids) => ({ tag, attrs: attrs || {}, kids });
+  const sandbox = {
+    S: { engine: E, editorText: {} }, el: node, ICON: {}, ISSUE_TEXT: {},
+    prefBlock: (...kids) => node("block", {}, ...kids), scopeAll: () => null,
+    isChanged: () => false,
+    draftIssues: () => E.validateConfig(draft[BRIEF], BRIEF).filter(i => i.severity === "error"),
+    readSetting: def => E.getPath(draft[BRIEF], def.id.split(".")),
+    writeSetting: (def, value) => setPref(def.id, value)
+  };
+  // Each render gets a fresh context (the slice declares consts); S is shared.
+  const render = () => { const ctx = Object.assign({}, sandbox, { defs }); vm.runInNewContext(control + "\nthis.card = searchBlock(defs);", ctx); return ctx.card; };
+  const card = render();
+  const nodes = [];
+  const visit = n => { if (Array.isArray(n)) n.forEach(visit); else if (n && typeof n === "object") { nodes.push(n); (n.kids || []).forEach(visit); } };
+  visit(card);
+  const removes = nodes.filter(n => n.tag === "button" && /^删除补充查询 /.test(n.attrs["aria-label"] || ""));
+  assert(removes.length === 1, "one delete button per supplement query (got " + removes.length + ")");
+  const remove = removes[0];
+  assert(remove && !remove.attrs.disabled, "the final supplement query must be deletable");
+  // Discovery lists keep their last query: the delete button of a single row is disabled.
+  for (const lang of ["ja", "zh", "en"]) {
+    const rows = nodes.filter(n => n.tag === "button" && (n.attrs.id || "").startsWith("q-news-" + lang + "-") && (n.attrs.id || "").endsWith("-remove"));
+    assert(rows.length === orig[BRIEF].news.discovery_queries[lang].length, lang + " discovery renders one row per query");
+    assert(rows.every(b => !b.attrs.disabled) === (rows.length > 1), lang + " discovery delete is enabled only while more than one query remains");
+  }
+  remove.attrs.onclick();
+  assert(draft[BRIEF].news.supplement_queries.queries.length === 0, "last-row handler must produce []");
+  const writes = plan();
+  assert(writes.length === profiles.length + 1, "empty supplements must propagate to every Profile");
+  for (const w of writes) {
+    const cfg = JSON.parse(w.newText);
+    assert(Array.isArray(cfg.news.supplement_queries.queries) && cfg.news.supplement_queries.queries.length === 0, "save plan must retain []");
+    assert(!E.validateConfig(cfg, BRIEF).some(x => x.severity === "error"), "frontend must allow saving []");
+  }
+  // With [] the supplement editor offers an add action and no rows.
+  sandbox.S.editorText = {};
+  const emptyCard = render();
+  const after = []; const visit2 = n => { if (Array.isArray(n)) n.forEach(visit2); else if (n && typeof n === "object") { after.push(n); (n.kids || []).forEach(visit2); } };
+  visit2(emptyCard);
+  assert(!after.some(n => /^删除补充查询 /.test((n.attrs || {})["aria-label"] || "")) && after.some(n => n.attrs && n.attrs.id === "supplement-add"), "empty supplements render no rows and keep the add action");
+  // A discovery list down to one query: its delete button is disabled.
+  const ja = orig[BRIEF].news.discovery_queries.ja;
+  setPref("news.discovery_queries.ja", [ja[0]]);
+  const oneCard = render();
+  const one = []; const visit3 = n => { if (Array.isArray(n)) n.forEach(visit3); else if (n && typeof n === "object") { one.push(n); (n.kids || []).forEach(visit3); } };
+  visit3(oneCard);
+  const lone = one.find(n => n.attrs && n.attrs.id === "q-news-ja-0-remove");
+  assert(lone && lone.attrs.disabled === true && !one.some(n => n.attrs && n.attrs.id === "q-news-ja-1-remove"), "the last discovery query cannot be deleted");
+  setPref("news.discovery_queries.ja", E.clone(ja));
+  pass("actual last-supplement deletion handler: enabled, [] draft, valid shared save plan; discovery keeps its last query");
+}
+// Topic rename identity: drive the real topicBlock handlers (name input,
+// delete dialog, move, priority actions) with S.editorText carried across
+// re-renders exactly as in the browser.
+{
+  const vm = require("vm");
+  const app = fs.readFileSync(path.join(repo, "scripts/settings/app.js"), "utf8");
+  const start = app.indexOf("function searchBlock("), end = app.indexOf("function renderRecap(");
+  assert(start > 0 && end > start, "app.js must define the search / topic controls before renderRecap");
+  const code = app.slice(start, end);
+  const td = "deep_reading.topic_queries", pd = "deep_reading.selection_priority", fd = "deep_reading.discovery_queries";
+  const saved = { topics: E.clone(draft[BRIEF].deep_reading.topic_queries), priority: E.clone(draft[BRIEF].deep_reading.selection_priority) };
+  const node = (tag, attrs, ...kids) => ({ tag, attrs: attrs || {}, kids, append(...k) { this.kids.push(...k); }, addEventListener() {} });
+  let dialog = null, card = null;
+  const S = { engine: E, editorText: {}, open: {}, draft };
+  const ctxBase = {
+    S, el: node, ICON: {}, ISSUE_TEXT: {}, BRIEF,
+    prefBlock: (...kids) => node("block", {}, ...kids), scopeAll: () => null, isChanged: () => false,
+    orderList: (id, items, onChange) => node("order", { id, items, onChange }),
+    draftIssues: () => E.validateConfig(draft[BRIEF], BRIEF).filter(i => i.severity === "error"),
+    readSetting: (def, which) => E.getPath((which === "orig" ? orig : draft)[BRIEF], def.id.split(".")),
+    writeSetting: (def, value) => { setPref(def.id, value); render(); },
+    rerenderEditors: () => render(),
+    openDialog: (...kids) => { dialog = kids; }, closeDialog: () => {}, actions: (...kids) => node("actions", {}, ...kids)
+  };
+  const defs = Object.fromEntries([td, pd, fd].map(id => [id, { id }]));
+  function render() { const ctx = Object.assign({}, ctxBase, { defs }); vm.runInNewContext(code + "\nthis.card = topicBlock(defs);", ctx); card = ctx.card; }
+  const all = (root) => { const out = []; const v = n => { if (Array.isArray(n)) n.forEach(v); else if (n && typeof n === "object") { out.push(n); (n.kids || []).forEach(v); } }; v(root); return out; };
+  const byId = (id) => { const n = all(card).find(x => x.attrs && x.attrs.id === id); assert(n, "rendered control #" + id + " not found"); return n; };
+  const type = (i, text) => { const input = byId("topic-name-" + i); input.value = text; input.attrs.oninput({}); };
+  const click = (id) => byId(id).attrs.onclick({});
+  const topics = () => draft[BRIEF].deep_reading.topic_queries.map(t => t.topic);
+  const prio = () => draft[BRIEF].deep_reading.selection_priority.slice();
+  const errors = () => ctxBase.draftIssues().map(i => i.rule);
+  const reset = (names, priority) => {
+    S.editorText = {}; S.open = {}; ctxBase.S = S;
+    setPref(td, names.map(n => ({ topic: n, queries: ["q " + n] })));
+    setPref(pd, priority);
+    render();
+  };
+  const same = (a, b, msg) => assert(JSON.stringify(a) === JSON.stringify(b), msg + ": expected " + JSON.stringify(b) + ", got " + JSON.stringify(a));
+
+  // 1. A / B, priority A / B: A -> B (temporary duplicate) -> B2.
+  reset(["A", "B"], ["A", "B"]);
+  type(0, "B");
+  assert(errors().includes("deep-topic-unique"), "a temporary duplicate name is reported as invalid");
+  same(prio(), ["B", "B"], "while duplicated, only topic 0's own entry follows");
+  type(0, "B2");
+  same(topics(), ["B2", "B"], "topics after A -> B -> B2");
+  same(prio(), ["B2", "B"], "priority recovers to the unique new name");
+  same(errors(), [], "config validation passes after A -> B -> B2");
+
+  // 2. Reverse direction: edit B -> A -> A2.
+  reset(["A", "B"], ["A", "B"]);
+  type(1, "A"); type(1, "A2");
+  same(prio(), ["A", "A2"], "reverse rename keeps A's entry and follows B -> A2");
+  same(errors(), [], "reverse rename validates");
+
+  // 3. Three topics, priority order differs from the library: C -> A -> A3.
+  reset(["A", "B", "C"], ["C", "A", "B"]);
+  type(2, "A");
+  same(prio(), ["A", "A", "B"], "C's entry (slot 0) follows; A's own entry untouched");
+  type(2, "A3");
+  same(topics(), ["A", "B", "A3"], "three-topic rename topics");
+  same(prio(), ["A3", "A", "B"], "three-topic rename priority");
+  same(errors(), [], "three-topic rename validates");
+
+  // 4. Delete while duplicated removes this topic's entry, not the other topic's.
+  reset(["A", "B"], ["A", "B"]);
+  type(0, "B");
+  click("topic-remove-0");
+  const confirm = all(dialog).find(n => n.tag === "button" && n.kids.includes("删除主题"));
+  confirm.attrs.onclick({});
+  same(topics(), ["B"], "delete of the duplicated topic");
+  same(prio(), ["B"], "the surviving topic keeps its priority entry");
+  same(errors(), [], "delete while duplicated validates");
+
+  // 5. No stale rename state after reorder: the slot moves with the topic.
+  reset(["A", "B"], ["A", "B"]);
+  type(0, "A1");
+  click("topic-down-0");
+  same(topics(), ["B", "A1"], "reorder after rename");
+  assert(!Object.keys(S.editorText).some(k => k.startsWith("topic-slot-")), "reorder clears pinned rename slots");
+  type(1, "A9");
+  same(prio(), ["A9", "B"], "rename after reorder rewrites the moved topic's own entry");
+  same(errors(), [], "rename after reorder validates");
+
+  // 6. No stale rename state after priority actions.
+  reset(["A", "B"], ["A", "B"]);
+  type(1, "Bx");
+  click("topic-priority-clear");
+  same(prio(), [], "priority cleared");
+  type(1, "By");
+  same(prio(), [], "a cleared priority stays empty while renaming (no stale slot)");
+  click("topic-priority-custom");
+  same(prio(), ["A", "By"], "custom order starts from the library");
+  byId("topic-priority").attrs.onChange(["By", "A"]);
+  type(1, "Bz");
+  same(prio(), ["Bz", "A"], "after a priority reorder the rename follows the entry's new position");
+  same(errors(), [], "priority actions + rename validate");
+
+  // 7. Zero Topic Library still renders and validates.
+  reset([], []);
+  assert(all(card).some(n => n.attrs && n.attrs.id === "topic-add") && errors().length === 0, "zero Topic Library renders the add action and validates");
+
+  setPref(td, saved.topics); setPref(pd, saved.priority);
+  pass("topic rename identity: A->B->B2, reverse, three topics, delete while duplicated, reorder / priority actions leave no stale state, zero library");
+}
 {
   const n = orig[RUNTIME].news, dr = orig[RUNTIME].deep_reading, t = n.timeliness;
   const sch = orig[BRIEF].schedule;
@@ -89,18 +259,18 @@ const plan = () => E.planWrites(wsModel, Object.fromEntries([BRIEF, RUNTIME].map
   for (const k of ["collector", "writer_sender", "supervisor", "recovery"]) setPref("schedule." + k, shift(sch[k], 60));
 
   // linked: expansion.max_count follows count_max in every file carrying it
-  for (const f of [BRIEF, RUNTIME]) assert(draft[f].news.selection_policy.expansion.max_count === n.count_max + 2, "count_max must carry news.selection_policy.expansion.max_count in " + f);
+  for (const f of [BRIEF]) assert(draft[f].news.selection_policy.expansion.max_count === n.count_max + 2, "count_max must carry news.selection_policy.expansion.max_count in " + f);
   // recovery.enabled lives only in the brief config
-  assert(!("recovery" in draft[RUNTIME]), "recovery.enabled must not be added to the runtime config");
+  assert(draft[BRIEF].recovery.enabled === false, "recovery switch lives in canonical config");
 
-  for (const f of [BRIEF, RUNTIME]) {
+  for (const f of [BRIEF]) {
     const errs = E.validateConfig(draft[f], f).filter(i => i.severity === "error");
     assert(errs.length === 0, "UI edits must keep " + f + " valid: " + JSON.stringify(errs));
   }
   const p = plan();
   const rels = p.map(w => w.rel).sort();
-  const expected = [BRIEF, RUNTIME].concat(profiles.flatMap(id => ["profiles/" + id + "/" + BRIEF, "profiles/" + id + "/" + RUNTIME])).sort();
-  assert(JSON.stringify(rels) === JSON.stringify(expected), "shared preference edits must reach both canonicals and every snapshot, got " + rels.join(", "));
+  const expected = [BRIEF].concat(profiles.flatMap(id => ["profiles/" + id + "/" + BRIEF])).sort();
+  assert(JSON.stringify(rels) === JSON.stringify(expected), "shared preference edits must reach canonical and every snapshot, got " + rels.join(", "));
   for (const w of p) {
     const v = E.parseJsonStrict(w.newText, w.rel);
     assert(v.news.count_target === n.count_target + 1 && v.news.selection_policy.expansion.max_count === n.count_max + 2, w.rel + " must carry the new news counts");

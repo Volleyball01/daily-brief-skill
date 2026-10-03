@@ -383,7 +383,7 @@ function Resolve-DailyBriefRuntime {
 
     $skillFiles = [ordered]@{
         brief_config            = Join-Path $configDir 'daily-brief.config.json'
-        runtime_config          = Join-Path $configDir 'daily-runtime.config.json'
+        runtime_config          = Join-Path $configDir 'daily-brief.config.json'
         template                = Join-Path (Join-Path $skillRoot 'templates') 'daily-brief.md'
         validator               = Join-Path $scriptsDir 'validate-daily-brief.ps1'
         status_update           = Join-Path $scriptsDir 'update-daily-brief-status.ps1'

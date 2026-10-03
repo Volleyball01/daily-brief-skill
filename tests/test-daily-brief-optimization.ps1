@@ -1087,7 +1087,7 @@ try {
     Assert-True ($config.status.fields -contains "supervisor_status") "Status fields must include supervisor_status."
     Assert-True ($config.status.fields -contains "supervisor_action") "Status fields must include supervisor_action."
 
-    $runtimeConfigPath2 = Join-Path $repoRoot "config\daily-runtime.config.json"
+    $runtimeConfigPath2 = Join-Path $repoRoot "config\daily-brief.config.json"
     $runtimeConfig2 = Get-Content -LiteralPath $runtimeConfigPath2 -Raw -Encoding UTF8 | ConvertFrom-Json
     $runtimeEvidenceEnabled = ($runtimeConfig2.PSObject.Properties.Name -contains "evidence") -and $runtimeConfig2.evidence.enabled -eq $true
     Assert-True $runtimeEvidenceEnabled "Runtime config must have evidence.enabled = true."
@@ -1328,7 +1328,7 @@ try {
     Assert-True (Test-Path -LiteralPath $dailyRuntimePath) "daily-runtime.md must exist."
     $dailyRuntime = Get-Content -LiteralPath $dailyRuntimePath -Raw -Encoding UTF8
     Assert-True ($dailyRuntime -match '中的 timezone') "daily-runtime must derive the date from the config timezone."
-    Assert-True ($dailyRuntime -match 'daily-runtime\.config\.json') "daily-runtime must reference runtime config."
+    Assert-True ($dailyRuntime -match 'daily-brief\.config\.json') "daily-runtime must reference runtime config."
     Assert-True ($dailyRuntime -match 'templates/daily-brief\.md') "daily-runtime must reference template."
     Assert-True ($dailyRuntime -match '不读取完整.*SKILL\.md') "daily-runtime must forbid reading full SKILL.md."
     Assert-True ($dailyRuntime -match 'Validator.*调用契约') "daily-runtime must define validator contract."
@@ -1343,12 +1343,12 @@ try {
     Assert-True ($dailyRuntime.Length -lt (Get-Content -LiteralPath $skillPath -Raw -Encoding UTF8).Length) "daily-runtime must be shorter than SKILL.md."
     Assert-True ($dailyRuntime -match '四阶段') "daily-runtime.md must mention four-stage design."
 
-    # daily-runtime.config.json existence and content
-    $runtimeConfigPath = Join-Path $repoRoot "config\daily-runtime.config.json"
-    Assert-True (Test-Path -LiteralPath $runtimeConfigPath) "daily-runtime.config.json must exist."
+    # daily-brief.config.json existence and content
+    $runtimeConfigPath = Join-Path $repoRoot "config\daily-brief.config.json"
+    Assert-True (Test-Path -LiteralPath $runtimeConfigPath) "daily-brief.config.json must exist."
     $runtimeConfig = Get-Content -LiteralPath $runtimeConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
     Assert-True ($runtimeConfig.timezone -eq "Asia/Tokyo") "Runtime config timezone must be Asia/Tokyo."
-    foreach ($pathKey in @("output.root", "output.archive_root", "validator", "status", "template", "email.command", "send_if_ready.command", "deep_reading.index_path", "evidence.root", "evidence.update_script", "post_write_check.script")) {
+    foreach ($pathKey in @("output.root", "output.archive_root", "validator.path", "status.root", "template.path", "email.command", "send_if_ready.command", "deep_reading.index_path", "evidence.root", "evidence.update_script", "post_write_check.script")) {
         $parts = $pathKey.Split(".")
         $holder = if ($parts.Count -eq 1) { $runtimeConfig } else { $runtimeConfig.($parts[0]) }
         Assert-True (-not ($holder.PSObject.Properties.Name -contains $parts[-1])) "Runtime config must not carry machine path '$pathKey' (resolved via scripts/resolve-runtime.ps1)."
