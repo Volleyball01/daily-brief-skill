@@ -438,7 +438,7 @@ const ISSUE_TEXT = {
   "deep-selection-priority-in-topics": "推荐优先顺序里有已经不在主题库中的主题。",
   "deep-priority-unique": "推荐优先顺序里有重复的主题。",
   "weather-location-queries": "至少保留一条天气搜索词。",
-  "monthly-before-archive": "每月回顾设为自动运行时，开始时间要早于每月归档前 10 分钟。",
+  "monthly-before-archive": "每月回顾和每月归档都自动运行时，回顾的开始时间要早于归档前 10 分钟。",
   "recap.weekly-trigger": "触发方式只能是「自动运行」或「提醒我」。",
   "recap.monthly-trigger": "触发方式只能是「自动运行」或「提醒我」。",
   "recap.archive-trigger": "触发方式只能是「自动运行」或「提醒我」。"
@@ -1038,6 +1038,10 @@ function renderRecap() {
   const recap = cfg.recap || {};
   const archiveAt = (recap.archive && recap.archive.schedule && recap.archive.schedule.time) || "";
   const deadline = minusMinutes(archiveAt, 10);
+  // Issue #45: the derived deadline exists only when monthly and archive are
+  // both enabled and both run automatically (absent trigger = automatic).
+  const auto = t => !!t && t.enabled !== false && t.trigger !== "reminder";
+  const archiveAuto = auto(recap.archive);
   const jobs = [
     { k: "weekly", icon: ICON.calendar, title: "每周回顾", when: "每周日", what: "整理这一周的日报，沉淀一阶知识。",
       remind: "到时间只发一封提醒邮件，告诉你本周日报是否齐全；周报由你手动开始，也可以指定周数补跑之前的一周。" },
@@ -1059,8 +1063,10 @@ function renderRecap() {
         onclick: () => { if (mode !== m) writeSetting(trig, m); }
       }, TRIGGER_TEXT[m])));
     let hint = null;
-    if (enabled && !remind && j.k === "monthly" && deadline)
-      hint = "需在 " + deadline + " 前完成（每月归档 " + archiveAt + " 前 10 分钟" + (recap.archive && recap.archive.enabled === false ? "，归档关闭时仍以它为锚点" : recap.archive && recap.archive.trigger === "reminder" ? "，归档设为提醒时仍以它为锚点" : "") + "）";
+    if (enabled && !remind && j.k === "monthly" && archiveAuto && deadline)
+      hint = "需在 " + deadline + " 前完成（每月归档 " + archiveAt + " 自动运行前 10 分钟）";
+    else if (enabled && !remind && j.k === "monthly")
+      hint = "每月归档" + (recap.archive && recap.archive.enabled === false ? "已关闭" : "设为提醒") + "，月回顾没有截止时间。";
     return el("div", { class: "recap-row" + (enabled ? "" : " off") + (isChanged(on) || isChanged(time) || isChanged(trig) ? " changed" : "") },
       el("div", { class: "digest-icon", svg: j.icon }),
       el("div", { class: "recap-main" },

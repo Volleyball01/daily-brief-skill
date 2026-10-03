@@ -293,7 +293,7 @@ const plan = () => E.planWrites(wsModel, Object.fromEntries([BRIEF].map(f => [f,
   const code = cut("function settingDefs()", "function rerenderEditors(") + cut("function renderRecap()", "function renderPrefs()");
   const node = (tag, attrs, ...kids) => ({ tag, attrs: attrs || {}, kids: kids.flat(Infinity).filter(k => k != null && k !== false), append(...k) { this.kids.push(...k.flat(Infinity)); }, addEventListener() {} });
   const S = { engine: E, orig, draft, uiErrors: {} };
-  const ISSUE = { "monthly-before-archive": "每月回顾设为自动运行时，开始时间要早于每月归档前 10 分钟。" };
+  const ISSUE = { "monthly-before-archive": "每月回顾和每月归档都自动运行时，回顾的开始时间要早于归档前 10 分钟。" };
   let panel = null, syncOpened = 0;
   const ctx = {
     S, BRIEF, el: node, ICON: {}, console, hoursLabel: String, formatNetDate: String, briefToday: () => null,
@@ -325,7 +325,7 @@ const plan = () => E.planWrites(wsModel, Object.fromEntries([BRIEF].map(f => [f,
     assert(text(row(k)).includes("运行时间") && !text(row(k)).includes("提醒时间"), k + ": scheduled row labels the run time");
   }
   const archiveAt = orig[BRIEF].recap.archive.schedule.time;
-  assert(/需在 \d\d:\d\d 前完成/.test(text(row("monthly"))) && text(row("monthly")).includes(archiveAt), "scheduled monthly shows the derived deadline");
+  assert(/需在 \d\d:\d\d 前完成/.test(text(row("monthly"))) && text(row("monthly")).includes(archiveAt + " 自动运行前 10 分钟"), "both scheduled: monthly shows the derived deadline");
   assert(!/需在 .* 前完成/.test(text(row("weekly")) + text(row("archive"))), "deadline hint only on the monthly row: " + text(row("weekly")) + " / " + text(row("archive")));
   assert(defs["recap.monthly.trigger"].fmt(undefined) === "自动运行" && defs["recap.monthly.trigger"].fmt("reminder") === "提醒我", "review dialog wording");
   assert(defs["recap.monthly.trigger"].schedule === true, "a trigger change offers the schedule-sync request after saving");
@@ -349,7 +349,16 @@ const plan = () => E.planWrites(wsModel, Object.fromEntries([BRIEF].map(f => [f,
   // Switching back to 自动运行 at 09:00 is refused by the shared rule, shown on the row.
   byId("trigger-monthly-scheduled").attrs.onclick();
   assert(!("trigger" in draft[BRIEF].recap.monthly), "back to the default removes the key the file never had");
-  assert(E.validateConfig(draft[BRIEF], BRIEF).some(i => i.rule === "monthly-before-archive") && text(row("monthly")).includes("每月回顾设为自动运行时"), "scheduled monthly after the deadline is reported on the row");
+  assert(E.validateConfig(draft[BRIEF], BRIEF).some(i => i.rule === "monthly-before-archive") && text(row("monthly")).includes("都自动运行时"), "scheduled monthly after the deadline is reported on the row");
+  // Archive in reminder mode or disabled: its time is no monthly deadline (Issue #45).
+  byId("trigger-archive-reminder").attrs.onclick();
+  assert(E.validateConfig(draft[BRIEF], BRIEF).filter(i => i.severity === "error").length === 0, "archive reminder time is not a monthly deadline");
+  assert(text(row("monthly")).includes("每月归档设为提醒，月回顾没有截止时间") && !/需在 .* 前完成/.test(text(row("monthly"))), "monthly row: no deadline while archive only reminds");
+  byId("trigger-archive-scheduled").attrs.onclick();
+  vm.runInContext("writeSetting(defMap()['recap.archive.enabled'], false)", ctx);
+  assert(E.validateConfig(draft[BRIEF], BRIEF).filter(i => i.severity === "error").length === 0 && text(row("monthly")).includes("每月归档已关闭，月回顾没有截止时间"), "disabled archive: no archive-derived deadline");
+  vm.runInContext("writeSetting(defMap()['recap.archive.enabled'], true)", ctx);
+  assert(!("trigger" in draft[BRIEF].recap.archive) && draft[BRIEF].recap.archive.enabled === true, "archive restored");
   vm.runInContext("writeSetting(defMap()['recap.monthly.schedule.time'], " + JSON.stringify(recapBefore.monthly.schedule.time) + ")", ctx);
   assert(E.deepEqual(draft[BRIEF].recap, recapBefore), "round trip leaves the draft unchanged (nothing to save)");
   assert(E.diffValues(orig[BRIEF], draft[BRIEF]).every(e => e.path[0] !== "recap"), "round trip plans no recap write");

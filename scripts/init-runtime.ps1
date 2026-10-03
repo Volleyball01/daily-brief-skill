@@ -388,7 +388,7 @@ try {
     Add-Check 'resolve (sender stage)' 'PASS' 'email tool available'
 }
 catch {
-    Add-Check 'resolve (sender stage)' 'WARN' "formal delivery disabled on this machine: $($_.Exception.Message)"
+    Add-Check 'resolve (sender stage)' 'WARN' "formal delivery and recap reminder emails disabled on this machine: $($_.Exception.Message)"
 }
 
 if ($null -ne $runtime) {

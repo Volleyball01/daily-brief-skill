@@ -74,7 +74,7 @@ pwsh -File .\scripts\doctor.ps1 -Json   # 结构化结果（给设置窗口 / Ag
 
 ### 日常运行
 
-Agent 在每个阶段开始时执行一次 `scripts/resolve-runtime.ps1 -Stage <stage>`，用它输出的 JSON（`<runtime.*>`）作为全部路径来源；`send-if-ready.ps1` 与 `recover-daily-brief.ps1` 内部使用同一套解析。只有正式发送（`sender`）要求邮件工具，其他阶段缺少邮件工具时仍可运行。日常不执行完整 preflight。
+Agent 在每个阶段开始时执行一次 `scripts/resolve-runtime.ps1 -Stage <stage>`，用它输出的 JSON（`<runtime.*>`）作为全部路径来源；`send-if-ready.ps1` 与 `recover-daily-brief.ps1` 内部使用同一套解析。只有正式发送（`sender`）和回顾提醒邮件（`reminder`，见 `prompt/recap-reminder.md`）要求邮件工具，缺少时这两个阶段直接报错停止；其他阶段缺少邮件工具时仍可运行。日常不执行完整 preflight。
 
 ```powershell
 pwsh -File .\scripts\resolve-runtime.ps1 -Stage writer     # 打印本机路径 JSON；失败时 exit 2

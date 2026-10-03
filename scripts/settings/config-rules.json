@@ -247,7 +247,7 @@
       { "id": "recap.weekly-trigger", "kind": "type", "path": "recap.weekly.trigger", "type": "string", "enum": ["scheduled", "reminder"], "optional": true },
       { "id": "recap.monthly-trigger", "kind": "type", "path": "recap.monthly.trigger", "type": "string", "enum": ["scheduled", "reminder"], "optional": true },
       { "id": "recap.archive-trigger", "kind": "type", "path": "recap.archive.trigger", "type": "string", "enum": ["scheduled", "reminder"], "optional": true },
-      { "id": "monthly-before-archive", "kind": "recapOrder", "path": "recap.monthly.schedule.time", "message": "月回顾设为自动运行时，开始时间必须早于归档时间减去 10 分钟的派生截止时间（同一天）。" }
+      { "id": "monthly-before-archive", "kind": "recapOrder", "path": "recap.monthly.schedule.time", "message": "月回顾与归档都启用且都自动运行时，月回顾开始时间必须早于归档时间减去 10 分钟的派生截止时间（同一天）。" }
     ]
   }
 }

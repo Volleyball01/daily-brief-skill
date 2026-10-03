@@ -7,7 +7,7 @@ schedule 是期望的外部触发时刻，不证明外部定时任务已建立�
 ## 触发方式（Issue #45）
 
 同时读取 `recap.monthly.trigger`：缺省（字段不存在）= `scheduled`。
-- `scheduled`（自动运行）：`schedule.time` 是运行时刻，平台任务到点直接执行本文件，受下文派生截止时间约束。
+- `scheduled`（自动运行）：`schedule.time` 是运行时刻，平台任务到点直接执行本文件；归档也启用且自动运行时受下文派生截止时间约束。
 - `reminder`（提醒我）：`schedule.time` 只是提醒时刻（由 `prompt/recap-reminder.md` 发提醒邮件），月报由用户在之后任意时间手动触发本文件；不检查派生截止时间，上月目录已被归档时按下文「读取」从归档目录读取并写回。
 - 其他任何值（含 `null`）：立即停止，不解析 runtime、不写盘，报告「recap.monthly.trigger 无效」并建议运行 `scripts/validate-config.ps1`。
 `enabled=false` 时两种方式都立即结束（见上）。
@@ -27,8 +27,8 @@ schedule 是期望的外部触发时刻，不证明外部定时任务已建立�
 ## 时间约束
 
 - 每月触发日与时刻只读取 `recap.monthly.schedule.day_of_month` / `recap.monthly.schedule.time`；使用当前 config 的 `timezone`，不得假设固定 JST。
-- 派生截止时间只约束 `recap.monthly.trigger=scheduled`（含缺省）的运行；`trigger=reminder` 时跳过本条全部截止检查，任何时间手动运行都允许。
-- 截止时间唯一计算规则：同一触发日的 `recap.archive.schedule.time` 减去 10 分钟（归档准备余量）。即使 archive.enabled=false（或 archive 为提醒模式），仍保留这个时间锚点以维持有限执行窗口；不得另存 completion_deadline。每次写盘或追加知识前重新检查当前 config 时区时间；到达派生截止时间即停止，失败通知，不写半成品、不重试。monthly 为自动运行且 enabled 时必须满足 monthly 开始 < 派生截止（archive 也自动运行且 enabled 时即 < archive 开始）；先运行 config 校验，失败立即停止。
+- 派生截止时间只在 monthly 与 archive **都启用且都是 `trigger=scheduled`**（字段缺省即 scheduled）时存在；这时它约束本次运行。以下任一情况没有截止时间，任何时间运行都允许，跳过本条全部截止检查：`recap.monthly.trigger=reminder`；`recap.archive.trigger=reminder`（归档的提醒时刻不是月报的截止时间）；`recap.archive.enabled=false`（没有自动归档，就没有由归档推导的截止时间）。
+- 截止时间唯一计算规则：同一触发日的 `recap.archive.schedule.time` 减去 10 分钟（归档准备余量）；不得另存 completion_deadline。截止时间存在时，每次写盘或追加知识前重新检查当前 config 时区时间；到达派生截止时间即停止，失败通知，不写半成品、不重试。截止时间存在时必须满足 monthly 开始 < 派生截止 < archive 开始；先运行 config 校验，失败立即停止。
 
 ## 读取
 

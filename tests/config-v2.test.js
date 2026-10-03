@@ -33,7 +33,8 @@ const cases = [
   ["monthly-after-archive", c => { c.recap.monthly.schedule.time = "01:05"; }, false, "monthly-before-archive"],
   ["derived-deadline-moves", c => { c.recap.archive.schedule.time = "02:00"; c.recap.monthly.schedule.time = "01:30"; }, true],
   ["archive-disabled", c => { c.recap.archive.enabled = false; }, true],
-  ["deadline-anchor-disabled", c => { c.recap.archive.enabled = false; c.recap.monthly.schedule.time = "02:00"; }, false, "monthly-before-archive"],
+  // Issue #45: a disabled archive derives no monthly deadline.
+  ["archive-disabled-no-deadline", c => { c.recap.archive.enabled = false; c.recap.monthly.schedule.time = "02:00"; }, true],
   ["weekly-disabled", c => { c.recap.weekly.enabled = false; }, true],
   ["monthly-disabled", c => { c.recap.monthly.enabled = false; }, true],
   ["invalid-weekday", c => { c.recap.weekly.schedule.weekday = "Monday"; }, false, "recap.weekly-day"],
@@ -49,7 +50,11 @@ const cases = [
   ["monthly-reminder-equal-deadline", c => { c.recap.monthly.trigger = "reminder"; c.recap.monthly.schedule.time = "00:50"; }, true],
   ["monthly-reminder-archive-reminder", c => { c.recap.monthly.trigger = "reminder"; c.recap.archive.trigger = "reminder"; c.recap.monthly.schedule.time = "12:00"; }, true],
   ["monthly-scheduled-explicit-late", c => { c.recap.monthly.trigger = "scheduled"; c.recap.monthly.schedule.time = "01:05"; }, false, "monthly-before-archive"],
-  ["monthly-scheduled-archive-reminder-anchor", c => { c.recap.archive.trigger = "reminder"; c.recap.monthly.schedule.time = "02:00"; }, false, "monthly-before-archive"],
+  ["archive-reminder-not-a-deadline", c => { c.recap.archive.trigger = "reminder"; c.recap.monthly.schedule.time = "02:00"; }, true],
+  ["archive-reminder-equal-time", c => { c.recap.archive.trigger = "reminder"; c.recap.monthly.schedule.time = c.recap.archive.schedule.time; }, true],
+  ["both-explicit-scheduled-late", c => { c.recap.monthly.trigger = "scheduled"; c.recap.archive.trigger = "scheduled"; c.recap.monthly.schedule.time = "00:55"; }, false, "monthly-before-archive"],
+  ["archive-explicit-scheduled-late", c => { c.recap.archive.trigger = "scheduled"; c.recap.monthly.schedule.time = "01:05"; }, false, "monthly-before-archive"],
+  ["archive-disabled-explicit-scheduled", c => { c.recap.archive.enabled = false; c.recap.archive.trigger = "scheduled"; c.recap.monthly.trigger = "scheduled"; c.recap.monthly.schedule.time = "23:00"; }, true],
   ["monthly-scheduled-archive-reminder-ok", c => { c.recap.archive.trigger = "reminder"; c.recap.archive.schedule.time = "09:00"; c.recap.monthly.schedule.time = "00:05"; }, true],
   ["monthly-reminder-archive-disabled", c => { c.recap.monthly.trigger = "reminder"; c.recap.archive.enabled = false; c.recap.monthly.schedule.time = "02:00"; }, true],
   ["monthly-disabled-scheduled-late", c => { c.recap.monthly.enabled = false; c.recap.monthly.trigger = "scheduled"; c.recap.monthly.schedule.time = "02:00"; }, true]

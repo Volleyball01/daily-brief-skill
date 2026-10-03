@@ -66,11 +66,12 @@ There is no separate knowledge switch and no new runner or scheduler adapter.
 The weekly day remains Sunday; monthly tasks remain on day 1. Settings edits
 their time and enabled flag. The monthly completion deadline is derived from
 the archive time minus **10 minutes**, preserving the existing preparation
-margin. The archive time remains the deadline anchor even when archive is
-disabled, so an enabled monthly task must still start before this anchor's
-derived deadline. No separate manually maintained deadline is stored. When both tasks
-are enabled, validation requires monthly start < derived deadline < archive.
-The monthly Agent rechecks this deadline before writing or appending knowledge.
+margin. The deadline exists only when monthly and archive are both enabled
+and both run automatically (Issue #45, below); with archive disabled there is
+no archive-derived deadline. No separate manually maintained deadline is
+stored. When it exists, validation requires monthly start < derived deadline <
+archive, and the monthly Agent rechecks it before writing or appending
+knowledge.
 Configuration establishes the required order; it does not prove that an
 external Agent actually finished. Existing execution and failure contracts
 remain applicable.
@@ -87,13 +88,15 @@ means `"scheduled"` (the behavior above, unchanged); any other value, including
   `prompt/recap-reminder.md`, which reads timezone and recap settings from the
   canonical config, checks which daily briefs and recaps exist, and emails a
   reminder through the runtime email tool. The user starts the recap manually.
-  A reminder-mode monthly recap has no derived deadline and reads and writes
+  A reminder-mode monthly recap reads and writes
   `archive/YYYY-MM` when the month was already archived (refreshing its
   INDEX.md). Archive skips a month that is already archived.
 
-`monthly-before-archive` applies only to an enabled **scheduled** monthly task;
-the archive time stays its deadline anchor whether archive is disabled or in
-reminder mode, so scheduled behavior does not change. `enabled` keeps its
+`monthly-before-archive` and the monthly derived deadline apply only when
+monthly and archive are **both enabled and both `scheduled`**. A reminder-mode
+monthly has no deadline; a reminder-mode archive's reminder time is not a
+monthly deadline; a disabled archive gives no archive-derived deadline.
+`enabled` keeps its
 meaning in both modes: disabled means no run, no reminder, and a manual start
 exits immediately.
 
@@ -107,7 +110,8 @@ approved step; until then the absent field keeps today's behavior.
 
 Five tabs: daily, preferences, recap/knowledge, engineering and deployment.
 Each recap row offers 自动运行 / 提醒我; the time label, explanation and the
-derived-deadline hint (scheduled monthly only) follow the choice, and the
+derived-deadline hint (only when monthly and archive both run automatically)
+follow the choice, and the
 schedule-sync request covers the reminder tasks.
 Configured state is shown separately from external scheduler state, which is
 unknown until inspected on the user's platform. Handoff requests include the

@@ -194,7 +194,7 @@ function scheduleSyncRequest(ctx, before) {
     "",
     "## 请这样做",
     "1. config 里的时刻只是声明，不会自动改你平台上的任务。请先列出你平台上与 Daily Brief 有关的定时任务（名称、当前时刻、执行内容），判断它们属于「一次完整运行」还是「四阶段流水线」（见 docs/deployment-modes.md）。",
-    "2. 核对每日及 Weekly / Monthly / Archive 的 enabled、触发方式（trigger）、触发日、时刻与时区；自动运行的月回顾截止由归档时刻减去 10 分钟推导，回顾须先完成。给出差异，我确认后再修改；不要新建重复任务，也不要复制完整规则到任务里。",
+    "2. 核对每日及 Weekly / Monthly / Archive 的 enabled、触发方式（trigger）、触发日、时刻与时区；只有月回顾与归档都启用且都自动运行时，月回顾才有截止时间（归档时刻减去 10 分钟），回顾须先完成；任一方为提醒或归档关闭时没有截止时间。给出差异，我确认后再修改；不要新建重复任务，也不要复制完整规则到任务里。",
     "3. 每个回顾按触发方式只保留一个平台任务：「自动运行」（trigger=scheduled，缺省）到点执行它的入口 prompt；「提醒我」（trigger=reminder）到点只执行 " + REMINDER_PROMPT + "，任务说明只写这个文件和回顾名（weekly / monthly / archive），不写规则、时区、路径或邮箱。换了触发方式时，用新任务替换旧任务，不要两个都留；关闭（enabled=false）的回顾，问我是暂停还是删除。提醒任务要用本机邮件工具发信，先用 pwsh -File scripts/resolve-runtime.ps1 -Stage reminder 确认可用；验证提醒时先让它「只预览」，不要发出真实邮件。",
     "4. 修改后再列一次任务，确认时刻、触发方式与 config 一致。",
     rules(ctx)

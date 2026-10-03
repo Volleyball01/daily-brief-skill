@@ -26,13 +26,19 @@ try {
             if (-not $text.Contains($needle)) { throw "Trigger contract absent in $($pair[0]): $needle" }
         }
     }
-    # Monthly: deadline only for scheduled runs; reminder runs read and write the archived month.
-    foreach ($needle in @('派生截止时间只约束 `recap.monthly.trigger=scheduled`', '`trigger=reminder` 时跳过本条全部截止检查', '<runtime.output.archive_root>/YYYY-MM/', '两处都有正式日报 → 停止', '写回 `<runtime.output.archive_root>/YYYY-MM/`', '不得为已归档月份重新创建', '更新其中的 INDEX.md')) {
+    # Monthly: a deadline exists only when monthly and archive are both enabled
+    # and both scheduled; reminder runs read and write the archived month.
+    foreach ($needle in @('都启用且都是 `trigger=scheduled`', '`recap.monthly.trigger=reminder`', '`recap.archive.trigger=reminder`（归档的提醒时刻不是月报的截止时间）', '`recap.archive.enabled=false`（没有自动归档，就没有由归档推导的截止时间）', '<runtime.output.archive_root>/YYYY-MM/', '两处都有正式日报 → 停止', '写回 `<runtime.output.archive_root>/YYYY-MM/`', '不得为已归档月份重新创建', '更新其中的 INDEX.md')) {
         if (-not $monthly.Contains($needle)) { throw "Monthly reminder/archived contract absent: $needle" }
     }
-    # Scheduled monthly keeps its #42 deadline semantics, anchor included.
-    foreach ($needle in @('即使 archive.enabled=false', '到达派生截止时间即停止', '不写半成品、不重试')) {
+    # When the deadline exists, the scheduled #42 semantics are unchanged.
+    foreach ($needle in @('到达派生截止时间即停止', '不写半成品、不重试', 'monthly 开始 < 派生截止 < archive 开始')) {
         if (-not $monthly.Contains($needle)) { throw "Scheduled monthly deadline contract changed: $needle" }
+    }
+    # No archive-derived deadline survives a disabled or reminder-mode archive.
+    foreach ($rel in @('prompt/monthly-recap.md', 'SKILL.md', 'docs/config-settings-v2.md')) {
+        $text = Get-Content "$repo/$rel" -Raw
+        if ($text -match '即使 archive\.enabled=false|also when archive is disabled|deadline anchor even when archive|stays its deadline anchor') { throw "$rel still keeps an archive anchor deadline without a scheduled archive" }
     }
     # Archive: already-archived months are skipped, INDEX refreshed for a late monthly.
     $archive = Get-Content "$repo/prompt/monthly-archive.md" -Raw

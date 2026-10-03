@@ -32,11 +32,11 @@ Shared files (this skill, `config/`, profiles, prompts) contain **no machine pat
 | Anything missing or invalid | — | **fail closed** |
 
 - **Resolver (agents)**: at the start of every stage run once
-  `pwsh -NoProfile -File "<skill_root>/scripts/resolve-runtime.ps1" -Stage <collector|writer|supervisor|sender|recovery|weekly|monthly|archive>`
+  `pwsh -NoProfile -File "<skill_root>/scripts/resolve-runtime.ps1" -Stage <collector|writer|supervisor|sender|recovery|weekly|monthly|archive|reminder>`
   (add `-OutFile "<unique temp .json>"` when the shell does not relay stdout reliably). Its JSON is the only source of paths; prompts refer to its fields as `<runtime.output.root>`, `<runtime.status.root>`, `<runtime.evidence.root>`, `<runtime.knowledge.*>`, `<runtime.validator.path>`, `<runtime.send_if_ready.command>`, `<runtime.email.command>`, etc.
 - **Scripts** (`send-if-ready.ps1`, `recover-daily-brief.ps1`) resolve the same contract internally via `scripts/lib/runtime-paths.ps1`.
 - **Fail closed**: exit code 2 / output starting with `RUNTIME_CONFIG_ERROR` means stop the stage and report the message. Never guess a path, never fall back to a historical path, never create a substitute directory, never edit `runtime.local.json` during a run.
-- **Stage-scoped checks**: only the formal sender needs the email tool. Collector / Writer / Supervisor / Recovery / recaps run without it; `send-if-ready.ps1` checks the email tool at the moment of sending and fails closed (content-approved status is kept for a later stage).
+- **Stage-scoped checks**: only `sender` (formal delivery) and `reminder` (the recap reminder email, `prompt/recap-reminder.md`) need the email tool; both fail closed with `RUNTIME_CONFIG_ERROR` without it. Collector / Writer / Supervisor / Recovery / weekly / monthly / archive run without it; `send-if-ready.ps1` checks the email tool at the moment of sending and fails closed (content-approved status is kept for a later stage).
 - **Machine-local file** `runtime.local.json` (never in Git; template: `runtime.local.example.json`):
   - location: `$env:DAILY_BRIEF_RUNTIME_CONFIG` when set (absolute file path; no fallback if that file is missing), otherwise the machine authority `~/.daily-brief/runtime.local.json` (Windows: `%USERPROFILE%\.daily-brief\runtime.local.json`). Pre-Issue-#37 locations (`%APPDATA%\daily-brief\`, `~/.config/daily-brief/`, packaged-app private copies) are never read; the resolver names them and `scripts/migrate-runtime.ps1` moves them (a human / maintenance step, never during a run);
   - allowed keys: `schema_version` (1), `machine_id`, `data_root`, `tools.email_command`, `created_at`, `updated_at`, and `_`-prefixed comments. `skill_root`, derived data directories, unknown keys, and secrets are rejected;
@@ -338,7 +338,7 @@ Each of `recap.weekly` / `recap.monthly` / `recap.archive` has a `trigger` (Issu
 - **Design doc**: `docs/monthly-recap-design.md`
 - **Input**: all daily briefs + weekly recaps from the previous month
 - **Output**: `YYYY-MM-月度回顾.md`, saved to `<runtime.output.root>/YYYY-MM/`, or written back to `<runtime.output.archive_root>/YYYY-MM/` (with an INDEX.md refresh) when the month is already archived
-- **Time constraint**: only for `trigger=scheduled`: derive the deadline from `recap.archive.schedule.time` minus 10 minutes in config timezone (also when archive is disabled); abort on timeout, no partial output, no retry. No separate deadline authority. `trigger=reminder` runs have no deadline.
+- **Time constraint**: only when monthly and archive are both enabled and both `trigger=scheduled` (absent = scheduled): derive the deadline from `recap.archive.schedule.time` minus 10 minutes in config timezone; abort on timeout, no partial output, no retry. No separate deadline authority. A reminder-mode monthly, a reminder-mode archive or a disabled archive means no deadline.
 - **Archive**: desired archive schedule and enabled flag come from `recap.archive`; configuration does not verify external task execution.
 
 All weekly/monthly date and time decisions use the `timezone` field of the active canonical `config/daily-brief.config.json`; no fixed JST assumption.

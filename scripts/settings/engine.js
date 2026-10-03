@@ -300,9 +300,10 @@ function createConfigEngine(RULES) {
       } else if (rule.kind === "recapOrder") {
         const c = root.recap;
         const mins = s => /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(s) ? Number(s.slice(0,2))*60+Number(s.slice(3)) : undefined;
-        // Only an automatic (trigger absent = "scheduled") monthly run carries
-        // the derived deadline; a reminder-mode monthly is started by hand.
-        if (c && c.monthly && c.monthly.schedule && c.archive && c.archive.schedule && c.monthly.enabled === true && (c.monthly.trigger === undefined || c.monthly.trigger === "scheduled")) {
+        // Issue #45: the derived deadline exists only when both tasks are
+        // enabled and run automatically (trigger absent = "scheduled").
+        const auto = t => t.enabled === true && (t.trigger === undefined || t.trigger === "scheduled");
+        if (c && c.monthly && c.monthly.schedule && c.archive && c.archive.schedule && auto(c.monthly) && auto(c.archive)) {
           const m=mins(c.monthly.schedule.time), a=mins(c.archive.schedule.time);
           if(m!==undefined && a!==undefined && m>=a-10) add(rule, tokenize(rule.path), rule.message);
         }

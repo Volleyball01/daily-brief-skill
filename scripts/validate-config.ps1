@@ -445,10 +445,14 @@ function Invoke-ConfigRules {
                     }
                 }
                 "recapOrder" {
-                    # Only an automatic (trigger absent = "scheduled") monthly run
-                    # carries the derived deadline; reminder mode is started by hand.
-                    $monthlyTrigger = if ((Test-IsObject $Root.recap.monthly) -and $Root.recap.monthly.Contains('trigger')) { $Root.recap.monthly.trigger } else { 'scheduled' }
-                    if ($Root.recap.monthly.enabled -and $monthlyTrigger -ceq 'scheduled') {
+                    # Issue #45: the derived deadline exists only when both tasks are
+                    # enabled and run automatically (trigger absent = "scheduled").
+                    $auto = {
+                        param($t)
+                        if (-not (Test-IsObject $t) -or $t.enabled -isnot [bool] -or -not $t.enabled) { return $false }
+                        return (-not $t.Contains('trigger')) -or ($t.trigger -ceq 'scheduled')
+                    }
+                    if ((& $auto $Root.recap.monthly) -and (& $auto $Root.recap.archive)) {
                         $m = [string]$Root.recap.monthly.schedule.time
                         $a = [string]$Root.recap.archive.schedule.time
                         if ($m -match '^([01][0-9]|2[0-3]):[0-5][0-9]$' -and $a -match '^([01][0-9]|2[0-3]):[0-5][0-9]$') {
