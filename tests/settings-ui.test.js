@@ -24,7 +24,12 @@ const E = createConfigEngine(rules);
 const BRIEF = "daily-brief.config.json", RUNTIME = "daily-brief.config.json";
 function assert(cond, msg) { if (!cond) { console.log("FAIL: " + msg); process.exit(1); } }
 function pass(msg) { console.log("PASS: " + msg); }
-function read(rel) { const text = fs.readFileSync(path.join(ws, rel), "utf8"); return { text, value: E.parseJsonStrict(text, rel) }; }
+function read(rel) {
+  // Keep the implicit-default fixture independent of whether the real config
+  // has been migrated. Only the scratch workspace is written by this test.
+  const text = fs.readFileSync(path.join(ws, rel), "utf8").replace(/^[ \t]*"trigger": "scheduled",\r?\n/gm, "");
+  return { text, value: E.parseJsonStrict(text, rel) };
+}
 
 // ---------------------------------------------------------------------
 // 1. Only registered, window-editable preferences get a control.
@@ -317,7 +322,7 @@ const plan = () => E.planWrites(wsModel, Object.fromEntries([BRIEF].map(f => [f,
   const row = k => all().find(n => n.attrs && /recap-row/.test(n.attrs.class || "") && text(n).startsWith({ weekly: "每周回顾", monthly: "每月回顾", archive: "每月归档" }[k]));
   const defs = vm.runInContext("defMap()", ctx);
   const recapBefore = E.clone(orig[BRIEF].recap);
-  for (const k of ["weekly", "monthly", "archive"]) assert(!("trigger" in recapBefore[k]), "fixture: repository config keeps the default implicit (no real migration)");
+  for (const k of ["weekly", "monthly", "archive"]) assert(!("trigger" in recapBefore[k]), "fixture: implicit-default coverage must omit the trigger");
 
   render();
   for (const k of ["weekly", "monthly", "archive"]) {
@@ -392,6 +397,29 @@ const plan = () => E.planWrites(wsModel, Object.fromEntries([BRIEF].map(f => [f,
     fs.writeFileSync(path.join(ws, w.rel), w.newText);
   }
   pass("recap trigger UI: 自动运行 / 提醒我 segmented rows, labels and deadline follow the mode, default stays implicit, shared rule on the row, save plan written to the workspace");
+
+  // A migrated config retains explicit scheduled after a reminder round trip.
+  // Exercise the same rendering, click handlers and shared write planner.
+  const migrated = E.clone(wsModel);
+  const entries = [migrated.files[BRIEF].canonical, ...Object.values(migrated.files[BRIEF].snapshots)];
+  for (const entry of entries) {
+    for (const k of ["weekly", "monthly", "archive"]) E.setPreference(entry.value, "recap." + k + ".trigger", "scheduled");
+    entry.text = JSON.stringify(entry.value, null, 2) + "\n";
+  }
+  S.orig = { [BRIEF]: E.clone(migrated.files[BRIEF].canonical.value) };
+  S.draft = E.clone(S.orig);
+  const migratedPlan = () => E.planWrites(migrated, { [BRIEF]: E.diffValues(S.orig[BRIEF], S.draft[BRIEF]) });
+  render();
+  for (const k of ["weekly", "monthly", "archive"]) {
+    byId("trigger-" + k + "-reminder").attrs.onclick();
+    const reminderWrites = migratedPlan();
+    assert(reminderWrites.length === profiles.length + 1, k + ": explicit trigger edit reaches every snapshot");
+    for (const w of reminderWrites) assert(E.parseJsonStrict(w.newText, w.rel).recap[k].trigger === "reminder", k + ": explicit scheduled -> reminder save: " + w.rel);
+    byId("trigger-" + k + "-scheduled").attrs.onclick();
+    assert(S.draft[BRIEF].recap[k].trigger === "scheduled" && migratedPlan().length === 0, k + ": explicit scheduled round trip keeps the field and plans no writes");
+  }
+  S.orig = orig; S.draft = draft;
+  pass("migrated recap trigger UI: explicit scheduled -> reminder reaches every snapshot; round trip retains scheduled without changes");
 }
 
 // Out-of-range relations are caught by the same rules the window shows.
