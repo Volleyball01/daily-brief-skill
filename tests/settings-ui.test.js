@@ -69,23 +69,37 @@ const plan = () => E.planWrites(wsModel, Object.fromEntries([BRIEF].map(f => [f,
 {
   const vm = require("vm");
   const app = fs.readFileSync(path.join(repo, "scripts/settings/app.js"), "utf8");
-  const control = app.slice(app.indexOf("function searchCard("), app.indexOf("function topicCard("));
+  const start = app.indexOf("function searchBlock("), end = app.indexOf("function topicBlock(");
+  assert(start > 0 && end > start, "app.js must define searchBlock before topicBlock");
+  const control = app.slice(start, end);
   const id = "news.supplement_queries.queries";
   setPref(id, [E.clone(orig[BRIEF].news.supplement_queries.queries[0])]);
   const defs = Object.fromEntries([id, ...["ja", "zh", "en"].map(lang => "news.discovery_queries." + lang)].map(id => [id, { id }]));
   const node = (tag, attrs, ...kids) => ({ tag, attrs: attrs || {}, kids });
   const sandbox = {
-    S: { engine: E, editorText: {} }, el: node,
-    prefBlock: (...kids) => node("block", {}, ...kids), scopeAll: () => null, queryEditor: () => null,
+    S: { engine: E, editorText: {} }, el: node, ICON: {}, ISSUE_TEXT: {},
+    prefBlock: (...kids) => node("block", {}, ...kids), scopeAll: () => null,
+    isChanged: () => false,
+    draftIssues: () => E.validateConfig(draft[BRIEF], BRIEF).filter(i => i.severity === "error"),
     readSetting: def => E.getPath(draft[BRIEF], def.id.split(".")),
     writeSetting: (def, value) => setPref(def.id, value)
   };
-  vm.runInNewContext(control + "\nthis.card = searchCard(defs);", Object.assign(sandbox, { defs }));
+  // Each render gets a fresh context (the slice declares consts); S is shared.
+  const render = () => { const ctx = Object.assign({}, sandbox, { defs }); vm.runInNewContext(control + "\nthis.card = searchBlock(defs);", ctx); return ctx.card; };
+  const card = render();
   const nodes = [];
   const visit = n => { if (Array.isArray(n)) n.forEach(visit); else if (n && typeof n === "object") { nodes.push(n); (n.kids || []).forEach(visit); } };
-  visit(sandbox.card);
-  const remove = nodes.find(n => n.tag === "button" && n.kids.includes("删除"));
+  visit(card);
+  const removes = nodes.filter(n => n.tag === "button" && /^删除补充查询 /.test(n.attrs["aria-label"] || ""));
+  assert(removes.length === 1, "one delete button per supplement query (got " + removes.length + ")");
+  const remove = removes[0];
   assert(remove && !remove.attrs.disabled, "the final supplement query must be deletable");
+  // Discovery lists keep their last query: the delete button of a single row is disabled.
+  for (const lang of ["ja", "zh", "en"]) {
+    const rows = nodes.filter(n => n.tag === "button" && (n.attrs.id || "").startsWith("q-news-" + lang + "-") && (n.attrs.id || "").endsWith("-remove"));
+    assert(rows.length === orig[BRIEF].news.discovery_queries[lang].length, lang + " discovery renders one row per query");
+    assert(rows.every(b => !b.attrs.disabled) === (rows.length > 1), lang + " discovery delete is enabled only while more than one query remains");
+  }
   remove.attrs.onclick();
   assert(draft[BRIEF].news.supplement_queries.queries.length === 0, "last-row handler must produce []");
   const writes = plan();
@@ -95,7 +109,22 @@ const plan = () => E.planWrites(wsModel, Object.fromEntries([BRIEF].map(f => [f,
     assert(Array.isArray(cfg.news.supplement_queries.queries) && cfg.news.supplement_queries.queries.length === 0, "save plan must retain []");
     assert(!E.validateConfig(cfg, BRIEF).some(x => x.severity === "error"), "frontend must allow saving []");
   }
-  pass("actual last-supplement deletion handler: enabled, [] draft, valid shared save plan");
+  // With [] the supplement editor offers an add action and no rows.
+  sandbox.S.editorText = {};
+  const emptyCard = render();
+  const after = []; const visit2 = n => { if (Array.isArray(n)) n.forEach(visit2); else if (n && typeof n === "object") { after.push(n); (n.kids || []).forEach(visit2); } };
+  visit2(emptyCard);
+  assert(!after.some(n => /^删除补充查询 /.test((n.attrs || {})["aria-label"] || "")) && after.some(n => n.attrs && n.attrs.id === "supplement-add"), "empty supplements render no rows and keep the add action");
+  // A discovery list down to one query: its delete button is disabled.
+  const ja = orig[BRIEF].news.discovery_queries.ja;
+  setPref("news.discovery_queries.ja", [ja[0]]);
+  const oneCard = render();
+  const one = []; const visit3 = n => { if (Array.isArray(n)) n.forEach(visit3); else if (n && typeof n === "object") { one.push(n); (n.kids || []).forEach(visit3); } };
+  visit3(oneCard);
+  const lone = one.find(n => n.attrs && n.attrs.id === "q-news-ja-0-remove");
+  assert(lone && lone.attrs.disabled === true && !one.some(n => n.attrs && n.attrs.id === "q-news-ja-1-remove"), "the last discovery query cannot be deleted");
+  setPref("news.discovery_queries.ja", E.clone(ja));
+  pass("actual last-supplement deletion handler: enabled, [] draft, valid shared save plan; discovery keeps its last query");
 }
 {
   const n = orig[RUNTIME].news, dr = orig[RUNTIME].deep_reading, t = n.timeliness;
