@@ -22,7 +22,9 @@ and the new authority explicitly keeps the full config's **6 topics and its
 selection priority**. This intentionally converges the production selection
 behavior; it is not an invisible file rename. Runtime-only contract fields
 are retained; the full config wins known stage metadata differences. Shared
-preference conflicts fail closed for review. The relaxed time budget remains
+preference conflicts fail closed for review. Unknown runtime-only nested fields
+without explicit preservation rules also fail closed with their unresolved
+path, before staging or changing originals. The relaxed time budget remains
 without a cutoff; migration does not activate the strict budget.
 
 Migration stages and validates the complete new layout before writing, checks
@@ -35,8 +37,9 @@ an old runtime file into v2 is rejected by config validation.
 ## Search configuration
 
 - News: edit Japanese, Chinese and English discovery queries, plus typed
-  supplement queries. Each discovery language and the supplement list retain
-  at least one query; existing budgets, quality rules and trigger semantics
+  supplement queries. Each discovery language retains at least one query;
+  the supplement list may be empty, meaning no configured supplemental queries.
+  Existing budgets, quality rules and trigger semantics
   remain in force. No new news interest taxonomy is introduced.
 - Deep Reading: add, rename, reorder or remove topics and their queries.
   Topic names are unique; each topic needs at least one nonblank query.

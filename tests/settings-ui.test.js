@@ -63,6 +63,40 @@ const orig = { [BRIEF]: wsModel.files[BRIEF].canonical.value, [RUNTIME]: wsModel
 const draft = { [BRIEF]: E.clone(orig[BRIEF]), [RUNTIME]: E.clone(orig[RUNTIME]) };
 const setPref = (id, v) => { for (const f of E.windowPreference(id).files) E.setPreference(draft[f], id, v); };
 const plan = () => E.planWrites(wsModel, Object.fromEntries([BRIEF].map(f => [f, E.diffValues(orig[f], draft[f])])));
+// Execute the actual supplement control's last-row deletion handler. No DOM
+// implementation is needed for this control contract; its generated nodes
+// retain the same attributes and event handlers as the real browser.
+{
+  const vm = require("vm");
+  const app = fs.readFileSync(path.join(repo, "scripts/settings/app.js"), "utf8");
+  const control = app.slice(app.indexOf("function searchCard("), app.indexOf("function topicCard("));
+  const id = "news.supplement_queries.queries";
+  setPref(id, [E.clone(orig[BRIEF].news.supplement_queries.queries[0])]);
+  const defs = Object.fromEntries([id, ...["ja", "zh", "en"].map(lang => "news.discovery_queries." + lang)].map(id => [id, { id }]));
+  const node = (tag, attrs, ...kids) => ({ tag, attrs: attrs || {}, kids });
+  const sandbox = {
+    S: { engine: E, editorText: {} }, el: node,
+    prefBlock: (...kids) => node("block", {}, ...kids), scopeAll: () => null, queryEditor: () => null,
+    readSetting: def => E.getPath(draft[BRIEF], def.id.split(".")),
+    writeSetting: (def, value) => setPref(def.id, value)
+  };
+  vm.runInNewContext(control + "\nthis.card = searchCard(defs);", Object.assign(sandbox, { defs }));
+  const nodes = [];
+  const visit = n => { if (Array.isArray(n)) n.forEach(visit); else if (n && typeof n === "object") { nodes.push(n); (n.kids || []).forEach(visit); } };
+  visit(sandbox.card);
+  const remove = nodes.find(n => n.tag === "button" && n.kids.includes("删除"));
+  assert(remove && !remove.attrs.disabled, "the final supplement query must be deletable");
+  remove.attrs.onclick();
+  assert(draft[BRIEF].news.supplement_queries.queries.length === 0, "last-row handler must produce []");
+  const writes = plan();
+  assert(writes.length === profiles.length + 1, "empty supplements must propagate to every Profile");
+  for (const w of writes) {
+    const cfg = JSON.parse(w.newText);
+    assert(Array.isArray(cfg.news.supplement_queries.queries) && cfg.news.supplement_queries.queries.length === 0, "save plan must retain []");
+    assert(!E.validateConfig(cfg, BRIEF).some(x => x.severity === "error"), "frontend must allow saving []");
+  }
+  pass("actual last-supplement deletion handler: enabled, [] draft, valid shared save plan");
+}
 {
   const n = orig[RUNTIME].news, dr = orig[RUNTIME].deep_reading, t = n.timeliness;
   const sch = orig[BRIEF].schedule;

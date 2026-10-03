@@ -116,7 +116,7 @@
       { "id": "news-supplement-max", "kind": "type", "path": "news.supplement_queries.max_queries", "type": "integer", "min": 0 },
       { "id": "news-supplement-triggers", "kind": "type", "path": "news.supplement_queries.triggers", "type": "array", "minItems": 1 },
       { "id": "news-supplement-trigger-item", "kind": "type", "path": "news.supplement_queries.triggers[]", "type": "string", "nonBlank": true },
-      { "id": "news-supplement-queries", "kind": "type", "path": "news.supplement_queries.queries", "type": "array", "minItems": 1 },
+      { "id": "news-supplement-queries", "kind": "type", "path": "news.supplement_queries.queries", "type": "array", "minItems": 0 },
       { "id": "news-supplement-query-lang", "kind": "type", "path": "news.supplement_queries.queries[].lang", "type": "string", "enum": ["ja", "zh", "en"] },
       { "id": "news-supplement-query-text", "kind": "type", "path": "news.supplement_queries.queries[].query", "type": "string", "nonBlank": true },
       { "id": "news-preverify-sort", "kind": "type", "path": "news.selection_policy.preverify_sort", "type": "boolean" },

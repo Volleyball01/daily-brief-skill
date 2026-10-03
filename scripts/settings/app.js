@@ -696,7 +696,7 @@ function searchCard(defs) {
   const def = defs["news.supplement_queries.queries"];
   const rows = readSetting(def, "draft") || [];
   const change = (i, key, value) => { const copy = S.engine.clone(rows); copy[i][key] = value; writeSetting(def, copy); };
-  nodes.push(prefBlock([def], "新闻补充查询", "沿用现有触发条件和查询预算；至少保留一条。", scopeAll(), [
+  nodes.push(prefBlock([def], "新闻补充查询", "沿用现有触发条件和查询预算；可以为空，表示未配置补充查询。", scopeAll(), [
     rows.map((row, i) => {
       const lang = el("select", { id: "supplement-lang-" + i, "aria-label": "补充查询语言 " + (i + 1), oninput: () => change(i, "lang", lang.value) },
         ["ja", "zh", "en"].map(x => el("option", { value: x }, x)));
@@ -704,7 +704,7 @@ function searchCard(defs) {
       const key = "supplement-query-" + i;
       const query = el("input", { type: "text", id: key, "aria-label": "补充查询 " + (i + 1), oninput: () => { S.editorText[key] = query.value; change(i, "query", query.value.trim()); } });
       query.value = S.editorText[key] === undefined ? row.query : S.editorText[key];
-      return el("div", { class: "topic-row" }, lang, query, el("button", { type: "button", class: "btn small", disabled: rows.length <= 1, onclick: () => {
+      return el("div", { class: "topic-row" }, lang, query, el("button", { type: "button", class: "btn small", onclick: () => {
         for (const key of Object.keys(S.editorText)) if (key.startsWith("supplement-query-")) delete S.editorText[key];
         writeSetting(def, rows.filter((_, n) => n !== i));
       } }, "删除"));

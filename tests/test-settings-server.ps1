@@ -253,6 +253,22 @@ try {
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $ws "profiles/.backup"))) "switch-profile transaction backup must be cleaned up."
     Write-Output "PASS: profile switch"
 
+    # Empty supplements are valid shared state and must persist as [], not null.
+    $state = Get-State
+    $emptySupplementWrites = @{}
+    foreach ($rel in $state.files.Keys) {
+        $cfg = [string]$state.files[$rel].text | ConvertFrom-Json -AsHashtable
+        $cfg.news.supplement_queries.queries = @()
+        $emptySupplementWrites[$rel] = $cfg | ConvertTo-Json -Depth 100
+    }
+    $r = Invoke-Api POST "/api/save" @{ base = (Get-Base $state); writes = $emptySupplementWrites }
+    Assert-True ($r.Status -eq 200 -and $r.Json.ok) "empty supplements must save through the real transaction. $($r.Content)"
+    foreach ($rel in $emptySupplementWrites.Keys) {
+        $readback = Get-Content -LiteralPath (Join-Path $ws $rel) -Raw | ConvertFrom-Json -AsHashtable
+        Assert-True ($readback.news.supplement_queries.queries -is [array] -and $readback.news.supplement_queries.queries.Count -eq 0) "$rel must persist an empty array."
+    }
+    Write-Output "PASS: empty supplement query array saved and read back in canonical and all Profiles"
+
     # A drifted canonical must never be overwritten by a switch.
     $state = Get-State
     $drifted = (Get-Content (Join-Path $ws "daily-brief.config.json") -Raw).Replace('"dedupe_days": 7,', '"dedupe_days": 9,')

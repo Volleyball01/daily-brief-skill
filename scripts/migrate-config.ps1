@@ -13,6 +13,36 @@ $writes = @{}
 $oldPaths = @()
 $report = @()
 $hashes = @{}
+# Only these historical runtime-only paths have explicit preservation rules.
+# Check every nested object, including objects inside arrays, before convergence.
+$preservedRuntimePaths = @(
+    'self_check.required', 'self_check.scope', 'self_check.reviewer_status_on_pass',
+    'self_check.delivery_reason_on_pass', 'send_if_ready.usage',
+    'deep_reading.failure_is_nonfatal', 'post_write_check.min_bytes'
+)
+function Assert-KnownRuntimeFields($Full, $Legacy, [string]$Path = '') {
+    if ($Legacy -is [System.Collections.IDictionary]) {
+        foreach ($key in $Legacy.Keys) {
+            $fieldPath = if ($Path) { "$Path.$key" } else { [string]$key }
+            if ($Full -is [System.Collections.IDictionary] -and $Full.Contains($key)) {
+                Assert-KnownRuntimeFields $Full[$key] $Legacy[$key] $fieldPath
+            } elseif ($fieldPath -in $preservedRuntimePaths) {
+                # The merge below copies this complete value; validation checks its type.
+                continue
+            } elseif ($Legacy[$key] -is [System.Collections.IDictionary] -and $Legacy[$key].Count -gt 0) {
+                # A missing container (e.g. post_write_check) still needs leaf rules.
+                Assert-KnownRuntimeFields $null $Legacy[$key] $fieldPath
+            } else {
+                throw "Unresolved runtime-only field: $fieldPath. Review before migration."
+            }
+        }
+    } elseif ($Legacy -is [array]) {
+        for ($i = 0; $i -lt $Legacy.Count; $i++) {
+            $fullItem = if ($Full -is [array] -and $i -lt $Full.Count) { $Full[$i] } else { $null }
+            Assert-KnownRuntimeFields $fullItem $Legacy[$i] "$Path[$i]"
+        }
+    }
+}
 function Test-SharedEqual($a, $b) {
     if ($a -is [System.Collections.IDictionary] -and $b -is [System.Collections.IDictionary]) {
         foreach ($k in $b.Keys) { if ($a.Contains($k) -and -not (Test-SharedEqual $a[$k] $b[$k])) { return $false } }
@@ -32,6 +62,7 @@ foreach ($dir in $dirs) {
     }
     $r = [IO.File]::ReadAllText($rPath, $enc) | ConvertFrom-Json -AsHashtable
     $hashes[$rPath] = (Get-FileHash -LiteralPath $rPath).Hash
+    Assert-KnownRuntimeFields $b $r
     # Do not silently choose a side for independently edited shared fields.
     foreach ($key in @('profile','timezone','validator_timezone_id','schedule','output','weather','news','evidence','throttle','cleanup')) {
         if (-not (Test-SharedEqual $b[$key] $r[$key])) { throw "Unresolved shared conflict: $key. Review before migration." }
