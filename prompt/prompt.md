@@ -10,6 +10,8 @@
 
 ```text
 <skill_root>\SKILL.md
+<skill_root>\docs\daily-content-policy.md
+<skill_root>\docs\four-stage-runtime-design.md
 <skill_root>\config\daily-brief.config.json
 ```
 

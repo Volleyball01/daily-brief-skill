@@ -1,0 +1,44 @@
+# 文档地图
+
+每份文档只有一个主要角色，按任务读取；当前文档不承担历史平台快照的 authority。
+
+| 入口 | 角色 |
+|---|---|
+| [README](../README.md) | 人类产品入口 |
+| [SKILL](../SKILL.md) | Agent routing + core invariants |
+| [Getting Started](getting-started.md) | 首次安装 / 新机器 / 迁移 / 启用 |
+| [Portable runtime](portable-runtime-and-deployment.md) | 本机 authority、Doctor、适配边界 |
+| [Deployment modes](deployment-modes.md) | Daily 模式、recap task handoff、desired/actual |
+| [Config & Settings](config-settings-v2.md) | 配置与 Profile、迁移、Settings 的写入边界 |
+| [Daily content policy](daily-content-policy.md) | 从 SKILL 迁出的日常质量、时间预算、失败政策 |
+| [Stage artifacts](four-stage-runtime-design.md) | Evidence/status schema 与阶段边界 |
+| [Style policy](brief-style-policy.md) | 中文文风与 Polish Pass |
+| [Monthly overview](monthly-recap-design.md) | Monthly/Archive 当前边界，路由执行 prompt |
+| [Events schema](knowledge-index-mvp.md) | 一阶事件 JSONL；不改变现存 schema |
+| [Weather/Reading schema](knowledge-weather-deep-reading.md) | 天气与阅读 JSONL |
+| [Monthly knowledge](monthly-knowledge-design.md) | 二阶月度知识 JSONL |
+| [Notification](notification-contract.md) | 回顾通知渠道与 fallback |
+| [Writer worker](writer-worker-contract.md) | optional pipeline writer 契约 |
+| [Script calls](../scripts/调用方式.md) | 脚本调用细节 |
+
+真正的 task execution authority 是 [SKILL 路由的 prompt](../SKILL.md#task-routing)，
+包括独立 `recap-reminder.md`。Schema 由上述 schema 文档与现有 validators 共同约束；
+说明文档不另写一套执行算法。数值偏好只由 config 给出。
+
+## 开发与验证
+
+`tests/test-*.ps1` 是完整 Windows 自动化入口（每项独立运行）；Node 前端测试由
+对应 PowerShell wrapper 执行，需要 Node.js。Settings UI/server 测试在临时 config、
+runtime、data 上运行，不发真实邮件；浏览器 smoke 同样应使用 scratch config。
+文档、路径和 Getting Started 的结构/命令检查见
+[documentation test](../tests/test-documentation.ps1)。
+自动契约检查不能证明真实 Agent 会遵守语义，也不能证明外部任务已启用。
+归档冲突、INDEX 刷新、ISO 周补跑、无发送 reminder 预览的语义应按 prompt 人工复核。
+
+## 历史与记录
+
+[设计参考](../设计参考/README.md) 明确为历史，不是当前任务、时间或模型的 authority。
+保留少量平台快照和有复核价值的 acceptance 材料；已无 working-tree 用途的旧 Issue
+规格、一次性报告、旧 cron 版本依赖 Git history，不另建巨大 archive。
+`run-reports/SKILL.md` 保留兼容路径（外部 consumer 未能排除），不是 Daily 入口。
+用户未跟踪草稿属于用户，不属于本仓库发布内容。

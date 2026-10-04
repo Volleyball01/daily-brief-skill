@@ -393,47 +393,48 @@ try {
     Assert-True ($prompt -match 'stale.*不入选|不入选.*stale') "Prompt must define stale recency class."
     Assert-True ($prompt -match '页面今天发布.*回顾旧事件|不得自动归为 current') "Prompt must not auto-classify recap pages as current."
 
-    $skill = Get-Content -LiteralPath $skillPath -Raw -Encoding UTF8
-    Assert-True ($skill -match "429") "Skill must define 429 skip behavior."
-    Assert-True ($skill -match "Do not run new searches") "Skill must forbid searches during self-check."
-    Assert-True ($skill -match "Do not launch subagents") "Skill must forbid subagents during self-check."
-    Assert-True ($skill -match "## Deep Reading") "Skill must define Deep Reading independently from News."
-    Assert-True ($skill -match "今日暂无合适的深度阅读推荐") "Skill must allow an explicit no-recommendation result."
+    # Test the routed daily policy and artifact authority, not its former SKILL prose location.
+    $skill = (Get-Content -LiteralPath $skillPath -Raw -Encoding UTF8) + (Get-Content -LiteralPath (Join-Path $repoRoot "docs/daily-content-policy.md") -Raw -Encoding UTF8) + (Get-Content -LiteralPath (Join-Path $repoRoot "docs/four-stage-runtime-design.md") -Raw -Encoding UTF8) + (Get-Content -LiteralPath (Join-Path $repoRoot "docs/knowledge-weather-deep-reading.md") -Raw -Encoding UTF8)
+    Assert-True ($skill -match "429") "Routed daily contract must define 429 skip behavior."
+    Assert-True ($skill -match "Do not run new searches") "Routed daily contract must forbid searches during self-check."
+    Assert-True ($skill -match "Do not launch subagents") "Routed daily contract must forbid subagents during self-check."
+    Assert-True ($skill -match "## Deep Reading") "Routed daily contract must define Deep Reading independently from News."
+    Assert-True ($skill -match "今日暂无合适的深度阅读推荐") "Routed daily contract must allow an explicit no-recommendation result."
 
     # Phase guardrails and new Deep Reading rules
-    Assert-True ($skill -match 'Phase Guardrails') "Skill must contain Phase Guardrails section."
-    Assert-True ($skill -match 'run_started_at') "Skill must mention run_started_at."
-    Assert-True ($skill -match 'elapsed_seconds') "Skill must mention elapsed_seconds."
-    Assert-True ($skill -match 'deep_reading\.count_min` is 0, zero recommendations is a valid outcome') "Skill must state that count_min 0 makes zero DR valid (without restating the value)."
-    Assert-True ($skill -match 'knowledge/deep_reading\.jsonl') "Skill must use knowledge jsonl for dedup."
-    Assert-True ($skill -match 'Stop immediately after finding') "Skill must stop DR immediately after count_target is met."
-    Assert-True ($skill -match 'weather\.jsonl') "Skill must mention weather.jsonl."
+    Assert-True ($skill -match 'Phase Guardrails') "Routed daily contract must contain Phase Guardrails section."
+    Assert-True ($skill -match 'run_started_at') "Routed daily contract must mention run_started_at."
+    Assert-True ($skill -match 'elapsed_seconds') "Routed daily contract must mention elapsed_seconds."
+    Assert-True ($skill -match 'deep_reading\.count_min` is 0, zero recommendations is a valid outcome') "Routed daily contract must state that count_min 0 makes zero DR valid (without restating the value)."
+    Assert-True ($skill -match 'knowledge/deep_reading\.jsonl') "Routed daily contract must use knowledge jsonl for dedup."
+    Assert-True ($skill -match 'Stop immediately after finding') "Routed daily contract must stop DR immediately after count_target is met."
+    Assert-True ($skill -match 'weather\.jsonl') "Routed daily contract must mention weather.jsonl."
 
     # New agent roles
-    Assert-True ($skill -match '### Roles' -and $skill -match 'decided by the scheduled tasks the user creates on their own Agent platform') "Skill must define stages by role and leave the executor to the platform tasks."
-    Assert-True ($skill -match 'Routine daily reviewer: none') "Skill must remove routine reviewer."
-    Assert-True ($skill -match 'Writing mode follows `writer_pipeline\.mode`') "Skill must make writing mode config-driven."
-    Assert-True ($skill -match 'In `inline` mode, the controller writes') "Skill must define inline writing mode."
-    Assert-True ($skill -match 'In `pipeline` mode') "Skill must define pipeline writer mode."
-    Assert-True ($skill -match 'controller self-writing') "Skill must define controller self-writing."
+    Assert-True ($skill -match '### Roles' -and $skill -match 'decided by the scheduled tasks the user creates on their own Agent platform') "Routed daily contract must define stages by role and leave the executor to the platform tasks."
+    Assert-True ($skill -match 'Routine daily reviewer: none') "Routed daily contract must remove routine reviewer."
+    Assert-True ($skill -match 'Writing mode follows `writer_pipeline\.mode`') "Routed daily contract must make writing mode config-driven."
+    Assert-True ($skill -match 'In `inline` mode, the controller writes') "Routed daily contract must define inline writing mode."
+    Assert-True ($skill -match 'In `pipeline` mode') "Routed daily contract must define pipeline writer mode."
+    Assert-True ($skill -match 'controller self-writing') "Routed daily contract must define controller self-writing."
     Assert-True ($skill -notmatch 'Agent A|Agent B|Agent C|agent-a|agent-c|minimax|WorkBuddy|HanaAgent') "Skill (Core contract) must not bind roles to a specific Agent or platform."
-    Assert-True ($skill -notmatch 'GPT-5\.x') "Skill must not reference old GPT-5.x reservation."
-    Assert-True ($skill -notmatch 'agent-a as a reviewer') "Skill must not require agent-a as reviewer."
+    Assert-True ($skill -notmatch 'GPT-5\.x') "Routed daily contract must not reference old GPT-5.x reservation."
+    Assert-True ($skill -notmatch 'agent-a as a reviewer') "Routed daily contract must not require agent-a as reviewer."
 
     # New gate logic
-    Assert-True ($skill -match 'hard gate') "Skill must define validator as hard gate."
-    Assert-True ($skill -match 'P0/P1 self-check') "Skill must define P0/P1 self-check."
-    Assert-True ($skill -notmatch 'Formal delivery requires both validator `PASS` and MiniMax reviewer `PASS`') "Skill must not require both gates."
-    Assert-True ($skill -match 'Polish complete \+ self-check PASS') "Skill must allow send after polish and self-check pass."
+    Assert-True ($skill -match 'hard gate') "Routed daily contract must define validator as hard gate."
+    Assert-True ($skill -match 'P0/P1 self-check') "Routed daily contract must define P0/P1 self-check."
+    Assert-True ($skill -notmatch 'Formal delivery requires both validator `PASS` and MiniMax reviewer `PASS`') "Routed daily contract must not require both gates."
+    Assert-True ($skill -match 'Polish complete \+ self-check PASS') "Routed daily contract must allow send after polish and self-check pass."
 
     # Waiting strategy
-    Assert-True ($skill -match 'wait passively for the platform''s subagent completion notification') "Skill must specify passive fallback waiting."
-    Assert-True ($skill -match "do not check status repeatedly") "Skill must forbid repeated status checks."
-    Assert-True ($skill -match "explicit timeout") "Skill must require explicit timeout before status checks."
+    Assert-True ($skill -match 'wait passively for the platform''s subagent completion notification') "Routed daily contract must specify passive fallback waiting."
+    Assert-True ($skill -match "do not check status repeatedly") "Routed daily contract must forbid repeated status checks."
+    Assert-True ($skill -match "explicit timeout") "Routed daily contract must require explicit timeout before status checks."
 
     # Status tracking
-    Assert-True ($skill -match "status JSON") "Skill must mention status JSON file."
-    Assert-True ($skill -match "recovery-policy\.md") "Skill must mention recovery-policy.md."
+    Assert-True ($skill -match "status JSON") "Routed daily contract must mention status JSON file."
+    Assert-True ($skill -match "recovery-policy\.md") "Routed daily contract must mention recovery-policy.md."
 
     # Weekly recap assertions
     $weeklyRecapPath = Join-Path $repoRoot "prompt\weekly-recap.md"
@@ -488,20 +489,14 @@ try {
 
     # Preserved existing rules
     Assert-True (-not ($config.reviewer.PSObject.Properties.Name -contains "audit_skills")) "Audit skills must be removed from active config (no hardcoded model references)."
-    Assert-True ($skill -match "reviewer-checklist") "Skill must keep reviewer-checklist.md compatibility reference."
-    Assert-True ($skill -match "For the current run/date") "Skill must scope the single-artifact rule to the current run/date."
-    Assert-True ($skill -match "Do not delete, archive, rename, or modify briefs or reports from other dates") "Skill must protect briefs from other dates."
-    Assert-True ($skill -match "unresolved validator failure") "Skill must include unresolved validator failure."
-    Assert-True ($skill -match "SELF_CHECK") "Skill must keep reviewer_status compatibility."
-    Assert-True ($skill -match "validator_pass_controller_self_check_pass") "Skill must use the controller self-check delivery reason."
-    Assert-True ($skill -match "only when running manually, in dry-run or debug mode") "Skill must limit run summary to manual/dry-run/debug/failure."
-    Assert-True ($skill -match "正式简报未通过自动发送门禁") "Skill must use the new failure email body."
-
-    # New: model core upgrade assertions (historical design doc)
-    $modelCorePath = Join-Path $repoRoot "docs\model-core-upgrade-design.md"
-    Assert-True (Test-Path -LiteralPath $modelCorePath) "model-core-upgrade-design.md must exist."
-    $modelCore = Get-Content -LiteralPath $modelCorePath -Raw -Encoding UTF8
-    Assert-True ($modelCore -match '历史设计记录|source of truth') "Model core doc must state it is historical and not current source of truth."
+    Assert-True ($skill -match "reviewer-checklist") "Routed daily contract must keep reviewer-checklist.md compatibility reference."
+    Assert-True ($skill -match "For the current run/date") "Routed daily contract must scope the single-artifact rule to the current run/date."
+    Assert-True ($skill -match "Do not delete, archive, rename, or modify briefs or reports from other dates") "Routed daily contract must protect briefs from other dates."
+    Assert-True ($skill -match "unresolved validator failure") "Routed daily contract must include unresolved validator failure."
+    Assert-True ($skill -match "SELF_CHECK") "Routed daily contract must keep reviewer_status compatibility."
+    Assert-True ($skill -match "validator_pass_controller_self_check_pass") "Routed daily contract must use the controller self-check delivery reason."
+    Assert-True ($skill -match "only when running manually, in dry-run or debug mode") "Routed daily contract must limit run summary to manual/dry-run/debug/failure."
+    Assert-True ($skill -match "正式简报未通过自动发送门禁") "Routed daily contract must use the new failure email body."
 
     $writerContractPath = Join-Path $repoRoot "docs\writer-worker-contract.md"
     Assert-True (Test-Path -LiteralPath $writerContractPath) "writer-worker-contract.md must exist."
@@ -511,27 +506,27 @@ try {
     Assert-True ($writerContract -match '你不会发送通知或邮件') "Writer contract must forbid sending notifications."
 
     # New: Tri-lingual first round, supplement queries, two-stage sorting, replacement, expansion in SKILL.md
-    Assert-True ($skill -match 'Tri.Lingual First Round|三语首轮') "SKILL.md must define tri-lingual first round."
-    Assert-True ($skill -match 'ja.*zh.*en|三种语言') "SKILL.md must mention ja/zh/en language coverage."
-    Assert-True ($skill -match 'Pre.Verification Rough Sort|核验前粗排') "SKILL.md must define pre-verification rough sort."
-    Assert-True ($skill -match 'Conditional Supplement Queries|条件补充') "SKILL.md must define conditional supplement queries."
-    Assert-True ($skill -match 'At most `news\.supplement_queries\.max_queries` supplement queries') "SKILL.md must cap supplement queries by the configured key."
-    Assert-True ($skill -match 'Post.Verification Formal Ranking|核验后正式排序') "SKILL.md must define post-verification formal ranking."
-    Assert-True ($skill -match 'Limited lookahead|有限前瞻|post_target_lookahead') "SKILL.md must define limited lookahead after target."
-    Assert-True ($skill -match 'Replace by default|替换最低|replace_lowest') "SKILL.md must define default replacement (not append)."
-    Assert-True ($skill -match 'Exceptional expansion|扩容|5-6') "SKILL.md must define exceptional expansion path."
-    Assert-True ($skill -match 'region_gap.*alone is insufficient|地区缺口不能') "SKILL.md must state region_gap alone does not trigger expansion."
-    Assert-True ($skill -match 'latest_substantive_update_at|实质性') "SKILL.md must use latest substantive update for timeliness."
-    Assert-True ($skill -match 'current_hours` = `current`') "SKILL.md must define the current timeliness class from config."
-    Assert-True ($skill -match 'recent_hours` = `recent`') "SKILL.md must define the recent timeliness class from config."
-    Assert-True ($skill -match 'over `recent_hours` without new development = `stale`') "SKILL.md must define the stale timeliness class from config."
-    Assert-True ($skill -match 'published today.*recaps old|not automatically.*current') "SKILL.md must not auto-classify recap pages as current."
-    Assert-True ($skill -match 'event.*dedup|event.*cluster|按事件去重') "SKILL.md must deduplicate by event, not URL."
+    Assert-True ($skill -match 'Tri.Lingual First Round|三语首轮') "Routed daily policy must define tri-lingual first round."
+    Assert-True ($skill -match 'ja.*zh.*en|三种语言') "Routed daily policy must mention ja/zh/en language coverage."
+    Assert-True ($skill -match 'Pre.Verification Rough Sort|核验前粗排') "Routed daily policy must define pre-verification rough sort."
+    Assert-True ($skill -match 'Conditional Supplement Queries|条件补充') "Routed daily policy must define conditional supplement queries."
+    Assert-True ($skill -match 'At most `news\.supplement_queries\.max_queries` supplement queries') "Routed daily policy must cap supplement queries by the configured key."
+    Assert-True ($skill -match 'Post.Verification Formal Ranking|核验后正式排序') "Routed daily policy must define post-verification formal ranking."
+    Assert-True ($skill -match 'Limited lookahead|有限前瞻|post_target_lookahead') "Routed daily policy must define limited lookahead after target."
+    Assert-True ($skill -match 'Replace by default|替换最低|replace_lowest') "Routed daily policy must define default replacement (not append)."
+    Assert-True ($skill -match 'Exceptional expansion|扩容|5-6') "Routed daily policy must define exceptional expansion path."
+    Assert-True ($skill -match 'region_gap.*alone is insufficient|地区缺口不能') "Routed daily policy must state region_gap alone does not trigger expansion."
+    Assert-True ($skill -match 'latest_substantive_update_at|实质性') "Routed daily policy must use latest substantive update for timeliness."
+    Assert-True ($skill -match 'current_hours` = `current`') "Routed daily policy must define the current timeliness class from config."
+    Assert-True ($skill -match 'recent_hours` = `recent`') "Routed daily policy must define the recent timeliness class from config."
+    Assert-True ($skill -match 'over `recent_hours` without new development = `stale`') "Routed daily policy must define the stale timeliness class from config."
+    Assert-True ($skill -match 'published today.*recaps old|not automatically.*current') "Routed daily policy must not auto-classify recap pages as current."
+    Assert-True ($skill -match 'event.*dedup|event.*cluster|按事件去重') "Routed daily policy must deduplicate by event, not URL."
 
     # New: recovery writes SKIPPED not PASS for self_check_status
     Assert-True ($skill -match 'self_check_status.*SKIPPED') "SKILL.md recovery must write SKIPPED not PASS for self-check."
     Assert-True ($skill -match 'SKIPPED.*never.*PASS') "SKILL.md recovery must explicitly say never PASS."
-    Assert-True ($skill -match "\.tmp-") "Skill must define .tmp- prefix for temporary drafts."
+    Assert-True ($skill -match "\.tmp-") "Routed daily contract must define .tmp- prefix for temporary drafts."
 
     $callGuide = Get-Content -LiteralPath $callGuidePath -Raw -Encoding UTF8
     Assert-True ($callGuide -match "-ExpectedDate") "Call guide must use -ExpectedDate."
@@ -1340,7 +1335,7 @@ try {
     Assert-True ($dailyRuntime -match 'delivery_reason=validator_pass_controller_self_check_pass') "daily-runtime must write approved delivery_reason for send-if-ready whitelist."
     Assert-True ($dailyRuntime -match '今日寄语.*中文') "daily-runtime must require Chinese for today's message."
     Assert-True ($dailyRuntime -match '失败.*降级') "daily-runtime must define failure degradation."
-    Assert-True ($dailyRuntime.Length -lt (Get-Content -LiteralPath $skillPath -Raw -Encoding UTF8).Length) "daily-runtime must be shorter than SKILL.md."
+    Assert-True ($dailyRuntime.Length -lt $skill.Length) "legacy daily-runtime must remain a compact entry compared with routed daily contracts."
     Assert-True ($dailyRuntime -match '四阶段') "daily-runtime.md must mention four-stage design."
 
     # daily-brief.config.json existence and content

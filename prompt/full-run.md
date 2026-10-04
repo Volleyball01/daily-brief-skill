@@ -10,7 +10,7 @@
 
 ## 2. 开始前
 
-1. 读取 `SKILL.md`（Core 契约：时间、来源、门禁、状态语义、失败策略）。
+1. 读取 `SKILL.md`（路由与不变量）及 `docs/daily-content-policy.md`（时间、来源、门禁与失败政策）；状态字段见 `docs/four-stage-runtime-design.md`。
 2. 解析本机路径（`<skill_root>` = `SKILL.md` 所在目录）：
    ```powershell
    pwsh -NoProfile -File "<skill_root>/scripts/resolve-runtime.ps1" -Stage writer
@@ -35,7 +35,7 @@
 
 - 正式简报发送成功（`email_sent=true`）→ 结束。
 - `send-if-ready.ps1` 输出 `DELIVERY_DISABLED_BY_CONFIG`（exit 3，`send_if_ready.enabled=false`）→ 用户选择不自动发送，正常结束，不重试、不改状态。
-- validator 修复一次后仍 FAIL，或自检发现 P0/P1 → 按 `SKILL.md` Failure Policy 生成故障报告，不发送，结束。
+- validator 修复一次后仍 FAIL，或自检发现 P0/P1 → 按 `docs/daily-content-policy.md` Failure Policy 生成故障报告，不发送，结束。
 - 第二次 429 / 来源严重不足 → 按 throttle 规则停止新采集，用已核验材料完成；不足以成稿时不发送。
 - 发送层失败（工具 / SMTP）→ 保持 `SENDABLE` / `delivery_allowed=true` / `email_sent=false` 并记录 `error`，结束，留给兜底检查补发。
 
@@ -43,5 +43,5 @@
 
 - 不修改 config、定时任务、`runtime.local.json` 或其他日期的文件。
 - 不启动阻塞式审稿子代理；不绕过 validator 或自检。
-- 不自行推断 config 里没有的时间预算（见 `SKILL.md` No Invented Time Budgets）。
-- 普通成功运行不需要输出总结；失败或手动运行时按 `SKILL.md` Run Summary 简短说明。
+- 不自行推断 config 里没有的时间预算（见 `docs/daily-content-policy.md` No Invented Time Budgets）。
+- 普通成功运行不需要输出总结；失败或手动运行时按 `docs/daily-content-policy.md` Run Summary 简短说明。

@@ -102,7 +102,7 @@ try {
 
     # ===================================================================
     Write-Output "[3] no prompt / contract doc / script restates a production value"
-    $promptFiles = @("prompt/collector-runtime.md", "prompt/writer-sender-runtime.md", "prompt/gpt-supervisor-runtime.md", "prompt/recovery-policy.md", "prompt/full-run.md", "docs/deployment-modes.md", "prompt/daily-runtime.md", "prompt/prompt.md", "prompt/reviewer-checklist.md", "SKILL.md", "docs/four-stage-runtime-design.md", "scripts/调用方式.md")
+    $promptFiles = @("prompt/collector-runtime.md", "prompt/writer-sender-runtime.md", "prompt/gpt-supervisor-runtime.md", "prompt/recovery-policy.md", "prompt/full-run.md", "docs/deployment-modes.md", "prompt/daily-runtime.md", "prompt/prompt.md", "prompt/reviewer-checklist.md", "SKILL.md", "docs/daily-content-policy.md", "docs/four-stage-runtime-design.md", "scripts/调用方式.md")
     $scriptFiles = @("scripts/send-if-ready.ps1", "scripts/recover-daily-brief.ps1", "scripts/switch-profile.ps1", "scripts/settings/settings-server.ps1", "scripts/settings/app.js", "scripts/settings/engine.js", "scripts/settings/handoff.js", "scripts/settings/doctor-view.js")
     $texts = @{}
     foreach ($f in $promptFiles + $scriptFiles) { $texts[$f] = [IO.File]::ReadAllText((Join-Path $repoRoot $f), $utf8NoBom) }
