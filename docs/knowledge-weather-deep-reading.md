@@ -2,7 +2,7 @@
 
 ## 概述
 
-为降低 08:00 日报主任务的去重成本，将天气和深度阅读的历史记录沉淀为轻量 JSONL 文件，由周报任务在生成周报时一并追加。
+为降低日报主任务的去重成本，将天气和深度阅读的历史记录沉淀为轻量 JSONL 文件，由周报任务在生成周报时一并追加。
 
 **原则**：
 - append-only：只追加，不重写；去重由 `scripts/append-knowledge.ps1` 按 kind 的去重键完成（权威实现，本文件字段说明以脚本实际行为为准）
@@ -77,8 +77,8 @@
 
 | 内容 | 路径 |
 |------|------|
-| 天气日志（live） | `<runtime.output.root>/knowledge/weather.jsonl` |
-| 深度阅读日志（live） | `<runtime.output.root>/knowledge/deep_reading.jsonl` |
+| 天气日志（live） | `<runtime.knowledge.root>/weather.jsonl` |
+| 深度阅读日志（live） | `<runtime.knowledge.root>/deep_reading.jsonl` |
 | Schema 定义（本文件） | `docs/knowledge-weather-deep-reading.md` |
 | 示例数据 | `examples/weather.example.jsonl` |
 | 示例数据 | `examples/deep_reading.example.jsonl` |

@@ -6,7 +6,7 @@
 
 ## 概述
 
-月报（studio_job_67）生成月度回顾 Markdown 后，将跨周综合判断沉淀为二阶知识，写入独立文件 `knowledge/monthly_knowledge.jsonl`。
+月报（`prompt/monthly-recap.md`）生成月度回顾 Markdown 后，将跨周综合判断沉淀为二阶知识，写入独立文件 `knowledge/monthly_knowledge.jsonl`。
 
 ### 一阶 vs 二阶
 
@@ -20,7 +20,7 @@
 
 ## Schema
 
-每条记录为一行合法 JSON，写入 `<runtime.output.root>/knowledge/monthly_knowledge.jsonl`。
+每条记录为一行合法 JSON，写入 `<runtime.knowledge.monthly_index>`。
 
 ### 必填字段
 
@@ -74,7 +74,7 @@
 
 ## 写入协议
 
-月报 agent 在生成月度回顾 Markdown 后，将符合硬约束的二阶知识记录直接追加到 `<runtime.output.root>/knowledge/monthly_knowledge.jsonl`。不设候选或 pending 步骤。
+月报 agent 在生成月度回顾 Markdown 后，将符合硬约束的二阶知识记录直接追加到 `<runtime.knowledge.monthly_index>`。不设候选或 pending 步骤。
 
 这是月报自己的知识库，写入属于权限内操作。禁止写入 `knowledge/events.jsonl`（该文件由周报独占）。
 

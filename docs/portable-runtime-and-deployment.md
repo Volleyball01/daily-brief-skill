@@ -1,9 +1,9 @@
 # Portable runtime and deployment
 
 Stable architecture of how Daily Brief finds its machine state, checks its
-environment and reads user preferences. GitHub Issue #37 is the living
+environment and reads user preferences. GitHub issues track the
 roadmap; this document records the contracts that are implemented. README is
-the user entry, `SKILL.md` the run contract for Agents.
+the user entry, `SKILL.md` Agent routing and invariants; setup is in `docs/getting-started.md`.
 
 ## 1. Layers
 
@@ -197,6 +197,22 @@ daily run.
 
 ## 5. Config authority
 
+### Reminder readiness limitation
+
+Resolver stages `sender`, `reminder` and `all` require a visible email tool;
+other stages can resolve without it. Reminder email is independent of Daily
+formal delivery. The current Doctor email check follows only
+`send_if_ready.enabled`, so Daily auto-send off can report `not_needed` even
+when an enabled recap uses reminder. Doctor alone does not establish reminder
+readiness. When any recap uses `trigger=reminder`, also require:
+
+```powershell
+pwsh -NoProfile -File "<skill_root>/scripts/resolve-runtime.ps1" -Stage reminder
+```
+
+This is a configuration/visibility check, not a mail delivery test. Even reminder
+preview requires it. Issue #43 documents this limitation without changing Doctor.
+
 A user preference or run parameter has exactly one source: config.
 
 ```text
@@ -218,6 +234,7 @@ the key.
 | Deep Reading | `deep_reading.enabled` / `count_min` / `count_target` / `count_max` / `freshness_days` / `dedupe_days` |
 | Delivery | `send_if_ready.enabled` (automatic delivery), `email.subject_format` |
 | Schedule | `schedule.collector` / `writer_sender` / `supervisor` / `recovery`, `recovery.enabled` (brief only) |
+| Recap | `recap.weekly` / `monthly` / `archive`: enabled, trigger, schedule; see `docs/config-settings-v2.md` |
 | Run parameters (`user_facing=false`) | `news.initial_query_limit` / `query_limit` / `candidate_limit`, `news.supplement_queries.max_queries`, `news.selection_policy.post_target_lookahead_limit` |
 
 Enforcement:

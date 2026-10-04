@@ -2,7 +2,7 @@
 
 ## 概述
 
-knowledge index 是 Issue #6 的 Phase 4。目的：为周报/月报中的跨期主题提供一个极简的、可追加的事件日志。
+knowledge index 是周回顾的一阶事件日志。目的：为周报/月报中的跨期主题提供一个极简的、可追加的事件日志。
 
 **MVP 原则**：
 - append-only：只追加，不重写
@@ -37,16 +37,17 @@ knowledge index 是 Issue #6 的 Phase 4。目的：为周报/月报中的跨期
 | `source_file` | string | 来源周报/月报文件名 |
 | `tags` | array of string | 标签列表（2-4 个） |
 
-## 使用前提
+## 当前写入边界
 
-- 需先有 `build-weekly-recap` 和 `build-monthly-recap` 脚本（本 PR 不包含，后续实现）
-- 脚本在生成周报/月报后，在最后追加 1-3 条 events 到 `knowledge/events.jsonl`
-- `knowledge/` 目录首次运行时由脚本创建
-
+- `prompt/weekly-runtime.md` 读取 `prompt/weekly-recap.md`，生成周回顾后通过
+  `scripts/append-knowledge.ps1` 追加一阶 events。
+- Daily 可读索引做去重，但不追加。Monthly 不写 events，使用独立二阶知识文件。
+- 字段表保留现存 schema 的兼容范围，当前 writer 权限由 execution prompt 决定；
+  不因整理文档改变 schema。回顾由 Agent 依 prompt 生成，不需要额外生成脚本。
 ## 文件位置
 
 | 内容 | 路径 |
 |------|------|
-| 事件日志（live） | `<runtime.output.root>/knowledge/events.jsonl` |
+| 事件日志（live） | `<runtime.knowledge.events_index>` |
 | Schema 定义（本文件） | `docs/knowledge-index-mvp.md` |
 | 示例数据 | `examples/events.example.jsonl` |

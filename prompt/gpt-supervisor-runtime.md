@@ -1,5 +1,7 @@
 # gpt-supervisor-runtime.md
 
+共享日常质量规则见 `docs/daily-content-policy.md`；运行前读取本阶段适用的研究/写作/门禁章节，参数仍只从 canonical config 读取。
+
 > 用途：最终智能兜底监督阶段（Stage 3），按 config `schedule.supervisor`（config 时区）运行。
 > 本文件不是默认主任务，也不要求每天介入。Stage 3 先判断当天是否已经成功；
 > 只有存在未完成、失败或不可信产物时才进入 rescue，并在不降低事实可靠性与

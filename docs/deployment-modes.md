@@ -28,13 +28,13 @@ scheduled tasks on the Agent platform, nothing in this repository.
 |---|---|---|
 | Entry | `prompt/full-run.md` at `schedule.collector` | four prompts at `schedule.*` |
 | Suits | a capable model that can hold the whole day in one session | cheaper models, strict automation, platforms with short task limits |
-| Scheduled tasks | 1 (+ recommended recovery at `schedule.recovery`) | 4 |
+| Scheduled tasks | 1 (+ recommended recovery at `schedule.recovery`) | 2 required + recommended Supervisor / Recovery |
 | Failure handling | the run stops at a defined state; recovery (and, if deployed, Supervisor) take over | each stage hands over through evidence / status |
 | Reference status | supported contract, not yet run in production | the Windows reference deployment |
 
 ## 2. Four-stage contract
 
-Each stage is a separate task with explicit input, output and stop
+Collector and Writer/Sender are required; Supervisor and Recovery are recommended optional. Each deployed stage is a separate task with explicit input, output and stop
 condition, so a low-cost model never has to infer the overall workflow.
 
 | Stage (time key) | Prompt | Input | Output | Stops when | Validation |
@@ -79,7 +79,7 @@ control or vendor adapter, and the texts name no Agent product.
 | Diagnose / fix one Doctor finding | 工程状态, per check | check id / status / state / summary / next step / facts, process context |
 | Diagnose the whole environment | 工程状态, 部署与 Agent | every non-ok Doctor check |
 | First deployment (either mode) | 部署与 Agent | platform, profile, schedule, chosen mode |
-| Sync scheduled tasks after a schedule change | after saving, 部署与 Agent | old and new `schedule.*`, timezone |
+| Sync scheduled tasks after a schedule change | after saving, 部署与 Agent | changed old/new `schedule.*` and `recap.*` (enabled, trigger, schedule), timezone |
 | Adapt to a non-Windows / unverified system | 部署与 Agent | platform facts from the Doctor |
 
 Every request carries the same guard rails: read the repository contracts
@@ -110,3 +110,49 @@ adaptation request asks the user's Agent to:
 5. state explicitly which capabilities remain unverified or unavailable on
    that system. The repository does not claim support for a platform until it
    has been verified on a real machine.
+
+## 7. Weekly / Monthly / Archive handoff
+
+The first deployment request is Daily-focused. Review and synchronize long-term
+tasks separately through Settings 定期回顾 / 同步定时任务. Config is desired state:
+`recap.*.enabled`, `trigger`, `schedule` in canonical timezone. Actual platform
+tasks and execution logs must be inspected; unavailable access means unknown.
+
+| Config | Platform entry |
+|---|---|
+| weekly scheduled | `prompt/weekly-runtime.md` |
+| monthly scheduled | `prompt/monthly-recap.md` |
+| archive scheduled | `prompt/monthly-archive.md` |
+| any reminder | `prompt/recap-reminder.md` + task weekly/monthly/archive |
+| disabled | pause/delete its platform entry after authorization; manual runs also exit |
+
+Keep one task per recap. Changing trigger replaces the old entry, never leaves
+both a reminder and scheduled execution active. Handoff shows changed old/new
+values; unchanged values are not presented as changes. First inspect actual
+state, review the concrete changes, then apply when authorized and read back.
+Task text references the prompt and config, never duplicates time, timezone,
+email, data paths or execution rules. Do not update real schedules as a side
+effect of repository maintenance. Settings itself does not perform integration.
+
+Monthly deadline exists only when monthly and archive are enabled and both
+scheduled (absence defaults to scheduled), derived as archive time minus 10
+minutes; write-time checks remain in the monthly prompt. Reminder/disabled
+archive removes it. Archived-month fallback, conflict handling, INDEX refresh,
+archive idempotency and ISO-week backfill are execution prompt contracts.
+
+For reminder readiness, run `resolve-runtime.ps1 -Stage reminder` before preview
+or deployment; Doctor's current email check follows Daily auto-send only.
+Preview is prompt-level steps 1–4, no sending. Reminder has its own direct email
+contract and is not controlled by `send_if_ready.enabled` for formal Daily mail.
+
+## 8. Repository / machine / platform evidence
+
+Repository controls source, schemas, prompts and intended configuration. Machine
+authority controls data/tool locations. Platform controls live tasks, executor,
+model routing, job ids, enabled state and run logs; produced evidence/status/
+brief files establish what work was saved, not necessarily email arrival.
+A source update does not prove deployment. A recreated job id alone is not a
+failure: compare time, timezone, entry, enabled state and artifacts. Classify
+expected runtime drift, stale reference snapshots and true contract mismatches
+before considering a change. Historical snapshots remain reference only;
+updating them and synchronizing actual tasks are separate explicit actions.

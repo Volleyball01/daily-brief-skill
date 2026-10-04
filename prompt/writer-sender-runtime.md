@@ -1,5 +1,7 @@
 # writer-sender-runtime.md
 
+共享日常质量规则见 `docs/daily-content-policy.md`；运行前读取本阶段适用的研究/写作/门禁章节，参数仍只从 canonical config 读取。
+
 > 用途：每日早间简报写作与发送阶段（Stage 2），按 config `schedule.writer_sender`（config 时区）运行。
 > 本文件供 Writer/Sender cron job 使用。正常路径仅从证据文件恢复内容并发送；
 > 当 evidence 存在**局部缺陷**时，执行一次有界局部修复（bounded local repair）。
