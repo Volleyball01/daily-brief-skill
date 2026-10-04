@@ -647,7 +647,7 @@ Field semantics:
 - `self_check_status`: `PASS` / `FAIL` / `SKIPPED`.
 - `gate_status`: `PENDING` / `SENDABLE` / `BLOCKED`.
 - `delivery_allowed`: final gate decision. `true` only when all content gates pass. It expresses **content approval only** — never a guarantee that SMTP / shell / tool execution will succeed. Once `true` with `gate_status=SENDABLE`, a transport or tool failure must not reset it to `false`; keep `email_sent=false` and record `error` so a later stage can resend (see `docs/daily-content-policy.md`).
-- `delivery_reason`: descriptive string, e.g. `validator_pass_controller_self_check_pass`.
+- `delivery_reason`: descriptive diagnostic string, e.g. `validator_pass_controller_self_check_pass`; kept as a diagnostic, never a control-flow enum.
 - `sent_at`: ISO timestamp when email was sent (null if not sent).
 - `throttle_triggered`: true if any throttle action (pause, degrade, stop) was taken during source collection.
 - `degraded_mode`: true if the task entered degraded mode (429-triggered budget reduction or stop).
@@ -664,7 +664,6 @@ Field semantics:
 - `blocked_reason`: diagnostic reason for the `BLOCKED` state.
 - `post_write_check`: `PASS` / `NONE`. Result of the post-write mechanical check (`scripts/test-brief-written.ps1`).
 - `manual_review_required`: `true` / `false`. If `true`, the run needs human review; `send-if-ready.ps1` refuses to send until cleared.
-- `delivery_reason`: descriptive diagnostic string, e.g. `validator_pass_controller_self_check_pass`; kept as a diagnostic, never a control-flow enum.
 
 
 ### Mechanical recovery status
