@@ -14,6 +14,7 @@
 | [Stage artifacts](four-stage-runtime-design.md) | Evidence/status schema 与阶段边界 |
 | [Style policy](brief-style-policy.md) | 中文文风与 Polish Pass |
 | [Monthly overview](monthly-recap-design.md) | Monthly/Archive 当前边界，路由执行 prompt |
+| [Knowledge schema](knowledge-schema.md) | knowledge JSONL 的执行 authority、schema gate、历史迁移 |
 | [Events schema](knowledge-index-mvp.md) | 一阶事件 JSONL；不改变现存 schema |
 | [Weather/Reading schema](knowledge-weather-deep-reading.md) | 天气与阅读 JSONL |
 | [Monthly knowledge](monthly-knowledge-design.md) | 二阶月度知识 JSONL |
@@ -23,6 +24,7 @@
 
 真正的 task execution authority 是 [SKILL 路由的 prompt](../SKILL.md#task-routing)，
 包括独立 `recap-reminder.md`。Schema 由上述 schema 文档与现有 validators 共同约束；
+knowledge JSONL 以 `scripts/lib/knowledge-schema.ps1` 为唯一执行 authority。
 说明文档不另写一套执行算法。数值偏好只由 config 给出。
 
 ## 开发与验证

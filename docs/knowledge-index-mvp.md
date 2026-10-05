@@ -6,7 +6,7 @@ knowledge index 是周回顾的一阶事件日志。目的：为周报/月报中
 
 **MVP 原则**：
 - append-only：只追加，不重写
-- 去重：追加前按 `period` + `source_file` + `topic` 检查已有记录，重复则跳过
+- 去重：追加前按 `period` + `source_file` + `topic` 检查已有记录，内容完全相同则跳过，内容不同则报告 `duplicate_key_conflict` 并整批拒绝
 - 不做向量检索
 - 不做全文索引
 - 不自动清理（后续可选）
@@ -36,6 +36,11 @@ knowledge index 是周回顾的一阶事件日志。目的：为周报/月报中
 | `why_it_matters` | string | 为什么值得关注（1-2 句） |
 | `source_file` | string | 来源周报/月报文件名 |
 | `tags` | array of string | 标签列表（2-4 个） |
+
+字段全部必填，不允许其他字段。执行 authority 是 `scripts/lib/knowledge-schema.ps1`
+（见 [knowledge schema](knowledge-schema.md)）：`append-knowledge.ps1` 对新记录做 schema gate，
+脚本只检查格式（`period` 为 `YYYY-Wxx` 或 `YYYY-MM`、`source_file` 为周报/月报文件名、
+`tags` 为非空字符串数组）；条数、字数等写作要求仍由 prompt 约束。
 
 ## 当前写入边界
 

@@ -205,6 +205,18 @@ preview、backup、rollback、idempotency；未知 runtime-only 字段必须人�
 详见 [config migration](config-settings-v2.md#explicit-migration)。机器 runtime 与
 仓库 config 是两个独立迁移，不把兼容 alias 当第二 authority。
 
+旧 knowledge 数据（schema gate 之前写入的历史字段名）：先在数据副本上预览，
+处理到 unresolved=0 后再由用户决定是否 apply（有 unresolved 时 `-Apply` 默认拒绝、不改任何文件）：
+
+```powershell
+pwsh -NoProfile -File "<skill_root>/scripts/migrate-knowledge-schema.ps1" -Dir "<knowledge_copy>"
+pwsh -NoProfile -File "<skill_root>/scripts/migrate-knowledge-schema.ps1" -Dir "<knowledge_copy>" -Apply
+pwsh -NoProfile -File "<skill_root>/scripts/validate-knowledge.ps1" -Dir "<knowledge_copy>"
+```
+
+迁移只做确定性的字段改名与类型规范化，不猜来源，不解释或修改 unresolved 记录；详见
+[knowledge schema](knowledge-schema.md)。
+
 问题入口：runtime → [Doctor/runtime](portable-runtime-and-deployment.md)；
 config → [Settings/validator](config-settings-v2.md)；scheduler →
 [Deployment](deployment-modes.md)；非 Windows → 同文档适配契约。

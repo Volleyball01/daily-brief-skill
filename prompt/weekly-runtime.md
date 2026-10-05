@@ -146,13 +146,15 @@ events——同理，`Kind = events`：
 pwsh -NoProfile -File "<skill_root>\scripts\append-knowledge.ps1" -File "<output_root>\knowledge\events.jsonl" -Kind events -RecordsJsonFile "<tmp_records_json>"
 ```
 
-**去重契约**：由 `append-knowledge.ps1` 自动完成，Agent 不得自己读取历史 jsonl 做手工查重：
+**去重契约**：由 `append-knowledge.ps1` 自动完成，Agent 不得自己读取历史 jsonl 做手工查重（同 key 且内容相同跳过；同 key 内容不同整批拒绝，报告 `duplicate_key_conflict`）：
 
 - weather：`date` + `location`
 - deep_reading：`date` + `url`
 - events：`period` + `source_file` + `topic`
 
-**失败策略**：`append-knowledge.ps1` 任意失败：记录 warning；不影响已经成功写盘的周报 Markdown；不因此删除或回滚 Markdown；不自行绕过脚本手工追加；不因 knowledge 失败重新搜索内容。
+**Schema gate**：记录的 JSON key 与类型以 `weekly-recap.md` 列出的字段为准（执行权威 `scripts/lib/knowledge-schema.ps1`）。`append-knowledge.ps1` 写入前校验每条新记录，任一不合格则整批拒绝、一行都不写，并在错误输出中列出 record 序号与字段。被 schema gate 拒绝时，每个 kind 最多修正一次：只按错误修正字段名/类型/格式，写入新的唯一临时文件（不复用旧文件）后重新调用；不得为通过校验编造日报中没有的内容。第二次仍失败即按下方失败策略处理。同 key 但内容不同（`duplicate_key_conflict`）不属于可修正的格式错误：不重试、不改 key 绕过，直接按失败策略处理并在 warning 中写明冲突 key。
+
+**失败策略**：`append-knowledge.ps1` 任意失败（含上面一次重试后仍被拒绝）：记录 warning；不影响已经成功写盘的周报 Markdown；不因此删除或回滚 Markdown；不自行绕过脚本手工追加；不因 knowledge 失败重新搜索内容。
 
 ## 4. 内容规则
 

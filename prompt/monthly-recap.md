@@ -76,20 +76,23 @@ schedule 是期望的外部触发时刻，不证明外部定时任务已建立�
 
 月报不得写入 `knowledge/events.jsonl`。该文件由周报独占维护，记录一阶事实（"发生了什么"）。
 
-月报沉淀的是二阶知识——跨周综合、结构识别和趋势判断（"这些事情连起来意味着什么"）。最终落库目标为 `<runtime.output.root>/knowledge/monthly_knowledge.jsonl`。月报生成 Markdown 后，将符合硬约束的知识记录直接追加到该文件。
+月报沉淀的是二阶知识——跨周综合、结构识别和趋势判断（"这些事情连起来意味着什么"）。落库目标为 `<runtime.knowledge.monthly_index>`（`monthly_knowledge.jsonl`）。月报 Markdown 写盘成功后，把符合硬约束的记录交给 `append-knowledge.ps1 -Kind monthly` 写入；不设候选或 pending 步骤。
 
 ### 硬约束
 
-每条月报知识记录必须满足：
-- 来源锚定：引用 ≥2 个一阶事件（周报 events.jsonl 中的记录，或不同周次的周报 Markdown 文件）
-- 时间跨度：覆盖范围 ≥14 天
-- 类型标记：`insight`（跨周综合）/ `trend`（趋势判断）/ `watchlist`（后续观察变量）/ `open_question`（开放问题）/ `forecast`（预测）
+每条月报知识记录必须满足（标 * 的由脚本 schema gate 强制，其余由月报 Agent 负责，脚本无法替你判断）：
+- 来源锚定 *：`source_periods` 至少包含 2 个不同周次（`YYYY-Wxx`）的一阶来源（周报 events.jsonl 中的记录，或不同周次的周报 Markdown 文件）
+- 时间跨度 *：覆盖范围 ≥14 天（`span_days` ≥ 14）
+- 类型标记 *：`insight`（跨周综合）/ `trend`（趋势判断）/ `watchlist`（后续观察变量）/ `open_question`（开放问题）/ `forecast`（预测）
 - 结构性增益：说明这条记录比单个周报事件多了什么理解（不是复述，而是连接、转向、弧线或持续变量识别）
 - 禁止把预测写作事实；预测应标注 `type: forecast` 并注明置信度
 
 ### 字段与示例
 
-每条记录为一行合法 JSON，包含以下字段：
+只能使用以下 JSON key（大小写一致），不得改名或增加字段；可选字段没有内容时省略，不写 `null`。字段由 `scripts/lib/knowledge-schema.ps1` 强制校验，说明见 `docs/monthly-knowledge-design.md`。
+
+- 必填：`period`（`YYYY-MM`）、`granularity`（固定 `"month"`）、`type`（上述枚举）、`topic`（2-8 字）、`thesis`、`shifts`（字符串数组，≥1 项）、`source_periods`（字符串数组）、`structural_gain`、`span_days`（整数，不加引号）、`confidence`（`high` / `medium` / `low`）
+- 可选：`carry`、`open`、`source_files`（字符串数组；`source_files` 只写文件名）、`note`（字符串）
 
 ```jsonl
 {"period":"2026-06","granularity":"month","type":"insight","topic":"波斯湾冲突弧线","thesis":"美伊冲突走完从升级到脆弱停火的完整弧线","shifts":["美伊关系从军事对抗转向外交谈判框架"],"carry":["（首月无 carry）"],"open":["7月多哈会谈能否落实海峡通行"],"note":"波斯湾部分把握较大，W23-W26周报素材充分","source_periods":["2026-W23","2026-W24","2026-W25","2026-W26"],"structural_gain":"将四周分散事件综合为完整弧线","span_days":28,"confidence":"high"}
@@ -105,12 +108,23 @@ schedule 是期望的外部触发时刻，不证明外部定时任务已建立�
 
 ### 写入
 
-月报生成 Markdown 后，将符合硬约束的记录直接追加到 `monthly_knowledge.jsonl`。不设候选或 pending 步骤——月报在自己的知识库领地内拥有完整写入权限。
+1. 把本月全部记录写成 JSON 数组临时文件（UTF-8 no BOM，唯一路径，形如 `$env:TEMP\monthly-knowledge-<YYYY-MM>-<8 位随机值>.json`；使用前不存在，不复用旧文件）。
+2. 调用（单行）：
+
+   ```powershell
+   pwsh -NoProfile -File "<skill_root>/scripts/append-knowledge.ps1" -File "<runtime.knowledge.monthly_index>" -Kind monthly -RecordsJsonFile "<tmp_records_json>"
+   ```
+
+3. 调用结束后删除临时文件；删除失败只记 warning。
+4. 截止时间存在时，调用前按「时间约束」重新检查。
+
+禁止手工拼接 JSONL 行，禁止绕过脚本直接追加或改写 `monthly_knowledge.jsonl`。
 
 ### 去重
 
-追加前读取现有 `monthly_knowledge.jsonl`。如果已存在相同 `period` + `topic` 且 `thesis` 无实质变化的记录，跳过。
+由 `append-knowledge.ps1` 按 `period` + `topic` 去重：已有同键记录且内容完全相同时跳过（重跑幂等）；同键但内容不同时报告 `duplicate_key_conflict` 并整批拒绝，不会静默保留旧记录，也不会自动覆盖。不要读取现有 `monthly_knowledge.jsonl` 手工查重。
 
 ### 容错
 
-jsonl 写入失败不影响已生成的月报 Markdown 和已发送的通知。
+- schema gate 拒绝时（错误输出列出 record 序号与字段），最多修正一次：只按错误修正字段名/类型/格式，写入新的唯一临时文件后重新调用；不得为通过校验虚构来源周次或放宽判断。第二次仍失败即放弃本次知识写入。`duplicate_key_conflict` 不可重试：不得改 `topic` 或 `period` 绕过，在运行摘要中写明冲突的 key 与新旧判断的差异，由用户决定是否人工修订已有记录。
+- jsonl 写入失败（含上述重试失败、历史行非法导致 fail closed）只在运行摘要中说明，不影响已生成的月报 Markdown 和已发送的通知。

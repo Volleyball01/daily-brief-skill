@@ -1,0 +1,7 @@
+{"date":"2026-07-06","location":"大阪府八尾市","weather":"晴","temp_high":32,"temp_low":24,"precipitation_summary":"无降水","source_file":"2026-07-06-早间简报.md","created_from":"weekly-recap","week":28,"recap_date":"2026-07-12"}
+{"date":"2026-07-07","location":"大阪府八尾市","condition":"雨","high_temp_c":"28","low_temp_c":"22","precipitation_summary":"全天有雨","warnings":["大雨注意報"],"source_file":"2026-07-07-早间简报.md","created_from":"weekly-recap"}
+{"date":"2026-07-08","location":"大阪府八尾市","condition":"多云","high_c":30,"low_c":23,"precip_summary":"午后阵雨","umbrella_advice":"建议带折叠伞","created_from":"weekly-recap"}
+{"date":"2026-07-09","location":"大阪府八尾市","condition":"晴","high_c":33,"low_c":25,"precipitation_summary":"无降水","warnings":[],"source_file":"2026-07-09-早间简报.md","created_from":"weekly-recap"}
+{"date":"2026-07-10","location":"大阪府八尾市","condition":"晴","high_c":31,"low_c":24,"precipitation_summary":"无降水","warnings":"高温注意情報","source_file":"2026-07-10-早间简报.md","created_from":"weekly-recap"}
+{"date":"2026-07-11","location":"大阪府八尾市","weather":"阴","temp_high":29,"temp_low":23,"precipitation_summary":"无降水","source_file":"2026-07-11-早间简报.md","created_from":"weekly-recap","week":30}
+{"date":"2026-07-12","location":"上海市浦东新区","condition":"晴","high_c":36,"low_c":null,"precipitation_summary":"无降水","source_file":"2026-07-12-早间简报.md","created_from":"weekly-recap"}
