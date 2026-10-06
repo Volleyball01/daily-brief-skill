@@ -24,9 +24,17 @@ function Assert-True {
 $supervisorContent = Get-Content -LiteralPath $gptSupervisor -Raw -Encoding UTF8
 $writerContent = Get-Content -LiteralPath $writerSender -Raw -Encoding UTF8
 
-Write-Output "=== gpt-supervisor-runtime: 8-section structure ==="
-foreach ($section in @('## 1. Mission', '## 2. Start / no-op conditions', '## 3. Authority', '## 4. Rescue principles', '## 5. Gate', '## 6. Artifact protection', '## 7. Delivery', '## 8. Hard invariants')) {
-    Assert-True ($supervisorContent -match [regex]::Escape($section)) "gpt-supervisor-runtime must contain section: $section"
+Write-Output "=== shared run contract: no Collector-incompatible actions ==="
+$runContract = Get-Content -LiteralPath (Join-Path $repoRoot 'docs/daily-run-contract.md') -Raw -Encoding UTF8
+$contentPolicy = Get-Content -LiteralPath (Join-Path $repoRoot 'docs/daily-content-policy.md') -Raw -Encoding UTF8
+Assert-True ($runContract -notmatch 'runtime\.validator\.path|send-if-ready|runtime\.email\.command|notify_email|故障报告|exactly one final artifact') "Shared run contract must not assign validation, delivery or final Markdown output to Collector"
+Assert-True ($contentPolicy -match 'runtime\.validator\.path' -and $contentPolicy -match 'runtime\.send_if_ready\.command') "Content stages must retain the validator and unified delivery invocation contracts"
+Assert-True ($contentPolicy -match 'For the current run/date, create exactly one final artifact') "Content policy must retain the current-date final artifact constraint"
+Assert-True ($contentPolicy -match 'direct-email exception') "Content policy must retain the failure-email exception"
+
+Write-Output "=== gpt-supervisor-runtime: canonical contract loading ==="
+foreach ($authority in @('daily-content-policy.md', 'daily-artifact-schema.md', 'daily-research-policy.md')) {
+    Assert-True ($supervisorContent.Contains($authority)) "Supervisor must route $authority when needed"
 }
 
 Write-Output "=== gpt-supervisor-runtime: removed constructs ==="

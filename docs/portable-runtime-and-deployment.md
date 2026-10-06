@@ -279,8 +279,6 @@ configuration, not user preferences.
 |-------|------|
 | `prompt/collector-runtime.md`, `writer-sender-runtime.md`, `gpt-supervisor-runtime.md`, `recovery-policy.md` | production four-stage chain |
 | `prompt/full-run.md` | "one full run" mode for a strong Agent (Phase C); same config, artifacts and gates as the four stages |
-| `prompt/daily-runtime.md` | legacy single-stage entry |
-| `prompt/prompt.md` | legacy full maintenance / debug prompt (reads the full config) |
 
 All of them read the same registered keys; none states a value of its own.
 Legacy entries are labelled as such instead of deleted.
@@ -321,3 +319,5 @@ contain no OS assumption beyond PowerShell 7 itself.
   `scripts/settings/handoff.js` and only copied by the user.
 - Non-Windows adaptation requests target exactly the glue in section 7 and
   keep the Core contracts in sections 2-6 unchanged.
+
+Reviewer checklist 的旧 runtime 导出已移除；P0/P1 的唯一 authority 是 `docs/daily-content-policy.md`，不再需要额外 skill file。

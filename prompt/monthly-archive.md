@@ -1,3 +1,5 @@
+# Monthly archive — task entry
+
 ## 配置开关与期望调度（Issue #42）
 
 先读取唯一权威 `config/daily-brief.config.json` 的 `recap.archive.enabled`、`recap.archive.schedule` 和 `timezone`，再解析本机 runtime 或读取数据。

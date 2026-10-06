@@ -5,7 +5,7 @@ $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $skillPath = Join-Path $repoRoot "SKILL.md"
 $configPath = Join-Path $repoRoot "config\daily-brief.config.json"
-$promptPath = Join-Path $repoRoot "prompt\prompt.md"
+$promptPath = Join-Path $repoRoot "prompt\full-run.md"
 $templatePath = Join-Path $repoRoot "templates\daily-brief.md"
 $validatorPath = Join-Path $repoRoot "scripts\validate-daily-brief.ps1"
 $callGuidePath = Join-Path $repoRoot "scripts\调用方式.md"
@@ -102,7 +102,7 @@ try {
     Assert-True ($config.reviewer.routine_status -eq "SKIPPED") "Routine reviewer status must be SKIPPED (not SELF_CHECK)."
     Assert-True ($config.reviewer.pass_required_for_delivery -eq $false) "Reviewer PASS must not be required for delivery."
     Assert-True ($config.reviewer.unavailable_policy -eq "not_invoked_in_routine_flow") "Reviewer unavailable_policy must show reviewer is not invoked."
-    Assert-True (-not ($config.reviewer.PSObject.Properties.Name -contains "checklist_path")) "Reviewer checklist path must be self-discovered (runtime.reviewer.checklist_path), not configured."
+    Assert-True (-not ($config.reviewer.PSObject.Properties.Name -contains "checklist_path")) "Reviewer checklist path is retired, not a configurable preference."
     Assert-True ($config.reviewer.polling.forbid_continuous_polling -eq $true) "Reviewer polling must forbid continuous polling."
     Assert-True ($config.reviewer.polling.future_fallback_only -eq $true) "Reviewer polling must be marked future-fallback only."
     Assert-True ($config.reviewer.polling.max_checks -eq 3) "Reviewer polling max_checks must be 3."
@@ -301,144 +301,25 @@ try {
     Assert-True ($writerRuntime -match 'brief-style-policy\.md` §5') "Writer runtime must point to the Polish Pass section."
     Assert-True ($supervisorRuntime -match 'brief-style-policy\.md` §5') "Supervisor runtime must point to the Polish Pass section."
 
+    # Canonical execution entries and full-file policies replace the old monolith.
     $prompt = Get-Content -LiteralPath $promptPath -Raw -Encoding UTF8
-    foreach ($phase in @("A. 初始化", "B. 采集与写作", "B+. 写作模式", "C. 校验与 Controller P0/P1 自检", "D. 故障报告流程", "E. 发送", "F. 运行摘要")) {
-        Assert-True ($prompt -match [regex]::Escape($phase)) "Prompt is missing phase: $phase"
-    }
-    Assert-True ($prompt -match "news\.candidate_limit") "Prompt must reference news.candidate_limit instead of hardcoding the candidate budget."
-    Assert-True ($prompt -match "news\.count_target") "Prompt must reference news.count_target for the search stop rule."
-    Assert-True ($prompt -notmatch "最多考察 8 个候选") "Prompt must not hardcode the current candidate limit."
-    Assert-True ($prompt -notmatch "少于配置中的 count_min") "Prompt must not override count_min semantics."
-    Assert-True ($prompt -match "HTML 注释") "Prompt must require removal of template HTML comments."
-    Assert-True ($prompt -match "deep_reading\.topic_queries") "Prompt must use configured Deep Reading topic_queries."
-    Assert-True ($prompt -match "deep_reading\.candidate_limit") "Prompt must use the configured Deep Reading candidate budget."
-    Assert-True ($prompt -match "## 📖 今日值得读") "Prompt must require a separate Deep Reading section."
-    Assert-True ($prompt -match "按本地星期轮换起始主题") "Prompt must rotate Deep Reading topics."
-    Assert-True ($prompt -match "dedupe_days") "Prompt must skip recently recommended URLs."
-    Assert-True ($prompt -match '找到 `deep_reading\.count_target` 条 YES 后立即停止') "Prompt must stop Deep Reading research at the configured target without quota filling."
-
-    # Phase guardrails
-    Assert-True ($prompt -match '阶段时间预算') "Prompt must contain phase guardrail section."
-    Assert-True ($prompt -match 'run_started_at') "Prompt must record run_started_at in initialization."
-    Assert-True ($prompt -match 'elapsed_seconds') "Prompt must use elapsed_seconds for time checks."
-    Assert-True ($prompt -match 'no_new_deep_reading_search_after_seconds') "Prompt must use configured no-new-search cutoff field."
-    Assert-True ($prompt -match 'skip_deep_reading_after_seconds') "Prompt must use configured skip-Deep-Reading cutoff field."
-    Assert-True ($prompt -match '无时间限制') "Prompt must document no-time-limit profiles."
-    Assert-True ($prompt -match '不新增 status JSON 字段') "Prompt must confirm run_started_at is not in status JSON."
-    Assert-True ($prompt -match '时间检查最多发生在以下三个阶段') "Prompt must limit time checks to three phases."
-    Assert-True ($prompt -match '不得补搜索') "Prompt must forbid search extension after Deep Reading."
-    Assert-True ($prompt -match '跳过 Deep Reading') "Prompt must allow skipping Deep Reading when over budget."
-    Assert-True ($prompt -match 'knowledge/deep_reading\.jsonl') "Prompt must use knowledge jsonl for dedup."
-    Assert-True ($prompt -match 'Deep Reading 失败或零条不属于主任务失败') "Prompt must not treat zero DR as main task failure."
-    Assert-True ($prompt -match '不得继续打开候选页来比较更好的一条') "Prompt must forbid quota-filling searches."
-
-    # New agent roles
-    Assert-True ($prompt -match '主控 controller = 执行本任务的 Agent' -and $prompt -notmatch 'agent-a|Agent A') "Prompt must define the controller as the executing Agent, without naming one."
-    Assert-True ($prompt -notmatch 'MiniMax M2\.7|GLM-5\.1|Qwen 3\.6 Plus') "Prompt must not hardcode model names."
-    Assert-True ($prompt -match 'config\.writer_pipeline\.mode') "Prompt must reference config-driven writer mode instead of hardcoding fallback writer."
-    Assert-True ($prompt -match '不启动 reviewer 子代理') "Prompt must forbid routine reviewer subagents."
-    Assert-True ($prompt -match '写作方式由 `config\.writer_pipeline\.mode` 控制') "Prompt must make writing mode config-driven."
-    Assert-True ($prompt -match '当前配置若为 `inline`') "Prompt must define inline mode."
-    Assert-True ($prompt -match '不启动 primary writer subagent') "Prompt inline mode must forbid primary writer subagent."
-    Assert-True ($prompt -match '不启动 fallback writer subagent') "Prompt inline mode must forbid fallback writer subagent."
-    Assert-True ($prompt -match '仅当 `config\.writer_pipeline\.mode` 为 `pipeline`') "Prompt must limit writer subagents to pipeline mode."
-    Assert-True ($prompt -match '自写模式') "Prompt must define controller self-writing mode."
-
-    # New gate logic
-    Assert-True ($prompt -match 'validator 是硬门禁') "Prompt must state validator is hard gate."
-    Assert-True ($prompt -match '日常 reviewer 子代理不在主链路中') "Prompt must remove routine reviewer from main path."
-    Assert-True ($prompt -notmatch 'validator `PASS` \+ MiniMax reviewer `PASS`') "Prompt must not require both validator and MiniMax PASS."
-    Assert-True ($prompt -match 'P0/P1') "Prompt must reference P0/P1 severity."
-    Assert-True ($prompt -match 'validator_pass_controller_self_check_pass') "Prompt must use the controller self-check delivery reason."
-    Assert-True ($prompt -notmatch 'reviewer_unavailable') "Prompt must not use reviewer-unavailable as the routine path."
-    Assert-True ($prompt -match "不发送，生成故障报告") "Prompt must block delivery on hard gate failure."
-
-    # New self-check and future fallback strategy
-    Assert-True ($prompt -match "不重新搜索") "Prompt must forbid self-check searches."
-    Assert-True ($prompt -match "不启动子代理") "Prompt must forbid self-check subagents."
-    Assert-True ($prompt -match "不重写全文") "Prompt must forbid full rewrite during self-check."
-    Assert-True ($prompt -match "被动等待运行平台的子代理完成通知") "Prompt must define future fallback passive wait protocol."
-    Assert-True ($prompt -match "不得连续检查状态") "Prompt must forbid continuous status checks in fallback."
-    Assert-True ($prompt -match "不连续重试") "Prompt must forbid retry loops."
-
-    # Preserved existing requirements
-    Assert-True ($prompt -match "不发送正式早间简报") "Prompt must block formal delivery on gate failure."
-    Assert-True ($prompt -match "--subject <subject> --body-file <output_file> --markdown") "Prompt must define the email argument contract."
-    Assert-True ($prompt -match "-ExpectedDate <yyyy-MM-dd>") "Prompt must define the validator ExpectedDate contract."
-    Assert-True ($prompt -match "不得额外生成运行报告") "Prompt must prohibit extra artifacts on success path."
-    Assert-True ($prompt -match "仅在手动运行.*dry-run") "Prompt must limit run summary to manual/dry-run/debug/failure."
-    Assert-True ($prompt -match "正式简报未通过自动发送门禁") "Prompt must use the new failure email body."
-    Assert-True ($prompt -match "以故障报告 md 作为 body-file") "Prompt must use failure report as email body."
-    Assert-True ($prompt -match "不得将运行摘要写入本地 output 目录") "Prompt must forbid writing run summary to output dir."
-    Assert-True ($prompt -match "\.tmp-") "Prompt must define .tmp- prefix for temporary drafts."
-    Assert-True ($prompt -match "当天本次运行最终只产生一个") "Prompt must scope single-artifact rules to the current run."
-    Assert-True ($prompt -match "不得删除、归档、重命名或修改其他日期的旧简报") "Prompt must protect briefs from other dates."
-    Assert-True ($prompt -match "故障报告本身也保存失败") "Prompt must block formal delivery when failure report saving fails."
-    Assert-True ($prompt -match "写入状态文件") "Prompt must write status file."
-
-    # New: prompt.md tri-lingual, two-stage sorting, replacement, expansion, timeliness
-    Assert-True ($prompt -match '三语.*首轮|ja.*zh.*en') "Prompt must define tri-lingual first round."
-    Assert-True ($prompt -match '三种语言都必须实际执行') "Prompt must enforce all three languages executing."
-    Assert-True ($prompt -match '核验前粗排') "Prompt must define pre-verification rough sort."
-    Assert-True ($prompt -match '补充触发条件|supplement.*trigger|candidate_pool_insufficient') "Prompt must define supplement query trigger conditions."
-    Assert-True ($prompt -match '最多.*supplement.*max_queries|最多.*补充.*2') "Prompt must cap supplement queries."
-    Assert-True ($prompt -match '核验后.*正式排序|post.verification.*ranking') "Prompt must define post-verification formal ranking."
-    Assert-True ($prompt -match '有限前瞻|post_target_lookahead') "Prompt must define limited lookahead after target."
-    Assert-True ($prompt -match '替换最低排名|替换最低项|replace.*lowest') "Prompt must prefer replacement over appending."
-    Assert-True ($prompt -match '例外扩容|扩容到 5-6|异常重大') "Prompt must define exceptional expansion path."
-    Assert-True ($prompt -match '地区缺口不能|region_gap.*不能') "Prompt must not allow region_gap alone to trigger expansion."
-    Assert-True ($prompt -match 'latest_substantive_update_at|最新实质性进展') "Prompt must use latest substantive update for timeliness."
-    Assert-True ($prompt -match 'current_hours.*current') "Prompt must define the current recency class from news.timeliness.current_hours."
-    Assert-True ($prompt -match 'recent_hours.*recent') "Prompt must define the recent recency class from news.timeliness.recent_hours."
-    Assert-True ($prompt -match 'stale.*不入选|不入选.*stale') "Prompt must define stale recency class."
-    Assert-True ($prompt -match '页面今天发布.*回顾旧事件|不得自动归为 current') "Prompt must not auto-classify recap pages as current."
+    Assert-True ($prompt -match 'collector-runtime' -and $prompt -match 'writer-sender-runtime') "Full Run must compose canonical stages."
+    Assert-True ($prompt -match '已读.*不重复读取') "Full Run must reuse loaded shared contracts."
 
     # Test the routed daily policy and artifact authority, not its former SKILL prose location.
-    $skill = (Get-Content -LiteralPath $skillPath -Raw -Encoding UTF8) + (Get-Content -LiteralPath (Join-Path $repoRoot "docs/daily-content-policy.md") -Raw -Encoding UTF8) + (Get-Content -LiteralPath (Join-Path $repoRoot "docs/four-stage-runtime-design.md") -Raw -Encoding UTF8) + (Get-Content -LiteralPath (Join-Path $repoRoot "docs/knowledge-weather-deep-reading.md") -Raw -Encoding UTF8)
-    Assert-True ($skill -match "429") "Routed daily contract must define 429 skip behavior."
-    Assert-True ($skill -match "Do not run new searches") "Routed daily contract must forbid searches during self-check."
-    Assert-True ($skill -match "Do not launch subagents") "Routed daily contract must forbid subagents during self-check."
-    Assert-True ($skill -match "## Deep Reading") "Routed daily contract must define Deep Reading independently from News."
-    Assert-True ($skill -match "今日暂无合适的深度阅读推荐") "Routed daily contract must allow an explicit no-recommendation result."
-
-    # Phase guardrails and new Deep Reading rules
-    Assert-True ($skill -match 'Phase Guardrails') "Routed daily contract must contain Phase Guardrails section."
-    Assert-True ($skill -match 'run_started_at') "Routed daily contract must mention run_started_at."
-    Assert-True ($skill -match 'elapsed_seconds') "Routed daily contract must mention elapsed_seconds."
-    Assert-True ($skill -match 'deep_reading\.count_min` is 0, zero recommendations is a valid outcome') "Routed daily contract must state that count_min 0 makes zero DR valid (without restating the value)."
-    Assert-True ($skill -match 'knowledge/deep_reading\.jsonl') "Routed daily contract must use knowledge jsonl for dedup."
-    Assert-True ($skill -match 'Stop immediately after finding') "Routed daily contract must stop DR immediately after count_target is met."
-    Assert-True ($skill -match 'weather\.jsonl') "Routed daily contract must mention weather.jsonl."
-
-    # New agent roles
-    Assert-True ($skill -match '### Roles' -and $skill -match 'decided by the scheduled tasks the user creates on their own Agent platform') "Routed daily contract must define stages by role and leave the executor to the platform tasks."
-    Assert-True ($skill -match 'Routine daily reviewer: none') "Routed daily contract must remove routine reviewer."
-    Assert-True ($skill -match 'Writing mode follows `writer_pipeline\.mode`') "Routed daily contract must make writing mode config-driven."
-    Assert-True ($skill -match 'In `inline` mode, the controller writes') "Routed daily contract must define inline writing mode."
-    Assert-True ($skill -match 'In `pipeline` mode') "Routed daily contract must define pipeline writer mode."
-    Assert-True ($skill -match 'controller self-writing') "Routed daily contract must define controller self-writing."
-    Assert-True ($skill -notmatch 'Agent A|Agent B|Agent C|agent-a|agent-c|minimax|WorkBuddy|HanaAgent') "Skill (Core contract) must not bind roles to a specific Agent or platform."
-    Assert-True ($skill -notmatch 'GPT-5\.x') "Routed daily contract must not reference old GPT-5.x reservation."
-    Assert-True ($skill -notmatch 'agent-a as a reviewer') "Routed daily contract must not require agent-a as reviewer."
-
-    # New gate logic
-    Assert-True ($skill -match 'hard gate') "Routed daily contract must define validator as hard gate."
-    Assert-True ($skill -match 'P0/P1 self-check') "Routed daily contract must define P0/P1 self-check."
-    Assert-True ($skill -notmatch 'Formal delivery requires both validator `PASS` and MiniMax reviewer `PASS`') "Routed daily contract must not require both gates."
-    Assert-True ($skill -match 'Polish complete \+ self-check PASS') "Routed daily contract must allow send after polish and self-check pass."
-
-    # Waiting strategy
-    Assert-True ($skill -match 'wait passively for the platform''s subagent completion notification') "Routed daily contract must specify passive fallback waiting."
-    Assert-True ($skill -match "do not check status repeatedly") "Routed daily contract must forbid repeated status checks."
-    Assert-True ($skill -match "explicit timeout") "Routed daily contract must require explicit timeout before status checks."
-
-    # Status tracking
-    Assert-True ($skill -match "status JSON") "Routed daily contract must mention status JSON file."
-    Assert-True ($skill -match "recovery-policy\.md") "Routed daily contract must mention recovery-policy.md."
+    $skill = (@('SKILL.md', 'docs/daily-content-policy.md', 'docs/daily-run-contract.md', 'docs/daily-research-policy.md', 'docs/daily-artifact-schema.md', 'docs/writer-worker-contract.md', 'prompt/collector-runtime.md') | ForEach-Object { Get-Content -LiteralPath (Join-Path $repoRoot $_) -Raw -Encoding UTF8 }) -join "`n"
+    foreach ($rule in @('429','run_started_at','elapsed_seconds','P0/P1','validator_pass_controller_self_check_pass','manual_review_required','knowledge/deep_reading.jsonl','三种语言都必须','核验前粗排','核验后正式排序','region_gap','latest_substantive_update_at')) {
+        Assert-True ($skill.Contains($rule)) "Routed daily contracts must preserve $rule."
+    }
+    Assert-True ($skill -match 'Do not launch subagents|不启动子代理') "Self-check must forbid subagents."
+    Assert-True ($skill -match 'Do not run new searches|不重新搜索') "Self-check must forbid new searches."
+    Assert-True ($skill -match 'Writing mode follows `writer_pipeline.mode`') "Optional writer chain must remain config-driven."
+    Assert-True ($skill -match 'wait passively' -and $skill -match 'explicit timeout') "Optional writers must preserve bounded passive waiting."
+    Assert-True ($skill -match 'hard gate' -and $skill -match 'content approval only|all content gates passed') "Validation and content approval must stay distinct from transport."
 
     # Weekly recap assertions
-    $weeklyRecapPath = Join-Path $repoRoot "prompt\weekly-recap.md"
-    Assert-True (Test-Path -LiteralPath $weeklyRecapPath) "weekly-recap.md must exist."
+    $weeklyRecapPath = Join-Path $repoRoot "prompt\weekly-runtime.md"
+    Assert-True (Test-Path -LiteralPath $weeklyRecapPath) "weekly-runtime.md must exist."
     $weeklyRecap = Get-Content -LiteralPath $weeklyRecapPath -Raw -Encoding UTF8
     Assert-True ($weeklyRecap -match 'weather\.jsonl') "Weekly recap must mention weather.jsonl."
     Assert-True ($weeklyRecap -match 'deep_reading\.jsonl') "Weekly recap must mention deep_reading.jsonl."
@@ -458,7 +339,7 @@ try {
     Assert-True ($weeklyRecap -match 'period.*source_file.*topic') "Weekly recap must dedup by period + source_file + topic."
     Assert-True ($weeklyRecap -match '不重复追加') "Weekly recap must skip duplicate events."
     Assert-True ($weeklyRecap -match '改写为泛化描述') "Weekly recap must require generalizing events with private content."
-    Assert-True ($weeklyRecap -match '月报.*events.*不在本次变更') "Weekly recap must clarify monthly recap events not implemented."
+    Assert-True ($weeklyRecap -match '月报不写 events') "Weekly recap must clarify monthly recap events not implemented."
 
     # JSONL example existence
     $weatherExamplePath = Join-Path $repoRoot "examples\weather.example.jsonl"
@@ -489,7 +370,7 @@ try {
 
     # Preserved existing rules
     Assert-True (-not ($config.reviewer.PSObject.Properties.Name -contains "audit_skills")) "Audit skills must be removed from active config (no hardcoded model references)."
-    Assert-True ($skill -match "reviewer-checklist") "Routed daily contract must keep reviewer-checklist.md compatibility reference."
+    Assert-True ($skill -match "Controller P0/P1 Self-Check") "Self-check must have one policy authority."
     Assert-True ($skill -match "For the current run/date") "Routed daily contract must scope the single-artifact rule to the current run/date."
     Assert-True ($skill -match "Do not delete, archive, rename, or modify briefs or reports from other dates") "Routed daily contract must protect briefs from other dates."
     Assert-True ($skill -match "unresolved validator failure") "Routed daily contract must include unresolved validator failure."
@@ -510,17 +391,17 @@ try {
     Assert-True ($skill -match 'ja.*zh.*en|三种语言') "Routed daily policy must mention ja/zh/en language coverage."
     Assert-True ($skill -match 'Pre.Verification Rough Sort|核验前粗排') "Routed daily policy must define pre-verification rough sort."
     Assert-True ($skill -match 'Conditional Supplement Queries|条件补充') "Routed daily policy must define conditional supplement queries."
-    Assert-True ($skill -match 'At most `news\.supplement_queries\.max_queries` supplement queries') "Routed daily policy must cap supplement queries by the configured key."
+    Assert-True ($skill -match '最多执行 `news\.supplement_queries\.max_queries` 条') "Routed daily policy must cap supplement queries by the configured key."
     Assert-True ($skill -match 'Post.Verification Formal Ranking|核验后正式排序') "Routed daily policy must define post-verification formal ranking."
     Assert-True ($skill -match 'Limited lookahead|有限前瞻|post_target_lookahead') "Routed daily policy must define limited lookahead after target."
     Assert-True ($skill -match 'Replace by default|替换最低|replace_lowest') "Routed daily policy must define default replacement (not append)."
     Assert-True ($skill -match 'Exceptional expansion|扩容|5-6') "Routed daily policy must define exceptional expansion path."
-    Assert-True ($skill -match 'region_gap.*alone is insufficient|地区缺口不能') "Routed daily policy must state region_gap alone does not trigger expansion."
+    Assert-True ($skill -match 'region_gap.*不能单独触发扩容') "Routed daily policy must state region_gap alone does not trigger expansion."
     Assert-True ($skill -match 'latest_substantive_update_at|实质性') "Routed daily policy must use latest substantive update for timeliness."
-    Assert-True ($skill -match 'current_hours` = `current`') "Routed daily policy must define the current timeliness class from config."
-    Assert-True ($skill -match 'recent_hours` = `recent`') "Routed daily policy must define the recent timeliness class from config."
-    Assert-True ($skill -match 'over `recent_hours` without new development = `stale`') "Routed daily policy must define the stale timeliness class from config."
-    Assert-True ($skill -match 'published today.*recaps old|not automatically.*current') "Routed daily policy must not auto-classify recap pages as current."
+    Assert-True ($skill -match '`current`：.*news\.timeliness\.current_hours') "Routed daily policy must define the current timeliness class from config."
+    Assert-True ($skill -match '`recent`：.*news\.timeliness\.recent_hours') "Routed daily policy must define the recent timeliness class from config."
+    Assert-True ($skill -match '`stale`：.*recent_hours.*没有新的实质性进展') "Routed daily policy must define the stale timeliness class from config."
+    Assert-True ($skill -match '页面今天发布.*回顾旧事件.*不得自动归为.*current') "Routed daily policy must not auto-classify recap pages as current."
     Assert-True ($skill -match 'event.*dedup|event.*cluster|按事件去重') "Routed daily policy must deduplicate by event, not URL."
 
     # New: recovery writes SKIPPED not PASS for self_check_status
@@ -544,10 +425,6 @@ try {
     Assert-True ($callGuide -match "send-if-ready") "Call guide must mention send-if-ready."
     Assert-True ($callGuide -match "WriteAllText") "Production PatchJsonFile example must use System.IO.File.WriteAllText."
     Assert-True ($callGuide -match "UTF8Encoding") "Production PatchJsonFile example must use explicit UTF-8 without BOM encoding."
-
-    $dailyRuntime = Get-Content -LiteralPath (Join-Path $repoRoot "prompt\daily-runtime.md") -Raw -Encoding UTF8
-    Assert-True ($dailyRuntime -match "WriteAllText") "daily-runtime PatchJsonFile example must use System.IO.File.WriteAllText."
-    Assert-True ($dailyRuntime -match "UTF8Encoding") "daily-runtime PatchJsonFile example must use explicit UTF-8 without BOM encoding."
 
     New-Item -ItemType Directory -Path $fixtureRoot -Force | Out-Null
     $fixture = @"
@@ -921,10 +798,10 @@ try {
     Assert-True ($updateStatusContent -match '\[switch\]\$ShowSummary') "update-status.ps1 must expose ShowSummary for optional status output."
 
     # ============================================================
-    # New: reviewer-checklist.md existence check
+    # New: Self-check policy existence check
     # ============================================================
-    $checklistPath = Join-Path (Split-Path -Parent (Split-Path -Parent $validatorPath)) "prompt\reviewer-checklist.md"
-    Assert-True (Test-Path -LiteralPath $checklistPath) "reviewer-checklist.md must exist."
+    $checklistPath = Join-Path (Split-Path -Parent (Split-Path -Parent $validatorPath)) "docs\daily-content-policy.md"
+    Assert-True (Test-Path -LiteralPath $checklistPath) "daily-content-policy.md must exist."
     $checklistContent = Get-Content -LiteralPath $checklistPath -Raw -Encoding UTF8
     Assert-True ($checklistContent -match "self_check_status=PASS") "reviewer-checklist must contain self-check PASS status."
     Assert-True ($checklistContent -match "self_check_status=FAIL") "reviewer-checklist must contain self-check FAIL status."
@@ -1097,7 +974,7 @@ try {
     Assert-True (Test-Path -LiteralPath $writerSenderPrompt) "writer-sender-runtime.md must exist."
     Assert-True (Test-Path -LiteralPath $gptSupervisorPrompt) "gpt-supervisor-runtime.md must exist."
 
-    $fourStageDoc = Join-Path $repoRoot "docs\four-stage-runtime-design.md"
+    $fourStageDoc = Join-Path $repoRoot "docs\daily-artifact-schema.md"
     Assert-True (Test-Path -LiteralPath $fourStageDoc) "four-stage-runtime-design.md must exist."
     $fourStageContent = Get-Content -LiteralPath $fourStageDoc -Raw -Encoding UTF8
     Assert-True ($fourStageContent -match '"region"') "four-stage-runtime-design.md news.json schema must include region field."
@@ -1105,7 +982,7 @@ try {
     $postWriteScript = Join-Path $repoRoot "scripts\test-brief-written.ps1"
     Assert-True (Test-Path -LiteralPath $postWriteScript) "test-brief-written.ps1 must exist."
 
-    $collectorContent = Get-Content -LiteralPath $collectorPrompt -Raw -Encoding UTF8
+    $collectorContent = (Get-Content -LiteralPath $collectorPrompt -Raw -Encoding UTF8) + (Get-Content -LiteralPath (Join-Path $repoRoot "docs/daily-research-policy.md") -Raw -Encoding UTF8)
     Assert-True ($collectorContent -match '不写入最终 Markdown 简报|不写入最终简报') "collector-runtime must forbid writing final brief."
     Assert-True ($collectorContent -match '不运行正式 validator|不运行 validator') "collector-runtime must forbid running validator."
     Assert-True ($collectorContent -match '不发送邮件') "collector-runtime must forbid sending email."
@@ -1176,29 +1053,11 @@ try {
     # ============================================================
     # New: Four-Stage Design Doc Evidence Set Assertions
     # ============================================================
-    # four-stage-runtime-design.md must document complete 4-file evidence set before Deep Reading
-    Assert-True ($fourStageContent -match 'complete consumable evidence set|完整可消费证据集') "four-stage-design must document complete evidence set before Deep Reading."
-    Assert-True ($fourStageContent -match 'item.*null|initial.*item=null') "four-stage-design must document initial deep_reading.json.item=null."
-    Assert-True ($fourStageContent -match 'deep_reading_sources.*\[.*\]') "four-stage-design must document initial sources.json.deep_reading_sources=[]."
-    # Deep Reading failure keeps evidence_written=true
-    Assert-True ($fourStageContent -match 'Collector failure.*non-fatal|non-fatal.*evidence_written=true|evidence_written=true[\s\S]*?non.fatal') "four-stage-design must state evidence_written=true when Deep Reading fails."
-    # Core evidence write failure sets evidence_written=false
-    Assert-True ($fourStageContent -match "evidence_written.*false") "four-stage-design must state evidence_written=false on core evidence write failure."
-    Assert-True ($fourStageContent -match "collector_status.*FAIL") "four-stage-design must set collector_status=FAIL on core evidence write failure."
-    # Case C: existing valid evidence should not be described as unwritten
-    Assert-True ($fourStageContent -match 'NOT be described as unwritten|不得.*描述为未写入') "four-stage-design must protect already-written evidence from being described as unwritten."
-    # New: Four-stage design doc selection flow assertions
-    Assert-True ($fourStageContent -match 'multilingual discovery.*ja.*zh.*en') "four-stage-design must define multilingual discovery."
-    Assert-True ($fourStageContent -match 'candidate clustering.*event-level dedup|按事件去重') "four-stage-design must define event-level dedup."
-    Assert-True ($fourStageContent -match 'pre.verification rough sort') "four-stage-design must define pre-verification rough sort."
-    Assert-True ($fourStageContent -match 'conditional supplement queries') "four-stage-design must define conditional supplement queries."
-    Assert-True ($fourStageContent -match 'post.verification formal ranking') "four-stage-design must define post-verification formal ranking."
-    Assert-True ($fourStageContent -match 'limited lookahead after count_target|locahead.*count_target') "four-stage-design must define limited lookahead."
-    Assert-True ($fourStageContent -match 'replacement of lowest.ranked|替换.*最低') "four-stage-design must define replacement action."
-    Assert-True ($fourStageContent -match 'exceptional expansion') "four-stage-design must define exceptional expansion."
-    Assert-True ($fourStageContent -match 'Budget safety:.*initial_query_limit.*supplement') "four-stage-design must define budget safety check."
-    Assert-True ($fourStageContent -match 'Timeliness') "four-stage-design must define timeliness section."
-    Assert-True ($fourStageContent -match 'latest_substantive_update_at') "four-stage-design must use latest substantive update."
+    # Failure handoff belongs to Collector, schema to the artifact document.
+    Assert-True ($collectorContent -match 'Core 4-file evidence set write fails') "Core evidence write failure must remain explicit."
+    Assert-True ($collectorContent -match 'evidence_written=false' -and $collectorContent -match 'collector_status=FAIL') "Core write failure must not approve evidence."
+    Assert-True ($collectorContent -match 'non-fatal' -and $collectorContent -match 'evidence_written=true') "Deep Reading failure must preserve core evidence."
+    Assert-True ($collectorContent -match 'NOT be described as unwritten') "Interrupted status update must not erase valid evidence."
 
     $writerSenderContent = Get-Content -LiteralPath $writerSenderPrompt -Raw -Encoding UTF8
     Assert-True ($writerSenderContent -match '证据文件不存在|证据缺失|evidence') "writer-sender-runtime must handle missing evidence."
@@ -1306,7 +1165,7 @@ try {
     # ============================================================
     $recoveryPolicyPath = Join-Path $repoRoot "prompt\recovery-policy.md"
     Assert-True (Test-Path -LiteralPath $recoveryPolicyPath) "recovery-policy.md must exist."
-    $recoveryPolicy = Get-Content -LiteralPath $recoveryPolicyPath -Raw -Encoding UTF8
+    $recoveryPolicy = (Get-Content -LiteralPath $recoveryPolicyPath -Raw -Encoding UTF8) + (Get-Content -LiteralPath (Join-Path $repoRoot "docs/four-stage-runtime-design.md") -Raw -Encoding UTF8)
     Assert-True ($recoveryPolicy -match "Success Cleanup|成功收尾清理") "Recovery policy must document success cleanup."
     Assert-True ($recoveryPolicy -match "email_sent") "Recovery success cleanup must require email_sent."
     Assert-True ($recoveryPolicy -match "validator") "Recovery success cleanup must require validator re-check."
@@ -1317,26 +1176,6 @@ try {
     # ============================================================
     # M1/M2: Runtime Optimization Tests
     # ============================================================
-
-    # daily-runtime.md existence and content
-    $dailyRuntimePath = Join-Path $repoRoot "prompt\daily-runtime.md"
-    Assert-True (Test-Path -LiteralPath $dailyRuntimePath) "daily-runtime.md must exist."
-    $dailyRuntime = Get-Content -LiteralPath $dailyRuntimePath -Raw -Encoding UTF8
-    Assert-True ($dailyRuntime -match '中的 timezone') "daily-runtime must derive the date from the config timezone."
-    Assert-True ($dailyRuntime -match 'daily-brief\.config\.json') "daily-runtime must reference runtime config."
-    Assert-True ($dailyRuntime -match 'templates/daily-brief\.md') "daily-runtime must reference template."
-    Assert-True ($dailyRuntime -match '不读取完整.*SKILL\.md') "daily-runtime must forbid reading full SKILL.md."
-    Assert-True ($dailyRuntime -match 'Validator.*调用契约') "daily-runtime must define validator contract."
-    Assert-True ($dailyRuntime -match 'update-daily-brief-status\.ps1') "daily-runtime must reference status script."
-    Assert-True ($dailyRuntime -match '发送门禁') "daily-runtime must define send gate."
-    Assert-True ($dailyRuntime -match 'P0/P1') "daily-runtime must require controller P0/P1 self-check after validator PASS."
-    Assert-True ($dailyRuntime -match 'self_check_status=PASS') "daily-runtime must write self_check_status=PASS on approved main delivery."
-    Assert-True ($dailyRuntime -match 'reviewer_status=SKIPPED') "daily-runtime must keep routine reviewer_status=SKIPPED."
-    Assert-True ($dailyRuntime -match 'delivery_reason=validator_pass_controller_self_check_pass') "daily-runtime must write approved delivery_reason for send-if-ready whitelist."
-    Assert-True ($dailyRuntime -match '今日寄语.*中文') "daily-runtime must require Chinese for today's message."
-    Assert-True ($dailyRuntime -match '失败.*降级') "daily-runtime must define failure degradation."
-    Assert-True ($dailyRuntime.Length -lt $skill.Length) "legacy daily-runtime must remain a compact entry compared with routed daily contracts."
-    Assert-True ($dailyRuntime -match '四阶段') "daily-runtime.md must mention four-stage design."
 
     # daily-brief.config.json existence and content
     $runtimeConfigPath = Join-Path $repoRoot "config\daily-brief.config.json"
@@ -1397,25 +1236,10 @@ try {
     Assert-True ($weeklyRuntime -match '不影响已经成功写盘的周报 Markdown') "weekly-runtime must keep knowledge failure non-blocking for the weekly Markdown."
     Assert-True ($weeklyRuntime -match '不因 knowledge 失败重新搜索') "weekly-runtime must not re-search when knowledge append fails."
 
-    # weekly-runtime.md second-level rule loading contract
-    Assert-True ($weeklyRuntime -match 'weekly-recap\.md') "weekly-runtime must reference weekly-recap.md."
-    Assert-True ($weeklyRuntime -match '必须完整读取') "weekly-runtime must require full reading of the recap rules."
-    Assert-True ($weeklyRuntime -match '完整读取本文件后|第一轮必须先完整读取') "weekly-runtime must order runtime-first, then recap rules."
-    Assert-True ($weeklyRuntime -match '写作规则') "weekly-runtime must limit recap scope to writing rules."
-    Assert-True ($weeklyRuntime -match 'schema|提取字段') "weekly-runtime must limit recap scope to knowledge schema."
-    Assert-True ($weeklyRuntime -match '最高权威') "weekly-runtime must declare itself the execution authority."
-    Assert-True ($weeklyRuntime -match '一律以本文件.*为准') "weekly-runtime must win on conflicts with weekly-recap."
-    Assert-True ($weeklyRuntime -match '绕过.*list-weekly-brief-paths') "weekly-runtime must forbid bypassing the path resolver after loading recap."
-    Assert-True ($weeklyRuntime -match '不重新搜索天气') "weekly-runtime must forbid re-searching weather."
-    $weeklyRecapPath = Join-Path $repoRoot "prompt\weekly-recap.md"
-    Assert-True (Test-Path -LiteralPath $weeklyRecapPath) "weekly-recap.md must exist."
-    $weeklyRecap = Get-Content -LiteralPath $weeklyRecapPath -Raw -Encoding UTF8
-    Assert-True ($weeklyRecap -match 'YYYY-Wxx') "weekly-recap.md must use the same YYYY-Wxx convention."
-    Assert-True ($weeklyRecap -match 'weekly-runtime\.md') "weekly-recap.md must source daily paths from weekly-runtime.md."
-    Assert-True ($weeklyRecap -match 'list-weekly-brief-paths\.ps1') "weekly-recap.md must reference the path resolver."
-    Assert-True ($weeklyRecap -notmatch '先查') "weekly-recap.md must not define its own output/archive path discovery."
-    Assert-True ($weeklyRecap -match '只处理.*exists=true|已确认.*exists') "weekly-recap.md must only handle resolver-confirmed daily briefs."
-    Assert-True ($weeklyRecap -notmatch '历史天气回填|天气回填') "weekly-recap.md must not allow historical weather backfill."
+    # Single weekly entry owns execution; schema descriptions are separate.
+    Assert-True ($weeklyRuntime -match '唯一周报执行入口') "Weekly must have one canonical execution entry."
+    Assert-True ($weeklyRuntime -match 'knowledge-weather-deep-reading' -and $weeklyRuntime -match 'knowledge-index-mvp') "Weekly must route schema docs."
+    Assert-True ($weeklyRuntime -match 'exists=true') "Weekly must only read resolver-confirmed briefs."
 
     # list-weekly-brief-paths.ps1 existence and syntax
     $listWeeklyScript = Join-Path (Split-Path -Parent $validatorPath) "list-weekly-brief-paths.ps1"

@@ -43,7 +43,7 @@ Weekly / Monthly / Archive 推荐开启，也都可以关闭。Settings「定期
 提醒时间不是执行时间。提醒独立于 Daily 自动发送开关，需要 runtime 邮件工具。
 周回顾支持 ISO 周补跑；月回顾支持已归档月份读写，晚写回顾刷新 INDEX。
 月回顾只在月回顾和归档都启用且都自动运行时受归档前派生截止时间约束。
-从 [SKILL 任务路由](SKILL.md) 进入执行 prompt。知识索引为 append-only JSONL：
+从 [SKILL 任务路由](SKILL.md) 或 [prompt 入口索引](prompt/README.md) 进入执行 prompt。知识索引为 append-only JSONL：
 周回顾写一阶知识，月回顾写独立二阶知识。
 
 ## 检查与故障入口

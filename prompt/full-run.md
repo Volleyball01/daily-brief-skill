@@ -10,7 +10,7 @@
 
 ## 2. 开始前
 
-1. 读取 `SKILL.md`（路由与不变量）及 `docs/daily-content-policy.md`（时间、来源、门禁与失败政策）；状态字段见 `docs/four-stage-runtime-design.md`。
+1. 本文件只编排：进入 A 时读取 Collector 及其明确必读文件，进入 B 时读取 Writer 及其明确必读文件。按整份文件加载，已读的共享契约不重复读取；不预读完整 SKILL、部署或维护总览。
 2. 解析本机路径（`<skill_root>` = `SKILL.md` 所在目录）：
    ```powershell
    pwsh -NoProfile -File "<skill_root>/scripts/resolve-runtime.ps1" -Stage writer
@@ -43,5 +43,5 @@
 
 - 不修改 config、定时任务、`runtime.local.json` 或其他日期的文件。
 - 不启动阻塞式审稿子代理；不绕过 validator 或自检。
-- 不自行推断 config 里没有的时间预算（见 `docs/daily-content-policy.md` No Invented Time Budgets）。
-- 普通成功运行不需要输出总结；失败或手动运行时按 `docs/daily-content-policy.md` Run Summary 简短说明。
+- 不自行推断 config 里没有的时间预算（见 `docs/daily-research-policy.md` No Invented Time Budgets）。
+- 普通成功运行不需要输出总结；失败或手动运行时按 `docs/daily-run-contract.md` Run Summary 简短说明。

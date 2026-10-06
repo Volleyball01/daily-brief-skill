@@ -4,7 +4,7 @@ param()
 # are not release content. No runtime, email, scheduler or data access.
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
-$files = @(& git -C $repo -c core.quotepath=off ls-files)
+$files = @(& git -C $repo -c core.quotepath=off ls-files) + @(& git -C $repo -c core.quotepath=off ls-files --others --exclude-standard docs prompt tests)
 $problems = [Collections.Generic.List[string]]::new()
 $links = 0
 $references = 0
@@ -54,9 +54,10 @@ $skill = [IO.File]::ReadAllText((Join-Path $repo 'SKILL.md'))
 foreach ($entry in @('full-run', 'collector-runtime', 'writer-sender-runtime', 'gpt-supervisor-runtime', 'recovery-policy', 'weekly-runtime', 'monthly-recap', 'monthly-archive', 'recap-reminder')) {
     if (-not $skill.Contains("(prompt/$entry.md)")) { $problems.Add("Missing route: $entry") }
 }
-foreach ($entry in @('collector-runtime', 'writer-sender-runtime', 'gpt-supervisor-runtime', 'full-run')) {
-    if (-not ([IO.File]::ReadAllText((Join-Path $repo "prompt/$entry.md"))).Contains('docs/daily-content-policy.md')) {
-        $problems.Add("Daily policy consumer not routed: $entry")
+$policies = @{ 'collector-runtime' = 'daily-research-policy'; 'writer-sender-runtime' = 'daily-content-policy'; 'gpt-supervisor-runtime' = 'daily-content-policy' }
+foreach ($entry in $policies.Keys) {
+    if (-not ([IO.File]::ReadAllText((Join-Path $repo "prompt/$entry.md"))).Contains("docs/$($policies[$entry]).md")) {
+        $problems.Add("Policy consumer not routed: $entry")
     }
 }
 
@@ -79,6 +80,7 @@ if ($commands -lt 15 -or -not $getting.Contains('resolve-runtime.ps1" -Stage rem
 # assert that it is rejected. None is an active file consumer.
 $removed = @(& git -C $repo -c core.quotepath=off diff main --name-only --diff-filter=D)
 foreach ($relative in $files) {
+    if ($relative -like '设计参考/*' -or $relative -like 'issues/*' -or $relative -like 'run-reports/*') { continue }
     $full = Join-Path $repo $relative
     if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { continue }
     $text = [IO.File]::ReadAllText($full)

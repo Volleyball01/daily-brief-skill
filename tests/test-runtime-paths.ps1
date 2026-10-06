@@ -88,6 +88,7 @@ try {
     Assert-True ($j.output.archive_root -eq (Join-Path $normData "archive")) "Case 2: archive_root must be <data_root>/archive"
     Assert-True ($j.validator.path -eq (Join-Path $scriptsDir "validate-daily-brief.ps1")) "Case 2: validator.path must be the skill's own validator"
     Assert-True ($j.send_if_ready.command -eq $sendIfReady) "Case 2: send_if_ready.command must be the skill's own script"
+    Assert-True (-not ($j.PSObject.Properties.Name -contains 'reviewer')) "Case 2: unused reviewer checklist runtime contract must be absent"
     Assert-True ($j.email.command -eq $mailTool -and $j.email.available -eq $true) "Case 2: email.command must come from tools.email_command"
     Assert-True ($j.local_config.source -match 'DAILY_BRIEF_RUNTIME_CONFIG') "Case 2: local_config.source must report the env override"
 

@@ -4,7 +4,7 @@ $ErrorActionPreference = "Stop"
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $resolverPath = Join-Path $repoRoot "scripts\resolve-display-area-map.ps1"
-$weeklyRecapPath = Join-Path $repoRoot "prompt\weekly-recap.md"
+$weeklyRecapPath = Join-Path $repoRoot "prompt\weekly-runtime.md"
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ("daily-brief-mixed-week-" + [guid]::NewGuid().ToString("N"))
 $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 
@@ -68,16 +68,16 @@ function Invoke-Resolver {
 
 try {
     # ============================================================
-    # Case 1: weekly-recap.md text contract (must instruct the
+    # Case 1: weekly-runtime.md text contract (must instruct the
     #         all-profiles map and forbid guessing on conflict)
     # ============================================================
-    Write-Output "[Case 1] weekly-recap.md must reference the all-profiles resolver..."
+    Write-Output "[Case 1] weekly-runtime.md must reference the all-profiles resolver..."
     $recap = Get-Content -LiteralPath $weeklyRecapPath -Raw -Encoding UTF8
-    Assert-True ($recap -match "resolve-display-area-map\.ps1") "weekly-recap must reference scripts/resolve-display-area-map.ps1."
-    Assert-True ($recap -match "config/profiles/\*") "weekly-recap must aggregate config/profiles/*."
-    Assert-True ($recap -match "conflicts") "weekly-recap must handle conflicts."
-    Assert-True ($recap -match "不得猜测") "weekly-recap must forbid guessing on conflict."
-    Assert-True ($recap -notmatch "config/daily-brief\.config\.json.*weather\.locations\[\]" -and $recap -match "不能只用当前 canonical") "weekly-recap must not map against the current canonical only."
+    Assert-True ($recap -match "resolve-display-area-map\.ps1") "weekly-runtime must reference scripts/resolve-display-area-map.ps1."
+    Assert-True ($recap -match "config/profiles/\*") "weekly-runtime must aggregate config/profiles/*."
+    Assert-True ($recap -match "conflicts") "weekly-runtime must handle conflicts."
+    Assert-True ($recap -match "不得猜测") "weekly-runtime must forbid guessing on conflict."
+    Assert-True ($recap -notmatch "config/daily-brief\.config\.json.*weather\.locations\[\]" -and $recap -match "不能只用当前 canonical") "weekly-runtime must not map against the current canonical only."
     Write-Output "  PASS"
 
     # ============================================================

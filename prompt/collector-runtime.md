@@ -1,6 +1,6 @@
 # collector-runtime.md
 
-共享日常质量规则见 `docs/daily-content-policy.md`；运行前读取本阶段适用的研究/写作/门禁章节，参数仍只从 canonical config 读取。
+共享规则按整份小契约加载：运行前完整读取 `docs/daily-run-contract.md`、`docs/daily-research-policy.md` 和 `docs/daily-artifact-schema.md`。不读取写作门禁、部署或四阶段维护总览；参数只从 canonical config 读取。
 
 > 用途：每日早间简报数据采集阶段（Stage 1/4），按 config `schedule.collector`（config 时区）运行。
 > 本文件供 Collector 定时任务使用。采集后由 Writer/Sender 在 `schedule.writer_sender` 消费。
@@ -35,12 +35,7 @@
 6. 随后 Deep Reading（仅当 `deep_reading.enabled=true`；为 false 时跳过本步和第 7 步，保留 item=null，`deep_reading_attempted=false`，`stop_reason` 记 `deep_reading_disabled`）：找到 `deep_reading.count_target` 篇值得读材料即停止，最多 `deep_reading.count_max` 篇。
 7. 如果找到合格 Deep Reading，原子替换 deep_reading.json，同步原子更新 sources.json 的 deep_reading_sources。
 8. 如果 Deep Reading 失败或未找到，保留 item=null，deep_reading_sources=[]，不修改已写入文件。
-9. 写入 collector-status.json，设置 `collector_status=DONE`，并写入以下**可选完整性字段**（供 Completeness Gate 与审计使用，全部可选、保持向后兼容）：
-   - `discovery_languages_attempted`：本次首轮实际执行的语言数组，正常为 `["ja","zh","en"]`；某语言因搜索工具故障未执行时如实记录缺失项。
-   - `news_verified_count`：最终正式排序的 verified 新闻条数。
-   - `deep_reading_attempted`：Deep Reading 是否实际执行过搜索尝试（`true` / `false`）。
-   - `stop_reason`：采集停止原因，例如 `count_target_reached` / `insufficient_reliable_sources` / `rate_limit_degraded` / `candidate_exhausted` / `deep_reading_not_attempted`。
-   - 已有的 `sources_attempted` / `sources_verified` / `rate_limit_events` / `degraded_mode` 继续按现状写入。
+9. 写入 collector-status.json，设置 `collector_status=DONE`，按 artifact schema 如实写可选完整性字段（首轮语言、核验数、Deep Reading 实际尝试、停止原因）及现有计数字段；可选字段保持向后兼容。
 
 Deep Reading 不得阻塞 Writer 使用天气和新闻。天气和新闻证据在 Deep Reading 开始前已形成完整可消费证据集。
 
@@ -159,59 +154,13 @@ Deep Reading 不得阻塞 Writer 使用天气和新闻。天气和新闻证据�
 - 最终总数不得超过 `news.count_max`（`news.selection_policy.expansion.max_count` 与之相同）。
 - 找不到满足条件的额外条目时，`news.count_target` 条是正常成功结果。
 
-#### 时效性规则
+#### 研究质量
 
-- 候选每条应记录内部临时字段（不进入 evidence schema）：
-  - `latest_substantive_update_at`：最新实质性进展时间。
-  - `publication_time`：页面发布时间。
-  - `recency_class`：`current | recent | stale`。
-- `current`：最新实质性进展在 `news.timeliness.current_hours` 小时内。
-- `recent`：最新实质性进展在 `current_hours` 到 `news.timeliness.recent_hours` 小时之间，仍可候选，但同等重要性下低于当日进展。
-- `stale`：超过 `recent_hours` 小时且没有新的实质性进展，原则上不入选。
-- 页面今天发布但只回顾旧事件，不得自动归为 `current`。
-- `hard_expired`：超过 `news.timeliness.hard_expiry_days` 天且无新的重大实质性进展，直接排除。只有出现新的重大实质性进展时，才按该新进展重新判断。
-- `news.timeliness.use_latest_substantive_update` 为 true 时：优先使用最新实质性进展时间而非文章发布日期。
-
-搜索预算不是必须耗尽的目标。不得为了凑数继续搜索、不得加入边缘旧闻、不得反复搜索已有可靠来源的同一事件。少于 `news.count_target` 条已核验新闻是有效结果。
-
-### Throttle and rate-limit rules
-
-All search and source-opening operations must follow these throttle rules:
-
-1. **Search query batching**: Search queries execute in batches (2-4 keywords per batch). Between batches, pause for `config.throttle.search_batch_delay_ms` (random between min and max).
-2. **Sequential source opening**: Open final candidate pages one at a time, not in a burst. Maintain `config.throttle.source_open_interval_ms` between page fetches.
-3. **First 429 (rate limit)**: On the first 429 response, immediately enter degraded mode. Pause for `config.throttle.first_429_cooldown_ms` (random range). Reduce remaining candidate/source budget by `config.throttle.degraded_source_budget_factor` (0.5 = half). Do not retry the same failed request. Continue with reduced scope.
-4. **Second 429**: Stop all new searches and source collection. Use only already-verified sources. Do not retry.
-5. **Non-429 failures** (403, DNS, timeout, empty page, paywall): Skip the individual source only. Do not trigger degraded mode. Do not count as 429.
-6. **Soft stop priority**: If sufficient reliable items are available before hitting any throttle limit, stop searching. Search budgets are ceilings, not quotas.
-
-### 新闻证据质量规则
-
-正式新闻 evidence 必须满足以下条件：
-
-1. 每条必须有明确的发布时间或更新时间；无发布/更新时间的候选原则上不得进入正式新闻列表。
-2. `supporting_fact` 必须来自最终打开的页面内容，不能来自搜索结果摘要。
-3. `source_name` 必须与最终打开页面的来源名称一致（如 Reuters 页面则写 Reuters，不写转载站名）。
-4. `url` 必须指向实际打开并核验的最终页面，不指向搜索页或聚合页。
-5. `verified=YES` 仅表示最终页面已打开、且页面内容直接支持核心新闻事实。
-6. 转载站文字不能自动视为原始来源。
-7. 优先使用 `news.preferred_sources` 中的可靠一手来源；名单之外的可靠一手来源仍可入选。
-8. 不得使用 SEO 站、聚合站、内容农场或来源不明的转载内容凑数。
-9. 推测、评论和影响判断必须与事实分开陈述。
-10. 不得将国际组织建议写成政府决定。
-11. 不得将专家意见写成正式政策。
-12. 不得将政治人物表态写成已立法或实施。
-13. 数字必须核对单位、数量级、统计时点和预测值/实际值区别。
-14. 可靠来源不足时，允许减少条目数量，不得降低核验标准。
-15. 页面无法直接支持核心事实时，应替换或删除该候选。
+时效、来源核验和 Throttle and rate-limit rules 统一遵守 `docs/daily-research-policy.md`。
 
 ### Deep Reading
 
-- `deep_reading.enabled=false`：整段跳过，不搜索（见执行优先级第 6 步）。
-- 目标：找到 `deep_reading.count_target` 篇值得读的长文/报告/研究型材料即停止，最多 `deep_reading.count_max` 篇；优先 `deep_reading.freshness_days` 天内的内容。
-- 先读取 `knowledge/deep_reading.jsonl` 去重（只读，不写回；如不可用则 fallback 到最近 `deep_reading.dedupe_days` 天日报扫描）。
-- 已推荐过的 URL 跳过。
-- `deep_reading.count_min` 为 0 时零条是有效结果。Deep Reading 失败无关紧要，不触发 recovery。
+按 research policy 的主题轮换、freshness、去重与停止规则执行。读取 `deep_reading.count_min`、`deep_reading.count_target`、`deep_reading.count_max`、`deep_reading.freshness_days`、`deep_reading.dedupe_days`。正常无合格结果 `item=null` 不触发 recovery。
 
 ## 证据写入策略
 
@@ -226,7 +175,7 @@ deep_reading.json  → 初始 {"date": "...", "item": null}
 sources.json       → 初始 {"weather_sources": [...], "news_sources": [...], "deep_reading_sources": []}
 ```
 
-`weather.json` 统一为 `{ "date", "locations": [...] }`：单/多地点同一结构，每地点一条，字段含 `location` / `display_area` / `role`（self|partner）/ `weather` / `high_temp` / `low_temp` / `precipitation` / `warning` / `umbrella_advice` / `sources[]`，字段名与四阶段设计文档一致。
+字段与单/多地点同构的 schema 见 `docs/daily-artifact-schema.md`；此处不维护另一份字段表。
 
 此时设置 `evidence_written=true`。随后 Deep Reading 单独后写，如果找到合格材料则原子替换 deep_reading.json 和 sources.json。
 
@@ -289,6 +238,41 @@ collector-status.json 的完整性字段（`discovery_languages_attempted` / `ne
 
 查询权威键：`news.discovery_queries.ja`、`news.discovery_queries.zh`、`news.discovery_queries.en` 与 `news.supplement_queries.queries`；按已有三语首轮、补充触发和预算规则执行。
 
-读取 `deep_reading.topic_queries` 与 `deep_reading.selection_priority`：按 priority 中的顺序排列主题，未列入 priority 的主题按库内顺序追加；priority 为空时直接使用库内顺序。沿用 `docs/daily-content-policy.md` Deep Reading 的按日期轮换主题规则。仅从库中选择，不从平铺查询推断主题。
+读取 `deep_reading.topic_queries` 与 `deep_reading.selection_priority`：按 priority 中的顺序排列主题，未列入 priority 的主题按库内顺序追加；priority 为空时直接使用库内顺序。沿用 `docs/daily-research-policy.md` Deep Reading 的按日期轮换主题规则。仅从库中选择，不从平铺查询推断主题。
 Topic Library 可以为零，绝不恢复默认主题。`deep_reading.discovery_queries` 是独立通用发现 fallback：没有主题或主题查询没有合格结果时，若非空且 enabled=true，可在现有搜索预算内使用；也为空时产出合法 deep_reading=null，交给 Writer 表示今日暂无合适推荐。disabled 时不搜索，也不使用 fallback。
-迁移明确从旧运行库 4 主题与完整库 6 主题收敛到完整的 6 主题及原 selection_priority；这是可见的行为收敛。
+
+## 失败交接
+
+Three distinct failure cases must be distinguished:
+
+#### Case A: Core 4-file evidence set write fails
+
+e.g. weather/news evidence cannot be generated, any single core JSON write fails, JSON validation fails, or the 4-file set is incomplete.
+
+- `evidence_written=false`
+- `collector_status=FAIL`
+- Writer/Sender must NOT be told evidence is usable.
+
+#### Case B: Core evidence set succeeds, Deep Reading fails or finds nothing
+
+Deep Reading failure is non-fatal and does not trigger overall Collector failure.
+
+- `evidence_written=true`
+- `deep_reading.json.item=null`
+- `sources.json.deep_reading_sources=[]`
+- `collector_status=DONE`
+
+#### Case C: Process interrupted after core set write, before status update
+
+e.g. process crash or timeout after step 5 but before step 9.
+
+- Core evidence files already exist and pass JSON validation — they must NOT be described as unwritten.
+- Status file may be incomplete or missing.
+- Writer/Supervisor may decide whether to proceed based on existing valid evidence.
+- Do not delete or corrupt the already-written 4-file set.
+
+#### Other failure scenarios
+
+- If weather fails: record partial evidence, continue with news and DR
+- If news collection fails completely: record empty items, do not fabricate
+- On 429 rate limit: follow existing throttle/degrade policy

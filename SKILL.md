@@ -62,8 +62,8 @@ Doctor alone does not prove reminder readiness: its email check follows Daily
   delete, archive, rename, or modify briefs or reports from other dates during
   daily execution. Temporary drafts use `.tmp-` and are cleaned for this run.
 - No invented time budgets, unbounded retries or quota filling. Daily content
-  stages read [daily content policy](docs/daily-content-policy.md) for research,
-  topic rotation, writing, gates, failure policy and run summaries.
+  stages load only the full-file contracts routed by their canonical prompt:
+  research, content gates, run constraints and artifact schema have separate consumers.
 - No schedule creation, runtime/channel changes, historical data cleanup or
   schema changes without explicit human maintenance instructions.
 
@@ -80,14 +80,14 @@ Full run is an alternative official contract, not a verified production claim.
 | Writer/Sender | [prompt/writer-sender-runtime.md](prompt/writer-sender-runtime.md) |
 | Supervisor | [prompt/gpt-supervisor-runtime.md](prompt/gpt-supervisor-runtime.md) |
 | Recovery | [prompt/recovery-policy.md](prompt/recovery-policy.md) |
-| Weekly | [prompt/weekly-runtime.md](prompt/weekly-runtime.md), then [content/schema](prompt/weekly-recap.md) |
+| Weekly | [prompt/weekly-runtime.md](prompt/weekly-runtime.md) |
 | Monthly | [prompt/monthly-recap.md](prompt/monthly-recap.md) |
 | Archive | [prompt/monthly-archive.md](prompt/monthly-archive.md) |
 | Recap Reminder | [prompt/recap-reminder.md](prompt/recap-reminder.md), task weekly/monthly/archive |
 | First setup / new machine / migration | [Getting Started](docs/getting-started.md) |
 | Deployment / scheduler handoff | [Deployment modes](docs/deployment-modes.md) |
-| Evidence / status fields | [Artifact schemas](docs/four-stage-runtime-design.md) |
-| Compatibility review / maintenance | [reviewer-checklist](prompt/reviewer-checklist.md), [documentation map](docs/README.md) |
+| Evidence / status fields | [Artifact schemas](docs/daily-artifact-schema.md) |
+| Maintenance | [documentation map](docs/README.md) |
 
 ## Weekly & Monthly Recap
 
@@ -121,5 +121,3 @@ email; notifications follow [notification contract](docs/notification-contract.m
 Daily does not write knowledge JSONL. Weekly appends first-order events/weather/
 deep-reading; monthly writes independent second-order knowledge. Schemas are
 routed through [documentation map](docs/README.md).
-Legacy `prompt/daily-runtime.md` and `prompt/prompt.md` remain compatibility
-entries with the same config and do not supersede these routes.

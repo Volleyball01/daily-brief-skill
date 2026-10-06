@@ -23,7 +23,7 @@ function Read-Text {
     return [IO.File]::ReadAllText((Join-Path $repoRoot $Relative), [Text.Encoding]::UTF8)
 }
 
-$weeklyRecap = Read-Text "prompt/weekly-recap.md"
+$weeklyRecap = Read-Text "prompt/weekly-runtime.md"
 $weeklyRuntime = Read-Text "prompt/weekly-runtime.md"
 $monthlyRecap = Read-Text "prompt/monthly-recap.md"
 $docs = @{
@@ -39,11 +39,11 @@ $prompts = @{
     monthly      = $monthlyRecap
 }
 
-Write-Output "[Case 1] Every canonical field is named in its prompt and doc..."
+Write-Output "[Case 1] Every canonical field is in its owning doc and prompts route the schema..."
 foreach ($kind in Get-KnowledgeKinds) {
     foreach ($def in (Get-KnowledgeSchema $kind).Fields) {
         $token = '`' + $def.Name + '`'
-        Assert-True ($prompts[$kind].Contains($token)) "Prompt for $kind must name field $token."
+        Assert-True ($prompts[$kind].Contains("scripts/lib/knowledge-schema.ps1")) "Prompt for $kind must route the executable schema."
         Assert-True ($docs[$kind].Contains($token)) "Doc for $kind must name field $token."
     }
 }
@@ -52,7 +52,7 @@ Write-Output "[Case 2] Prompts route all knowledge writes through the schema gat
 Assert-True ($weeklyRecap -match 'scripts/lib/knowledge-schema\.ps1') "weekly-recap must cite the schema authority."
 Assert-True ($weeklyRecap -match '不得自行命名') "weekly-recap must forbid agent-invented field names."
 Assert-True ($weeklyRecap -match 'schema gate') "weekly-recap must mention the schema gate."
-Assert-True ($weeklyRecap -match '重试一次') "weekly-recap must allow exactly one corrected retry."
+Assert-True ($weeklyRecap -match '最多修正一次') "weekly-recap must allow exactly one corrected retry."
 Assert-True ($weeklyRuntime -match 'Schema gate' -and $weeklyRuntime -match '最多修正一次') "weekly-runtime must define the bounded retry."
 Assert-True ($monthlyRecap -match 'append-knowledge\.ps1" -File "<runtime\.knowledge\.monthly_index>" -Kind monthly -RecordsJsonFile') "monthly-recap must append through append-knowledge.ps1 -Kind monthly."
 Assert-True ($monthlyRecap -notmatch '追加前读取现有') "monthly-recap must not keep manual dedup."
@@ -63,7 +63,7 @@ Assert-True ($weeklyRecap -notmatch '日报未提及') "weekly-recap must not as
 foreach ($pair in @(@('weekly-recap', $weeklyRecap), @('weekly-runtime', $weeklyRuntime), @('monthly-recap', $monthlyRecap))) {
     Assert-True ($pair[1] -match 'duplicate_key_conflict') "$($pair[0]) must define duplicate_key_conflict handling."
 }
-Assert-True ($weeklyRecap -match '`duplicate_key_conflict` 不是格式错误、不可重试') "weekly-recap must forbid retrying a dedup conflict."
+Assert-True ($weeklyRecap -match 'duplicate_key_conflict.*不属于可修正的格式错误：不重试、不改 key') "weekly-recap must forbid retrying a dedup conflict."
 Assert-True ($monthlyRecap -match '`duplicate_key_conflict` 不可重试') "monthly-recap must forbid retrying a dedup conflict."
 foreach ($c in @('来源锚定','时间跨度', '类型标记', '结构性增益', '禁止把预测写作事实')) {
     Assert-True ($monthlyRecap.Contains($c)) "monthly-recap must keep hard constraint '$c'."

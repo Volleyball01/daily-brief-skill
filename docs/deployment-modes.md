@@ -39,7 +39,7 @@ condition, so a low-cost model never has to infer the overall workflow.
 
 | Stage (time key) | Prompt | Input | Output | Stops when | Validation |
 |------------------|--------|-------|--------|------------|------------|
-| Collector (`schedule.collector`) | `prompt/collector-runtime.md` | config, resolver JSON, web | `evidence/YYYY-MM-DD/*.json`, `collector_status` | evidence complete, or budget / throttle stop | evidence schema in `docs/four-stage-runtime-design.md` |
+| Collector (`schedule.collector`) | `prompt/collector-runtime.md` | config, resolver JSON, web | `evidence/YYYY-MM-DD/*.json`, `collector_status` | evidence complete, or budget / throttle stop | evidence schema in `docs/daily-artifact-schema.md` |
 | Writer/Sender (`schedule.writer_sender`) | `prompt/writer-sender-runtime.md` | evidence, template | brief file, status, email via `send-if-ready.ps1` | sent; delivery disabled by config; content gate failed; evidence systematically untrusted (left to Supervisor) | post-write check, `validate-daily-brief.ps1`, P0/P1 self-check |
 | Supervisor (`schedule.supervisor`) | `prompt/gpt-supervisor-runtime.md` | status, evidence, brief | no-op, resend, or rescued brief | `email_sent=true`; resend done; one corrective pass done | same gates as Writer/Sender |
 | Recovery (`schedule.recovery`) | `prompt/recovery-policy.md` -> `scripts/recover-daily-brief.ps1` | status | resend of approved brief, cleanup, desktop notice | mechanical checks done | script exit codes; `-DryRun` for checks |

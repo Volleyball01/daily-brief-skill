@@ -393,7 +393,6 @@ function Resolve-DailyBriefRuntime {
         post_write_check        = Join-Path $scriptsDir 'test-brief-written.ps1'
         send_if_ready           = Join-Path $scriptsDir 'send-if-ready.ps1'
         recover                 = Join-Path $scriptsDir 'recover-daily-brief.ps1'
-        reviewer_checklist      = Join-Path $promptDir 'reviewer-checklist.md'
         list_weekly_brief_paths = Join-Path $scriptsDir 'list-weekly-brief-paths.ps1'
         append_knowledge        = Join-Path $scriptsDir 'append-knowledge.ps1'
         validate_knowledge      = Join-Path $scriptsDir 'validate-knowledge.ps1'
@@ -448,7 +447,6 @@ function Resolve-DailyBriefRuntime {
         post_write_check = [pscustomobject][ordered]@{ script = $skillFiles.post_write_check }
         send_if_ready    = [pscustomobject][ordered]@{ command = $skillFiles.send_if_ready }
         recovery         = [pscustomobject][ordered]@{ command = $skillFiles.recover }
-        reviewer         = [pscustomobject][ordered]@{ checklist_path = $skillFiles.reviewer_checklist }
         scripts          = [pscustomobject][ordered]@{
             list_weekly_brief_paths = $skillFiles.list_weekly_brief_paths
             append_knowledge        = $skillFiles.append_knowledge

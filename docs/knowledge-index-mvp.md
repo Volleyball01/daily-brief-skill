@@ -44,7 +44,7 @@ knowledge index 是周回顾的一阶事件日志。目的：为周报/月报中
 
 ## 当前写入边界
 
-- `prompt/weekly-runtime.md` 读取 `prompt/weekly-recap.md`，生成周回顾后通过
+- `prompt/weekly-runtime.md` 生成周回顾后通过
   `scripts/append-knowledge.ps1` 追加一阶 events。
 - Daily 可读索引做去重，但不追加。Monthly 不写 events，使用独立二阶知识文件。
 - 字段表保留现存 schema 的兼容范围，当前 writer 权限由 execution prompt 决定；

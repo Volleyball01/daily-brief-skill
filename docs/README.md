@@ -10,8 +10,11 @@
 | [Portable runtime](portable-runtime-and-deployment.md) | 本机 authority、Doctor、适配边界 |
 | [Deployment modes](deployment-modes.md) | Daily 模式、recap task handoff、desired/actual |
 | [Config & Settings](config-settings-v2.md) | 配置与 Profile、迁移、Settings 的写入边界 |
-| [Daily content policy](daily-content-policy.md) | 从 SKILL 迁出的日常质量、时间预算、失败政策 |
-| [Stage artifacts](four-stage-runtime-design.md) | Evidence/status schema 与阶段边界 |
+| [Research policy](daily-research-policy.md) | 来源、时效、throttle、时间预算与阅读选择 |
+| [Content policy](daily-content-policy.md) | 写作、P0/P1、门禁与失败政策 |
+| [Run contract](daily-run-contract.md) | 日期、产物保护与运行摘要 |
+| [Daily artifact schema](daily-artifact-schema.md) | Evidence/status 字段与数据形状 |
+| [Four-stage contract](four-stage-runtime-design.md) | 阶段边界与机械 Recovery 维护契约 |
 | [Style policy](brief-style-policy.md) | 中文文风与 Polish Pass |
 | [Monthly overview](monthly-recap-design.md) | Monthly/Archive 当前边界，路由执行 prompt |
 | [Knowledge schema](knowledge-schema.md) | knowledge JSONL 的执行 authority、schema gate、历史迁移 |
@@ -23,9 +26,11 @@
 | [Script calls](../scripts/调用方式.md) | 脚本调用细节 |
 
 真正的 task execution authority 是 [SKILL 路由的 prompt](../SKILL.md#task-routing)，
-包括独立 `recap-reminder.md`。Schema 由上述 schema 文档与现有 validators 共同约束；
+包括独立 `recap-reminder.md`；[prompt routes](../prompt/README.md) 仅列任务入口。Schema 由上述 schema 文档与现有 validators 共同约束；
 knowledge JSONL 以 `scripts/lib/knowledge-schema.ps1` 为唯一执行 authority。
 说明文档不另写一套执行算法。数值偏好只由 config 给出。
+
+此次分层、模型能力取舍与整份必读链比较见 [prompt consolidation review](prompt-consolidation-review.md)，该说明不属于生产任务必读链。
 
 ## 开发与验证
 

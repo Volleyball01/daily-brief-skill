@@ -1,3 +1,5 @@
+# Monthly recap — task entry
+
 ## 配置开关与期望调度（Issue #42）
 
 先读取唯一权威 `config/daily-brief.config.json` 的 `recap.monthly.enabled`、`recap.monthly.schedule` 和 `timezone`，再解析本机 runtime 或读取数据。
@@ -78,33 +80,11 @@ schedule 是期望的外部触发时刻，不证明外部定时任务已建立�
 
 月报沉淀的是二阶知识——跨周综合、结构识别和趋势判断（"这些事情连起来意味着什么"）。落库目标为 `<runtime.knowledge.monthly_index>`（`monthly_knowledge.jsonl`）。月报 Markdown 写盘成功后，把符合硬约束的记录交给 `append-knowledge.ps1 -Kind monthly` 写入；不设候选或 pending 步骤。
 
-### 硬约束
+### 判断与字段
 
-每条月报知识记录必须满足（标 * 的由脚本 schema gate 强制，其余由月报 Agent 负责，脚本无法替你判断）：
-- 来源锚定 *：`source_periods` 至少包含 2 个不同周次（`YYYY-Wxx`）的一阶来源（周报 events.jsonl 中的记录，或不同周次的周报 Markdown 文件）
-- 时间跨度 *：覆盖范围 ≥14 天（`span_days` ≥ 14）
-- 类型标记 *：`insight`（跨周综合）/ `trend`（趋势判断）/ `watchlist`（后续观察变量）/ `open_question`（开放问题）/ `forecast`（预测）
-- 结构性增益：说明这条记录比单个周报事件多了什么理解（不是复述，而是连接、转向、弧线或持续变量识别）
-- 禁止把预测写作事实；预测应标注 `type: forecast` 并注明置信度
-
-### 字段与示例
-
-只能使用以下 JSON key（大小写一致），不得改名或增加字段；可选字段没有内容时省略，不写 `null`。字段由 `scripts/lib/knowledge-schema.ps1` 强制校验，说明见 `docs/monthly-knowledge-design.md`。
-
-- 必填：`period`（`YYYY-MM`）、`granularity`（固定 `"month"`）、`type`（上述枚举）、`topic`（2-8 字）、`thesis`、`shifts`（字符串数组，≥1 项）、`source_periods`（字符串数组）、`structural_gain`、`span_days`（整数，不加引号）、`confidence`（`high` / `medium` / `low`）
-- 可选：`carry`、`open`、`source_files`（字符串数组；`source_files` 只写文件名）、`note`（字符串）
-
-```jsonl
-{"period":"2026-06","granularity":"month","type":"insight","topic":"波斯湾冲突弧线","thesis":"美伊冲突走完从升级到脆弱停火的完整弧线","shifts":["美伊关系从军事对抗转向外交谈判框架"],"carry":["（首月无 carry）"],"open":["7月多哈会谈能否落实海峡通行"],"note":"波斯湾部分把握较大，W23-W26周报素材充分","source_periods":["2026-W23","2026-W24","2026-W25","2026-W26"],"structural_gain":"将四周分散事件综合为完整弧线","span_days":28,"confidence":"high"}
-```
-
-- thesis：月报不是周报的扩写而是反刍。周报没有论点只有列表，月报必须有判断。
-- shifts：沉淀认知而非重复新闻。"发布了政策"是事件，"监管基调从宽松转向收紧"是认知。
-- carry：跨月接力，让下月报知道上月判断被验证或修正了什么。
-- open：未闭合线索，显式标记避免下月遗忘。
-- note：元认知注释，记录写这条时的把握程度，为未来的自我校准留存档案。
-- span_days：覆盖天数，硬约束要求 ≥14。
-- confidence：`high` / `medium` / `low`，必填。
+提取前完整读取 `docs/monthly-knowledge-design.md`（来源锚定、时间跨度、类型标记、结构性增益、禁止把预测写作事实与字段）；
+字段执行 authority 是 `scripts/lib/knowledge-schema.ps1`，格式参考 `examples/monthly_knowledge.example.jsonl`。
+这里只负责从已有材料生成可靠二阶判断，不复制 schema 表。缺失来源或跨度不足时跳过，不为校验编造。
 
 ### 写入
 

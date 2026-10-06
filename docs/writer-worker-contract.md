@@ -102,3 +102,17 @@ pipeline 模式允许运行阶段的 controller 调用与自己 agent id 相同�
 ```powershell
 pwsh -File .\tests\test-daily-brief-optimization.ps1
 ```
+
+## Controller invocation contract
+
+- Writing mode follows `writer_pipeline.mode` in config. In `inline` mode, the controller writes the brief directly and must not invoke writer subagents. In `pipeline` mode, use primary writer → fallback writer → controller self-writing; each external writer is invoked at most once with zero retry.
+- Writer subagent invocation applies only in the optional `pipeline` mode: pass only the agent id configured in `writer_pipeline.primary_writer.agent_id` / `writer_pipeline.fallback_writer.agent_id` (subagents on the platform running the stage). These ids configure that optional writer chain only; they do not say which Agent runs Daily Brief. Do NOT pass `model`. Each target agent uses its own default model. The writer config's `model` field is intentionally null; do not attempt to read or assemble it from provider/id fragments.
+
+### Future Fallback Subagent Waiting Protocol
+
+Routine daily delivery must not start reviewer subagents. If a future workflow explicitly requires a subagent:
+
+- The main thread should primarily wait passively for the platform's subagent completion notification.
+- While waiting, do not search, do not complete the subtask yourself, and do not check status repeatedly.
+- Only after an explicit timeout may the main thread perform a limited number of status checks.
+- A 429, launch failure, or unavailable subagent must not create a retry loop.

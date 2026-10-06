@@ -1,671 +1,170 @@
-# Four-Stage Runtime Design
+# Four-stage runtime contract
 
-## Overview
+当前阶段边界与维护说明；不是执行入口。阶段流程由 [prompt routes](../prompt/README.md)
+路由。参数由 config 给出，确定性行为以脚本为准。
 
-The daily-brief runtime is split into four independent stages to reduce the
-risk of long-context final-write failures and to preserve verified evidence
-before writing.
+## Stage boundaries
 
-```text
-schedule.collector      Collector
-  → schedule.writer_sender Writer/Sender
-  → schedule.supervisor    GPT Supervisor (conditional rescue)
-  → schedule.recovery      Mechanical Recovery
-```
+| Stage | Input | Output / responsibility | Canonical entry |
+|---|---|---|---|
+| Collector | config、网页来源、只读阅读索引 | 完整可消费 evidence，基础证据先落盘，Deep Reading 后增强 | `prompt/collector-runtime.md` |
+| Writer/Sender | evidence、模板 | 有界局部修复、正文、完整 Gate、状态及统一发送 | `prompt/writer-sender-runtime.md` |
+| Supervisor | 当日状态与实际产物 | 已发送退出；批准未发送补发；否则恢复内容 | `prompt/gpt-supervisor-runtime.md` |
+| Recovery | 状态与已有正文 | 机械复检、已有内容批准后的补发、成功清理 | `prompt/recovery-policy.md` |
 
-Stage times, counts, budgets and timeliness windows are config values
-(`schedule.*`, `news.*`, `deep_reading.*`; registry in
-`scripts/settings/config-rules.json` `preferences`). This document names the
-keys; config holds the values.
+Collector 不写正文、不决定发送、不写 knowledge。Writer 的系统性 evidence 问题交 Supervisor。
+Supervisor 不是默认第二主任务；重建遵守正常采集和写作质量，最多一次 corrective rescue。
+Recovery 不制造内容批准。四阶段或 Full Run 的选择见 [deployment](deployment-modes.md)。
 
-Each stage is an independent cron job. Stages pass structured intermediate
-artifacts (evidence JSON files) rather than accumulating context in a single
-long session.
+## Artifact contracts
 
----
+- [Daily artifact schema](daily-artifact-schema.md)：完整 evidence/status 字段与兼容值。
+- [Run contract](daily-run-contract.md)：日期、产物保护、状态与运行摘要。
+- [Research policy](daily-research-policy.md)：来源、时效、throttle 与时间预算。
+- [Content policy](daily-content-policy.md)：写作、P0/P1、批准与失败。
 
-## Stage 1: Collector (`schedule.collector`)
+## Mechanical recovery contract
 
-### Purpose
-Collect weather, news, and Deep Reading from the web. Open final source
-pages. Produce structured evidence JSON files for downstream stages.
+`scripts/recover-daily-brief.ps1` 是执行 authority；以下解释现有行为，不要求 Agent 复刻算法。
 
-### Inputs
-- `config/daily-brief.config.json`
+## 配置开关
 
-### Outputs
-- `evidence/YYYY-MM-DD/weather.json`
-- `evidence/YYYY-MM-DD/news.json`
-- `evidence/YYYY-MM-DD/deep_reading.json`
-- `evidence/YYYY-MM-DD/sources.json`
-- `evidence/YYYY-MM-DD/collector-status.json`
-- Status update: sets `collector_status=DONE`, `evidence_written=true`
+- `recovery.enabled=false`：脚本输出 `RECOVERY_DISABLED_BY_CONFIG` 并立即结束（exit 0），不检查、不发送、不通知。
+- `send_if_ready.enabled=false`（用户关闭自动发送）：已批准（SENDABLE）的简报保持未发送，输出 `AUTO_SEND_DISABLED`（exit 0），状态保留，不发失败通知。
 
-### Execution priority
-1. Initialize and determine a single date in the configured timezone (config `timezone`).
-2. Weather collection — open final source pages, record evidence.
-3. News discovery and verification — search, open, verify candidates.
-4. Atomically write the complete consumable evidence set (all 4 files):
-   - `weather.json`
-   - `news.json`
-   - `deep_reading.json` (initial `item=null`)
-   - `sources.json` (initial `deep_reading_sources=[]`)
-5. Set `evidence_written=true` only after all 4 files are successfully written.
-6. Deep Reading — optional, bounded search.
-7. If a qualified Deep Reading item is found:
-   - Safely overwrite `deep_reading.json` (per atomic write contract);
-   - Safely overwrite `sources.json` with populated `deep_reading_sources`.
-8. If Deep Reading fails, finds nothing, or times out:
-   - Keep `item=null`;
-   - Keep `deep_reading_sources=[]`;
-   - Do not modify already-written files.
-9. Write `collector-status.json`, set `collector_status=DONE`.
+## 职责范围
 
-Writer/Sender can read the complete 4-file evidence set even if Deep Reading has not yet completed. Deep Reading is an optional enhancement, not a prerequisite for evidence handoff.
+Recovery 负责：
+- 检查今日状态文件，判断是否需要补发。
+- 成功发送后按 Success Cleanup policy 清理当日中间产物，并最后删除状态文件；永不删除正式简报或故障报告。
+- 可发送但未发送时调用 `send-if-ready.ps1` 补发。
+- 小故障（标题日期、占位符、缺失栏目）尝试一次机械修复。
+- reviewer 或 gate 仍为 pending 时，只能做机械复检；validator 通过不等于内容无 P0/P1，不能自动补发。
+- 如果原状态是 validator FAIL/PENDING，recovery 机械修复后即使 validator 通过，也只能保持 `gate_status=PENDING`、`delivery_allowed=false` 并通知人工确认；只有此前已经有 `reviewer_status=PASS` 或明确的可发送门禁，才允许恢复到 SENDABLE 后调用 `send-if-ready.ps1`。
+- 如果状态文件里的 validator 状态已过期（状态为 FAIL/PENDING，但重跑 validator 已通过），recovery 只更新机械状态并保持人工门禁，不自动发送。
+- 无法解决时发桌面通知，保留状态文件供排查。
+- **Recovery 不执行内容 P0/P1 审查**。机械复检通过后，`self_check_status` 必须写为 `SKIPPED`（不是 `PASS`），`delivery_allowed` 保持 `false`。
 
-### News search and selection flow
+## 补发条件（prior_content_approval 定义）
 
-Stage 1 Collector runs the following internal selection flow (does not change evidence file schemas):
+Recovery 只有在以下全部条件同时满足时，才允许调用 `send-if-ready.ps1` 自动补发：
 
 ```text
-multilingual discovery (ja/zh/en, 1 query each)
-→ candidate clustering (event-level dedup)
-→ pre-verification rough sort (low-confidence signals only)
-→ conditional supplement queries (up to news.supplement_queries.max_queries, only when triggered)
-→ sequential verification (open final pages one by one)
-→ post-verification formal ranking (verified facts only)
-→ limited lookahead after count_target (up to post_target_lookahead_limit more candidates)
-→ replacement of lowest-ranked selection (default)
-→ exceptional expansion up to count_max (only for independent exceptional events)
+gate_status=SENDABLE
+delivery_allowed=true
+validator_status=PASS
+brief_written=true
 ```
 
-### Search budgets
-- `news.initial_query_limit` (one per language)
-- `news.query_limit` (total, including supplements)
-- `news.candidate_limit`
-- Budget safety: `initial_query_limit + supplement_queries.max_queries <= query_limit - 2` (at least 2 queries reserved for source replacement or verification recovery)
-
-### Selection policy
-- `preverify_sort=true`: rough sort before opening pages, using only low-confidence signals
-- `postverify_rerank=true`: formal ranking after page verification
-- `post_target_lookahead_limit`: verify up to that many more candidates after reaching `count_target`
-- `better_candidate_action=replace_lowest_ranked`: replace, not append
-- Expansion requires verified exceptional independent event; `region_gap` alone is insufficient
-
-### Timeliness
-- Use `latest_substantive_update_at` rather than publication date
-- `current`: substantive update within `timeliness.current_hours`
-- `recent`: substantive update within `timeliness.recent_hours` (lower priority than current)
-- `stale`: no substantive update beyond `recent_hours` (not selected)
-- `hard_expired`: no substantive update in `hard_expiry_days` without new major progress (excluded)
-- A page published today that only recaps old events is not automatically `current`
-
-### Soft stop
-Once approximately `count_target` verified news items satisfy all quality conditions (after lookahead and replacement), stop searching. Search budgets are ceilings, not quotas. Do not exhaust the budget looking for marginally better candidates. Fewer verified items are acceptable.
-
-### Allowed actions
-- Web search (bounded by configured budgets)
-- Web fetch (open and verify final source pages)
-- Write evidence JSON files
-- Call `update-daily-brief-status.ps1` with `-PatchJsonFile`
-
-### Forbidden actions
-- Write the final Markdown brief
-- Run the full validator on a non-existent brief
-- Send email
-- Decide `delivery_allowed`
-- Start reviewer subagent
-- Fabricate evidence when collection fails
-
-### Failure behavior
-
-Three distinct failure cases must be distinguished:
-
-#### Case A: Core 4-file evidence set write fails
-
-e.g. weather/news evidence cannot be generated, any single core JSON write fails, JSON validation fails, or the 4-file set is incomplete.
-
-- `evidence_written=false`
-- `collector_status=FAIL`
-- Writer/Sender must NOT be told evidence is usable.
-
-#### Case B: Core evidence set succeeds, Deep Reading fails or finds nothing
-
-Deep Reading failure is non-fatal and does not trigger overall Collector failure.
-
-- `evidence_written=true`
-- `deep_reading.json.item=null`
-- `sources.json.deep_reading_sources=[]`
-- `collector_status=DONE`
-
-#### Case C: Process interrupted after core set write, before status update
-
-e.g. process crash or timeout after step 5 but before step 9.
-
-- Core evidence files already exist and pass JSON validation — they must NOT be described as unwritten.
-- Status file may be incomplete or missing.
-- Writer/Supervisor may decide whether to proceed based on existing valid evidence.
-- Do not delete or corrupt the already-written 4-file set.
-
-#### Other failure scenarios
-
-- If weather fails: record partial evidence, continue with news and DR
-- If news collection fails completely: record empty items, do not fabricate
-- On 429 rate limit: follow existing throttle/degrade policy
-
----
-
-## Stage 2: Writer/Sender (`schedule.writer_sender`)
-
-### Purpose
-Read structured evidence from Stage 1. Generate the final Markdown daily
-brief. Run post-write check, validator, and P0/P1 self-check. Send only
-when all gates pass. Perform **one bounded local repair pass** when
-evidence has local defects (single-item URL / source / time / supporting
-fact issues); escalate to Stage 3 when evidence is systematically
-untrustworthy.
-
-### Inputs
-- `config/daily-brief.config.json`
-- `templates/daily-brief.md`
-- `evidence/YYYY-MM-DD/*.json` (from Collector)
-
-### Outputs
-- `YYYY-MM/YYYY-MM-DD-早间简报.md` (final brief)
-- Status update: sets `brief_written`, `validator_status`, `self_check_status`,
-  `gate_status`, `delivery_allowed`, `email_sent` (the last one is set by
-  `send-if-ready.ps1`, not by the model)
-
-### Allowed actions
-- Read evidence JSON files
-- Generate Markdown brief from evidence only
-- **Bounded local repair** (before writing, when local defects are found):
-  reopen the item's existing source page; one targeted search per defective
-  item to locate the correct URL / source / time; fix single-item `url` /
-  `source_name` / `published_at` / `supporting_fact`; delete an item that
-  cannot be verified; replace one clearly broken candidate; keep `sources.json`
-  consistent with `news.json`. One repair pass overall; total work stays far
-  below a full collection run. No new research topics.
-- Run `scripts/test-brief-written.ps1` (post-write check)
-- Run `scripts/validate-daily-brief.ps1`
-- Perform one P0/P1 controller self-check (no new search, no subagents)
-- Persist the full `SENDABLE` status, then call `scripts/send-if-ready.ps1`
-  (single formal delivery entry shared by Stages 2/3/4)
-- Call `update-daily-brief-status.ps1` with `-PatchJsonFile`
-
-### Forbidden actions
-- Perform broad / non-targeted web search (only the bounded repair search above)
-- Re-fetch sources unless the item is judged a local defect
-- Start reviewer subagent
-- Send when validator or self-check fails
-- Call `runtime.email.command` / `notify_email.ps1` directly for the formal brief
-- Create extra reports on success
-- Keep repairing when evidence looks systematically untrusted (stop and escalate)
-
-### Failure behavior
-- If evidence is missing: one short readiness recheck when Collector still
-  looks in progress; otherwise set `writer_status=BLOCKED`, leave
-  `delivery_allowed=false`, let GPT Supervisor decide
-- If evidence is systematically untrustworthy (most items unverifiable,
-  provenance confusion, sources/news mismatch, full re-discovery needed):
-  stop repairing, record findings in status, escalate to GPT Supervisor
-- If validator fails after one repair attempt: block delivery, write
-  `YYYY-MM-DD-早间简报-故障报告.md`
-- If self-check finds P0/P1 issue: block delivery, write fault report
-- If the send layer fails (script/tool approval/SMTP/network): keep the file,
-  do not retry in this stage; keep `gate_status=SENDABLE`,
-  `delivery_allowed=true`, `email_sent=false` and record `error` so a later
-  stage can resend
-
----
-
-## Stage 3: GPT Supervisor (`schedule.supervisor`)
-
-### Purpose
-Final strong-model rescue supervisor (full rescue authority). This is NOT a
-second default main task. It first judges whether the day already succeeded:
-`email_sent=true` → exit with no action; content already approved
-(`gate_status=SENDABLE` + `delivery_allowed=true` + `email_sent=false`) →
-call `send-if-ready.ps1` once (not a no-op). Only unfinished, failed, or
-untrusted artifacts enter rescue, where Stage 3 restores the day without
-lowering fact reliability or delivery safety.
-
-### Inputs
-- Status JSON (from status root)
-- Evidence JSON files (if Collector produced any)
-- `config/daily-brief.config.json`
-
-### Outputs
-- Same as Writer/Sender (brief, patch files)
-- Status update: sets `supervisor_status`, `supervisor_action`
-
-### Start / no-op conditions
+如果 status 只是：
 
 ```text
-1. email_sent=true:
-   exit. No search, no modification, no rewrite, no resend.
-
-2. gate_status=SENDABLE + delivery_allowed=true + email_sent=false:
-   content is approved. Do not re-research or rewrite.
-   Call send-if-ready.ps1 once. If transport still fails, keep SENDABLE /
-   delivery_allowed=true / email_sent=false and leave for Stage 4.
-   This is NOT a no-op.
-
-3. Anything else (unfinished / BLOCKED / PENDING / untrusted artifacts):
-   enter rescue. Judge by actual files and evidence, not just status strings.
-   PENDING with missing output beyond the expected window counts as
-   unfinished; a missing/empty/invalid status file with missing evidence or
-   brief also counts as unfinished.
+validator_status=PASS
+self_check_status=SKIPPED
+gate_status=PENDING
+delivery_allowed=false
 ```
 
-### Full rescue authority
+则 recovery 不得发送，只能保留状态并通知人工确认。
 
-In rescue, Stage 3 may: search new reliable sources; open and re-verify
-existing sources; fix, delete, replace, or rebuild evidence; re-collect
-weather / news / Deep Reading; override Stage 1 / Stage 2 judgments; modify
-or fully rewrite the unsent brief; run a full Collector + Writer rebuild
-when evidence is missing or broadly untrusted; restore recoverable
-PENDING / BLOCKED states; and, after all gates pass again, restore
-`SENDABLE`. Full rebuild is an ordinary rescue scope — no special
-permission is needed.
+即使 recovery 在脚本中根据旧状态（pre-existing SENDABLE + delivery_allowed=true）恢复为可发送，也必须确保这些字段是在主任务或之前已确认的内容门禁中写入的，而非 recovery 自身推断。
 
-### Rescue quality rules
+Recovery 不负责：
+- 生成简报（不重新采集天气、新闻、深度阅读）。
+- 重新调用 GLM reviewer。
+- 代替 reviewer 做事实/内容 P0/P1 审查。
+- 重写整篇简报。
+- 删除正式简报或故障报告。
+- 清理失败状态。
 
-- Choose the smallest safe repair scope that restores a trustworthy result:
-  local problems → local fix; broad contamination → rebuild. Never keep
-  suspect facts just to reuse existing content.
-- Any rebuild / re-collection / rewrite follows the normal quality rules in
-  `prompt/collector-runtime.md` and `prompt/writer-sender-runtime.md`:
-  1. **Full Collector duties**: tri-lingual first round (ja/zh/en, all three
-     languages), normal `count_target`, budget ceilings, conditional
-     supplement queries, rough sort, sequential verification, formal
-     ranking, lookahead, replacement, soft stop, and an actual Deep Reading
-     attempt.
-  2. **Completeness gate** before writing: record `discovery_languages_attempted` /
-     `news_verified_count` / `deep_reading_attempted` / `stop_reason` (plus
-     existing `rate_limit_events` / `degraded_mode`) to `collector-status.json`
-     or `supervisor_action`. Fewer than `count_target` is allowed only when
-     normal rules genuinely could not produce more reliable content — never
-     because "this is a rescue".
-  3. **Full Writer duties**: generate brief from evidence, post-write check,
-     validator, Mandatory Chinese Polish Pass, P0/P1 self-check.
-  4. **Brief-vs-Evidence gate**: selected evidence items should appear in the
-     brief; dropping items without a reason is a violation; a valid Deep
-     Reading `item` must be included; "今日暂无合适的深度阅读推荐" only when
-     `item=null`.
-  5. **No invented time budget**: "rescue" / the `schedule.supervisor` time is never a cutoff; only
-     an explicitly enabled `time_budget.active_profile` with concrete cutoff
-     fields can degrade collection. The runtime config defines no
-     `time_budget`; treat it as no time limit and run the full contract.
-- Gate loop: normal rescue, then at most one corrective rescue pass; if the
-  second full Gate still fails, persist `supervisor_status=FAIL`,
-  `manual_review_required=true`, `gate_status=BLOCKED`, `delivery_allowed=false`,
-  and record the failure in `supervisor_action` / `blocked_reason`; no send.
-  P0/P1 self-check is a check phase only; after finding a repairable
-  issue, exit the check phase, return to rescue / repair (search and modify
-  rights restored), then run the full Gate again. No mechanical URL/search/
-  rewrite counters.
+## Success Cleanup（成功收尾清理）
 
-### Delivery
+### 清理触发条件
 
-- Persist the full `SENDABLE` status, then call `send-if-ready.ps1`
-  (single formal delivery entry for Stages 2/3/4). A successful rescue must
-  clear the failed-state residue: `manual_review_required=false`,
-  `supervisor_status=PASS`, `supervisor_action` updated; `blocked_reason` /
-  `error` cleared as current-state diagnostics, `blocked_at` kept as history.
-- `manual_review_required=true` → send-if-ready refuses to send.
-- Never `runtime.email.command` / `notify_email.ps1` directly.
+Recovery 在确认当日成功发送后，负责清理当日中间产物。清理只在以下全部条件满足时执行：
 
-### Artifact protection
-
-- Sent (`email_sent=true`): never overwrite.
-- Approved but unsent (`SENDABLE` + `delivery_allowed=true`): do not rewrite
-  by default; if new facts or source problems appear, revoke the approval
-  first, repair, then re-gate.
-- Repairable artifacts (unsent briefs in `PENDING` / `BLOCKED` / validator
-  FAIL / self-check FAIL): may be modified or fully overwritten.
-
-### Forbidden actions
-- Blindly repeat the full workflow every day
-- Send if `email_sent=true`
-- Bypass validator or self-check
-- Overwrite an already-sent brief
-- Convert itself into the primary daily workflow
-- Reduce news, skip Deep Reading, skip the tri-lingual first round, or stop
-  early because of "rescue" / time pressure
-- Call `runtime.email.command` / `notify_email.ps1` directly for the formal
-  brief
-- Reset `delivery_allowed` to `false` on transport/tool failure (keep
-  SENDABLE and record `error` instead)
-- Start reviewer / writer subagents
-
----
-
-## Stage 4: Mechanical Recovery + Success Cleanup (`schedule.recovery`)
-
-### Purpose
-Mechanical recovery + success cleanup. Checks status, re-validates existing
-brief files, calls `send-if-ready.ps1` only when status is already SENDABLE,
-notifies on failure. On successful delivery, cleans up same-day intermediate
-artifacts.
-
-### Inputs
-- Status JSON
-- Brief file (if it exists)
-
-### Outputs
-- Status cleanup (delete on success)
-- Same-day intermediate artifact cleanup (evidence, patch files, temp files)
-- Desktop notification (on failure)
-- `send-if-ready` call (only when prior content approval exists)
-
-### Allowed actions
-- Check status files
-- Re-validate existing brief files
-- Call `send-if-ready.ps1` only when gate_status=SENDABLE and
-  delivery_allowed=true
-- Delete status on successful send
-- Keep status + notify on failure
-- On successful delivery: clean same-day evidence, patch files, and
-  temporary drafts (delete status last)
-
-### Success cleanup conditions
-Success cleanup is allowed only when all conditions are true:
 - `brief_written=true`
 - `validator_status=PASS`
 - `self_check_status=PASS`
 - `gate_status=SENDABLE`
 - `delivery_allowed=true`
 - `email_sent=true`
-- Final brief file exists
-- Final brief re-validates as PASS
-- No manual review flag is present
+- 正式简报文件存在
+- 正式简报重新 validator 仍 PASS
+- 无 manual_review_required 标记
 
-### Success cleanup order
-1. Re-validate final brief
-2. Remove same-day evidence directory
-3. Remove same-day patch files and temporary drafts
-4. Remove same-day recovered candidates only if no manual review is required
-5. Delete status file last
+如果 config 中 `cleanup.success_cleanup.enabled=false`，则不执行清理。
 
-### Forbidden actions
-- Regenerate content
-- Re-search sources
-- Perform content P0/P1 review
-- Infer approval from validator alone
-- Rewrite the brief
-- Auto-send without prior content approval
-- Clean evidence on failed or ambiguous runs
-- Delete final briefs, fault reports, logs, reconstruction reports,
-  knowledge indexes, weekly/monthly outputs, or files from other dates
+### 清理顺序
 
----
+1. 重新确认正式简报存在
+2. 重新运行 validator，确认正式简报仍 PASS
+3. 确认 email_sent=true
+4. 清理当天 evidence 目录
+5. 清理当天 patch 文件和临时草稿
+6. 清理当天 recovered candidate（如无需人工确认）
+7. 最后删除 status/YYYY-MM-DD.json
 
-## Evidence File Schemas
+status 文件必须最后删除。
 
-### weather.json
+### 成功后可以删除的文件
 
-Unified single/multi-location schema. One entry per location in config
-`weather.locations[]` (same structure regardless of location count):
+- `evidence/YYYY-MM-DD/*.json`
+- `status/.patch-YYYY-MM-DD*.json`
+- `.tmp-YYYY-MM-DD*`（临时草稿）
+- 当天 recovered-candidates（如无 manual_review_required）
 
-```json
-{
-  "date": "2026-08-17",
-  "locations": [
-    {
-      "location": "上海市浦东新区",
-      "display_area": "上海·浦东",
-      "role": "self",
-      "weather": "晴转多云",
-      "high_temp": 35.0,
-      "low_temp": 27.0,
-      "precipitation": "午后 40% → 夜间 20%",
-      "warning": "无发布中的气象预警",
-      "umbrella_advice": "午后出门建议带伞",
-      "sources": [
-        {
-          "name": "中国天气网",
-          "url": "https://www.weather.com.cn/...",
-          "supporting_fact": "17日 最高35.0℃/最低27.0℃"
-        }
-      ]
-    },
-    {
-      "location": "浙江省杭州市滨江区",
-      "display_area": "杭州·西兴",
-      "role": "other",
-      "weather": "多云",
-      "high_temp": 33.0,
-      "low_temp": 26.0,
-      "precipitation": "午后 30%",
-      "warning": "无发布中的气象预警",
-      "umbrella_advice": "无需带伞",
-      "sources": [
-        {
-          "name": "中国天气网",
-          "url": "https://www.weather.com.cn/...",
-          "supporting_fact": "17日 最高33.0℃/最低26.0℃"
-        }
-      ]
-    }
-  ]
-}
-```
+### 永不删除的文件
 
-### news.json
+- 正式简报 `YYYY-MM-DD-早间简报.md`
+- 故障报告 `YYYY-MM-DD-早间简报-故障报告.md`
+- session logs
+- cron-runs logs
+- run-reports / reconstruction-report
+- `knowledge/*.jsonl`
+- 周报/月报文件
+- 其他日期的任何文件
 
-```json
-{
-  "date": "2026-07-07",
-  "items": [
-    {
-      "title": "新闻标题",
-      "summary": "一句话摘要",
-      "source_name": "Reuters",
-      "url": "https://reuters.com/...",
-      "published_at": "2026-07-07T03:00:00Z",
-      "region": "日本",
-      "supporting_fact": "正文关键事实",
-      "verified": "YES"
-    }
-  ]
-}
-```
+### 失败时必须保留现场
 
-### deep_reading.json
+以下情况不得清理 evidence，不得删除 status：
 
-```json
-{
-  "date": "2026-07-07",
-  "item": {
-    "title": "推荐标题",
-    "source_name": "The Conversation",
-    "url": "https://theconversation.com/...",
-    "published_at": "2026-07-05",
-    "article_type": "政策分析",
-    "reason": "用可靠调查数据解释一项长期社会变化",
-    "use_case": "公共政策与科技社会影响学习",
-    "verified": "YES"
-  }
-}
-```
+- brief 不存在
+- validator FAIL
+- self_check_status 不是 PASS
+- email_sent 不是 true
+- gate_status 不是 SENDABLE
+- delivery_allowed 不是 true
+- manual_review_required = true
+- send-if-ready 失败
+- Recovery 无法确认邮件是否成功发送
+- 正式简报重新 validator 不通过
 
-When weather and news are completed before Deep Reading, the initial evidence set is written with:
+## 主任务 vs Recovery
 
-```json
-{
-  "date": "2026-07-07",
-  "item": null
-}
-```
+| 方面            | 主任务（`schedule.collector` 起）   | Recovery（`schedule.recovery`）    |
+| ------------- | ---------------------- | -------------------------------- |
+| 执行者        | 用户 Agent 平台上的定时任务（见 `docs/deployment-modes.md`） | 用户 Agent 平台上的定时任务，只需运行 `pwsh` 脚本 |
+| 职责            | 生成、校验、审查、发送、写状态        | 检查状态、可能恢复、成功清理、失败通知              |
+| 状态生命周期        | 初始创建 → 逐步更新 → 最终确定     | 读取已有 → 成功后删除 → 失败后保留             |
+| send-if-ready | 由 Stage 2/3 作为统一发送入口调用（内容门禁通过并持久化 SENDABLE 状态后） | 作为统一发送入口的调用方之一，条件满足时调用 |
+| 桌面通知          | 不需要                    | 失败时通知                            |
+| cron 独立性      | 独立 session             | 独立 cron job，无 session 依赖         |
 
-As a placeholder. If Deep Reading succeeds later, this file is atomically replaced with a populated version. If it fails or times out, `item: null` remains — this is a valid outcome and does not block Writer/Sender.
+## 发送门禁
 
-### sources.json
+`send-if-ready.ps1` 是 Stage 2/3/4 **共用的唯一正式邮件发送入口**，不再是 recovery 专属子动作：Stage 2/3 在内容门禁全部通过并持久化完整 `SENDABLE` 状态后调用它发送；Recovery 在补发条件满足时作为调用方之一调用。
+发送前重新跑 validator 确认文件仍然有效。只有满足所有条件才发送：
+- `brief_written=true`
+- `validator_status=PASS`
+- `delivery_allowed=true`
+- `gate_status=SENDABLE`
+- `email_sent=false`
+- 简报文件存在且非空
 
-Early evidence set writing (`deep_reading_sources: []`):
+**发送层失败语义（固化）：** 若发送失败是 transport/tool 层问题（脚本执行失败、Agent 平台工具审批被拒、SMTP/network 失败），send-if-ready 保持 `delivery_allowed=true`、`gate_status=SENDABLE`、`email_sent=false` 并记录 `error`，**不把 `delivery_allowed` 改回 `false`**——`delivery_allowed` 只表示内容门禁通过，不保证传输一定成功。Recovery 看到该状态后仍可继续补发。只有内容门禁本身失败（validator FAIL、self-check P0/P1）才允许 `BLOCKED`。
 
-```json
-{
-  "weather_sources": [...],
-  "news_sources": [...],
-  "deep_reading_sources": []
-}
-```
+## 桌面通知
 
-When Deep Reading completes later, `sources.json` is atomically updated with populated `deep_reading_sources`.
-
-`weather_sources[]` aggregates weather sources for all locations of the day
-(cross-location rollup, audit only, not rendered into the brief body).
-
-### collector-status.json
-
-```json
-{
-  "collector_status": "DONE",
-  "weather_collected": true,
-  "news_collected": true,
-  "deep_reading_collected": true,
-  "sources_verified": 6,
-  "sources_attempted": 8,
-  "rate_limit_events": 0,
-  "degraded_mode": false,
-  "completed_at": "2026-07-07T08:01:52+09:00"
-}
-```
-
-Optional completeness fields (all optional, backward compatible; used by the
-Stage 3 completeness gate and audits):
-
-```json
-{
-  "discovery_languages_attempted": ["ja", "zh", "en"],
-  "news_verified_count": 4,
-  "deep_reading_attempted": true,
-  "stop_reason": "count_target_reached"
-}
-```
-
-- `discovery_languages_attempted`: languages whose first-round query actually
-  executed; normally `["ja","zh","en"]`, missing languages are recorded
-  honestly when the search tool failed.
-- `news_verified_count`: number of finally ranked verified news items.
-- `deep_reading_attempted`: whether Deep Reading search was actually attempted.
-- `stop_reason`: e.g. `count_target_reached` / `insufficient_reliable_sources`
-  / `rate_limit_degraded` / `candidate_exhausted` / `deep_reading_not_attempted`.
-
----
-
-## Status Fields
-
-Full schema and field semantics are in the Status Schema section below; no independent status definition is maintained here.
-
-## Gate Flow
-
-```text
-Collector → evidence written
-    ↓
-Writer/Sender → (bounded local repair if local defects) → post-write check
-    → validator PASS → P0/P1 self-check PASS
-    → persist SENDABLE status → send-if-ready.ps1 (single formal delivery entry)
-    ↓ (if Writer fails / brief missing / evidence untrusted)
-Supervisor → judge success first → rescue (full authority: re-verify, fix/
-    rebuild evidence, rewrite brief, full rebuild if needed) → same gates
-    → at most one corrective pass → persist SENDABLE status → send-if-ready.ps1
-    ↓ (if still not sendable)
-BLOCKED + manual_review_required=true → no send
-Recovery → mechanical checks → notify or send-if-ready.ps1 (resend path)
-```
-
-The validator remains the **hard gate**. No email is sent without
-validator PASS. Stages 2/3/4 deliver exclusively through
-`send-if-ready.ps1`; no stage calls `runtime.email.command` directly for
-the formal brief.
-
-## Shared artifact field reference
-
-### Evidence
-
-Evidence JSON files are the structured intermediate artifact between
-collection (Stage 1) and writing (Stage 2). They live in:
-
-```text
-evidence/YYYY-MM-DD/
-  weather.json
-  news.json
-  deep_reading.json
-  sources.json
-  collector-status.json
-```
-
-Evidence is written by Collector, read by Writer/Sender and Supervisor.
-It is not embedded in the status JSON. See `docs/four-stage-runtime-design.md`
-for complete schemas.
-
-### Status Schema
-
-```json
-{
-  "date": "yyyy-MM-dd",
-  "run_started": true,
-  "brief_written": false,
-  "brief_path": "",
-  "validator_status": "PENDING",
-  "reviewer_status": "PENDING",
-  "reviewer_detail": "",
-  "self_check_status": "SKIPPED",
-  "gate_status": "PENDING",
-  "delivery_allowed": false,
-  "delivery_reason": "",
-  "email_sent": false,
-  "sent_at": null,
-  "error": null,
-  "updated_at": "",
-  "throttle_triggered": false,
-  "degraded_mode": false,
-  "rate_limit_events": 0,
-  "sources_attempted": 0,
-  "sources_verified": 0,
-  "run_type": "main",
-  "collector_status": "PENDING",
-  "evidence_written": false,
-  "writer_status": "PENDING",
-  "supervisor_status": "PENDING",
-  "supervisor_action": "",
-  "blocked_at": "",
-  "blocked_reason": "",
-  "post_write_check": "NONE",
-  "manual_review_required": false
-}
-```
-
-Field semantics:
-- `run_started`: set true at the beginning of the main task.
-- `brief_written`: file exists and is non-empty (independent of validator).
-- `validator_status`: `PASS` / `FAIL` / `PENDING`.
-- `reviewer_status`: `SELF_CHECK` / `SKIPPED` / `PASS` / `FIX` / `FAIL` / `UNAVAILABLE` / `PENDING`. Routine daily runs should use `SKIPPED`; the older reviewer values remain for compatibility and future fallback only.
-- `self_check_status`: `PASS` / `FAIL` / `SKIPPED`.
-- `gate_status`: `PENDING` / `SENDABLE` / `BLOCKED`.
-- `delivery_allowed`: final gate decision. `true` only when all content gates pass. It expresses **content approval only** — never a guarantee that SMTP / shell / tool execution will succeed. Once `true` with `gate_status=SENDABLE`, a transport or tool failure must not reset it to `false`; keep `email_sent=false` and record `error` so a later stage can resend (see `docs/daily-content-policy.md`).
-- `delivery_reason`: descriptive diagnostic string, e.g. `validator_pass_controller_self_check_pass`; kept as a diagnostic, never a control-flow enum.
-- `sent_at`: ISO timestamp when email was sent (null if not sent).
-- `throttle_triggered`: true if any throttle action (pause, degrade, stop) was taken during source collection.
-- `degraded_mode`: true if the task entered degraded mode (429-triggered budget reduction or stop).
-- `rate_limit_events`: count of 429 responses received during source collection.
-- `sources_attempted`: count of candidate source pages the agent attempted to open.
-- `sources_verified`: count of candidate source pages that were successfully opened and used for verification.
-- `run_type`: `"main"` for the daily main run; `"recovery"` for the recovery job.
-- `collector_status`: `DONE` / `FAIL` / `PENDING`. Stage 1 collector status.
-- `evidence_written`: `true` / `false`. Whether evidence files exist for this date.
-- `writer_status`: `PASS` / `FAIL` / `BLOCKED` / `PENDING`. Stage 2 writer/sender status.
-- `supervisor_status`: `PASS` / `FAIL` / `SKIPPED` / `PENDING`. Stage 3 supervisor status. `SKIPPED` = no-op without action; **`email_sent=true` exits with zero modification and does not write `SKIPPED`**. Historical runs may contain `DONE`; treat it as "executed" (a completed supervisor pass) and do not write `DONE` going forward.
-- `supervisor_action`: string describing the supervisor decision taken.
-- `blocked_at`: ISO timestamp when the run entered `BLOCKED` (empty if never blocked).
-- `blocked_reason`: diagnostic reason for the `BLOCKED` state.
-- `post_write_check`: `PASS` / `NONE`. Result of the post-write mechanical check (`scripts/test-brief-written.ps1`).
-- `manual_review_required`: `true` / `false`. If `true`, the run needs human review; `send-if-ready.ps1` refuses to send until cleared.
-
-
-### Mechanical recovery status
-
-Recovery performs mechanical checks only. After mechanical recovery, `self_check_status` is written as `SKIPPED` (never `PASS`), `gate_status` remains `PENDING` and `delivery_allowed` remains false unless prior content approval was present before recovery ran. See `prompt/recovery-policy.md`.
+失败时通过 `notify-desktop.ps1` 发送 Windows Toast 通知或 fallback 通知。
+通知级别：info / warn / error。

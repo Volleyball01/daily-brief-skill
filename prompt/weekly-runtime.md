@@ -3,19 +3,7 @@
 > 用途：每周简报回顾任务运行时短指令。
 > 周报只汇总已有日报，不重新搜索新闻、天气或 Deep Reading。
 >
-> 入口链：真实任务 / 手动提醒 → 本文件（唯一运行入口）→ `<skill_root>\prompt\weekly-recap.md`（写作 + schema 详细规则）
-
-## 0. 规则加载与权威层级
-
-1. Agent 第一轮必须先完整读取本文件（`weekly-runtime.md`）。
-2. 完整读取本文件后、正式读取日报或生成周报之前，必须完整读取：
-
-   `<skill_root>\prompt\weekly-recap.md`
-
-3. `weekly-recap.md` 的职责限定为：周报内容写作规则；weather / deep_reading / events 提取字段与 schema；knowledge 内容与隐私约束。
-4. 本文件是运行机制的最高权威，负责：日期范围、日报路径解析、list-weekly-brief-paths.ps1、-OutFile、临时文件生命周期、Markdown-first、周报输出路径与命名、append-knowledge.ps1 调用方式、RecordsJsonFile 生命周期、搜索限制、失败策略、执行顺序。
-5. 若 `weekly-recap.md` 与本文件在"怎么执行"方面冲突，一律以本文件（`weekly-runtime.md`）为准。
-6. 读取 `weekly-recap.md` 不得导致 Agent：自行查找或拼接日报路径；绕过 list-weekly-brief-paths.ps1；重新搜索新闻、天气或 Deep Reading；绕过 append-knowledge.ps1；手工追加 JSONL。
+> 本文件是唯一周报执行入口；知识字段按需要读取现有 schema 文档，整份读取也可运行。
 
 ## 配置开关与期望调度（Issue #42）
 
@@ -62,13 +50,11 @@ pwsh -NoProfile -File "<skill_root>\scripts\resolve-runtime.ps1" -Stage weekly -
 pwsh -NoProfile -File "<skill_root>\scripts\list-weekly-brief-paths.ps1" -StartDate "<week_start>" -EndDate "<week_end>" -OutputRoot "<output_root>" -ArchiveRoot "<archive_root>" -OutFile "<tmp_json_path>"
 ```
 
-参数说明：
-- `<skill_root>` = 本 skill 目录（见上方「运行时路径解析」）
-- `<output_root>` = runtime 解析结果的 `output.root`
-- `<archive_root>` = runtime 解析结果的 `output.archive_root`
-- `<tmp_json_path>` = 唯一临时 JSON 路径，形如 `$env:TEMP\weekly-brief-paths-<YYYY-Wxx>-<8 位随机值>.json`，每次调用生成新名，不与上一轮冲突。
-
-**输出通道说明（必须遵守）**：必须使用 `-OutFile` 将脚本输出写入临时 JSON 文件，再用 Read 工具读取该文件。不得尝试捕获 pwsh 子进程的 stdout——部分执行环境的 shell 工具不回传 stdout 内容，或在捕获中文路径时产生 GBK/UTF-8 编码错配（mojibake）。`-OutFile` 模式让编码全程在 pwsh 7 进程内闭环，绕开外层管道。
+`<week_start>` / `<week_end>` 为 ISO 周起止日；root 参数只取上述 runtime 输出。
+`<tmp_json_path>` 为运行前不存在的唯一临时 JSON，例如
+`$env:TEMP\weekly-brief-paths-<YYYY-Wxx>-<8 位随机值>.json`。
+必须使用 `-OutFile` + Read；外层 shell 可能丢失 stdout 或使中文乱码（mojibake），
+禁止捕获 stdout、失败后回退 stdout 或复用旧文件。
 
 **临时文件生命周期**：
 
@@ -80,14 +66,9 @@ pwsh -NoProfile -File "<skill_root>\scripts\list-weekly-brief-paths.ps1" -StartD
 脚本输出 JSON 数组（任意日期范围始终为数组），每项包含 date / path / exists / source。
 Agent 只读取脚本输出文件，不读取脚本源码，不自行构造路径，不探索目录，不手动执行 `Test-Path`，也不复刻脚本逻辑。
 
-如果脚本返回非零退出码，或输出 `POWERSHELL_7_REQUIRED` 等错误：
-
-- 记录明确的路径解析失败并结束本次生产周报任务。
-- 不读取脚本源码，不探索目录，不手动拼接路径，不改用其他解释器，也不进入调试循环。
-- 不把失败改写成一组 `source=missing` 结果。
-- 若脚本退出码为 0 但 `-OutFile` 临时文件不存在或为空，同样视为路径解析失败，按上述规则结束任务。
-- 若脚本因临时文件已存在而报错退出，不得读取该已存在文件作为结果（stale 防护）。
-- 失败后不得回退尝试捕获 stdout，不得手工拼路径。
+非零退出码（含 `POWERSHELL_7_REQUIRED`）、退出码 0 但输出文件缺失/为空/无效，
+均记录路径解析失败并停止本次任务。不调试、不读源码、不拼路径、不换解释器；
+不得把失败伪装成 `source=missing`。临时文件已存在时报错：不得读取旧结果（stale 防护）。
 
 如果脚本成功返回某日 `source=missing`，按脚本结果跳过该日并在周报中说明缺失，不得质疑、手动验证或重新解析。
 
@@ -131,19 +112,19 @@ Agent 只读取脚本输出文件，不读取脚本源码，不自行构造路�
 weather——整理本周已有日报中的天气记录，写成 JSON 数组临时文件后调用：
 
 ```
-pwsh -NoProfile -File "<skill_root>\scripts\append-knowledge.ps1" -File "<output_root>\knowledge\weather.jsonl" -Kind weather -RecordsJsonFile "<tmp_records_json>"
+pwsh -NoProfile -File "<skill_root>\scripts\append-knowledge.ps1" -File "<runtime.knowledge.weather_index>" -Kind weather -RecordsJsonFile "<tmp_records_json>"
 ```
 
 deep_reading——同理，`Kind = deep_reading`：
 
 ```
-pwsh -NoProfile -File "<skill_root>\scripts\append-knowledge.ps1" -File "<output_root>\knowledge\deep_reading.jsonl" -Kind deep_reading -RecordsJsonFile "<tmp_records_json>"
+pwsh -NoProfile -File "<skill_root>\scripts\append-knowledge.ps1" -File "<runtime.knowledge.deep_reading_index>" -Kind deep_reading -RecordsJsonFile "<tmp_records_json>"
 ```
 
 events——同理，`Kind = events`：
 
 ```
-pwsh -NoProfile -File "<skill_root>\scripts\append-knowledge.ps1" -File "<output_root>\knowledge\events.jsonl" -Kind events -RecordsJsonFile "<tmp_records_json>"
+pwsh -NoProfile -File "<skill_root>\scripts\append-knowledge.ps1" -File "<runtime.knowledge.events_index>" -Kind events -RecordsJsonFile "<tmp_records_json>"
 ```
 
 **去重契约**：由 `append-knowledge.ps1` 自动完成，Agent 不得自己读取历史 jsonl 做手工查重（同 key 且内容相同跳过；同 key 内容不同整批拒绝，报告 `duplicate_key_conflict`）：
@@ -152,20 +133,63 @@ pwsh -NoProfile -File "<skill_root>\scripts\append-knowledge.ps1" -File "<output
 - deep_reading：`date` + `url`
 - events：`period` + `source_file` + `topic`
 
-**Schema gate**：记录的 JSON key 与类型以 `weekly-recap.md` 列出的字段为准（执行权威 `scripts/lib/knowledge-schema.ps1`）。`append-knowledge.ps1` 写入前校验每条新记录，任一不合格则整批拒绝、一行都不写，并在错误输出中列出 record 序号与字段。被 schema gate 拒绝时，每个 kind 最多修正一次：只按错误修正字段名/类型/格式，写入新的唯一临时文件（不复用旧文件）后重新调用；不得为通过校验编造日报中没有的内容。第二次仍失败即按下方失败策略处理。同 key 但内容不同（`duplicate_key_conflict`）不属于可修正的格式错误：不重试、不改 key 绕过，直接按失败策略处理并在 warning 中写明冲突 key。
+**Schema gate**：记录的 JSON key 与类型见 `docs/knowledge-weather-deep-reading.md`、`docs/knowledge-index-mvp.md` 和 `examples/` 对应 kind 示例；不得自行命名或增加字段，可选字段缺失时省略，不写 null（执行权威 `scripts/lib/knowledge-schema.ps1`）。`append-knowledge.ps1` 写入前校验每条新记录，任一不合格则整批拒绝、一行都不写，并在错误输出中列出 record 序号与字段。被 schema gate 拒绝时，每个 kind 最多修正一次：只按错误修正字段名/类型/格式，写入新的唯一临时文件（不复用旧文件）后重新调用；不得为通过校验编造日报中没有的内容。第二次仍失败即按下方失败策略处理。同 key 但内容不同（`duplicate_key_conflict`）不属于可修正的格式错误：不重试、不改 key 绕过，直接按失败策略处理并在 warning 中写明冲突 key。
 
 **失败策略**：`append-knowledge.ps1` 任意失败（含上面一次重试后仍被拒绝）：记录 warning；不影响已经成功写盘的周报 Markdown；不因此删除或回滚 Markdown；不自行绕过脚本手工追加；不因 knowledge 失败重新搜索内容。
 
-## 4. 内容规则
+## 写作要求
 
-- 按主题聚合，不简单逐日罗列。
-- 不重新搜索新闻。
-- 不重新搜索天气。
-- 不重新搜索 Deep Reading。
-- 所有事实来自本周日报。
-- 如果日报缺失，明确标记缺失，不补写。
+- 不重新搜索网页；不重新搜索新闻；不重新搜索天气；不重新搜索 Deep Reading。
+- 只读已存在的日报 Markdown 文件。
+- 以"本周发生了什么"为主线，以主题聚合而非逐天罗列。
+- 每个主题摘要 1-3 句，允许直接引用日报原文。
+- 避免简单重复日报标题；提取跨天模式或趋势。
+- 日报缺失或天气内容不足时，跳过/标记缺失，不补写，不重新搜索天气。
 
-## 5. 失败策略
 
-- 平台上限前优先保证 Markdown 产物。
-- 若 knowledge 追加失败，记录 warning，但任务不应因此丢失周报 Markdown（契约见「知识库追加（P2）」小节）。
+## 知识提取判断
+
+只处理路径脚本已确认 `exists=true` 的日报。
+Markdown 写盘成功后才开始提取；准备记录时完整读取
+`docs/knowledge-weather-deep-reading.md`、`docs/knowledge-index-mvp.md`；首次使用某 kind 可读取对应 example。
+字段以 `scripts/lib/knowledge-schema.ps1` 执行校验；不要读取脚本源码来复刻 schema gate。
+
+### 天气
+
+调用 `scripts/resolve-display-area-map.ps1`（无参数）取得全部 `config/profiles/*` 的映射，
+不能只用当前 canonical。按每份日报天气段落 1..N 个地点 block 提取；location 取 display_area 映射值。
+`conflicts` 或无法对应时跳过 block，维护备注说明，不得猜测。
+天气信息足够详细（至少有状况与气温）才提取；缺失/不可用时跳过并标记，不补搜。
+周报记录使用来源日报文件名 `source_file` 和 `created_from="weekly-recap"`，不写网站来源字段。
+
+### 深度阅读
+
+每篇文章提取一条；无推荐时跳过，不报错。缺失必填信息且不能从日报条目直接得出时跳过并说明，不编造。
+保留 `created_from="weekly-recap"`（数据 provenance 值，不是运行入口路径）。
+
+### 事件
+
+基于已保存周报提取 1-3 个关键事件；不足时可少于 1 条或跳过。主题 2-8 字，
+变化摘要 1-3 句、意义 1-2 句、标签 2-4 个；来源为周报文件名。
+不得记录 API key、账户、私有路径、邮件原文或可识别通信；必要时改写为泛化描述。
+月报不写 events，独立维护二阶知识。
+
+目录创建、字段校验、序列化与去重由 append 脚本负责，不重复追加相同 canonical 内容。
+jsonl 写入失败按上方失败策略处理，不额外发桌面通知。
+
+## 通知
+
+生成成功后发送通知。通知消息格式：
+
+```json
+{
+  "title": "📋 本周简报回顾已生成",
+  "body": "YYYY-Wxx 本周回顾.md 已保存至 <本次实际输出路径>",
+  "audience": "owner",
+  "channels": ["bridge-owner-wechat", "desktop", "console"]
+}
+```
+
+通知失败不影响已生成的 Markdown 文件。
+
+通知渠道与 fallback 读取 `docs/notification-contract.md`；通知失败不影响 Markdown。

@@ -1,6 +1,6 @@
 # writer-sender-runtime.md
 
-共享日常质量规则见 `docs/daily-content-policy.md`；运行前读取本阶段适用的研究/写作/门禁章节，参数仍只从 canonical config 读取。
+正常写作前完整读取 `docs/daily-run-contract.md`、`docs/daily-content-policy.md`、`docs/daily-artifact-schema.md` 和 `docs/brief-style-policy.md`。只有 Evidence Repair 需要重新核验时才完整读取 `docs/daily-research-policy.md`；不读取四阶段维护总览。
 
 > 用途：每日早间简报写作与发送阶段（Stage 2），按 config `schedule.writer_sender`（config 时区）运行。
 > 本文件供 Writer/Sender cron job 使用。正常路径仅从证据文件恢复内容并发送；
@@ -26,6 +26,7 @@
 - 用户偏好与运行参数只来自 `config/daily-brief.config.json`（登记在 `scripts/settings/config-rules.json` 的 `preferences`）。下文用键名引用（如 `news.count_target`），不写具体数值；数值一律以 config 为准，本文件不是第二个事实源。
 - 读取 `templates/daily-brief.md` 作为输出格式模板。
 - `docs/brief-style-policy.md` 是 Mandatory Chinese Polish Pass 的权威规则参考，本文件的规则与其保持一致。
+- 写作方式读取 `writer_pipeline.mode`：inline 由 controller 自写；pipeline 才加载 `docs/writer-worker-contract.md`，按其 primary → fallback → controller 链执行，不扩展 reviewer。
 - 写作前先做一次 evidence 健康检查（见「Evidence Repair」）；只有整体可消费时才开始写作。
 
 ## 输入
