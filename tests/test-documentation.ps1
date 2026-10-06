@@ -53,11 +53,36 @@ foreach ($relative in $files) {
 $skill = [IO.File]::ReadAllText((Join-Path $repo 'SKILL.md'))
 foreach ($entry in @('full-run', 'collector-runtime', 'writer-sender-runtime', 'gpt-supervisor-runtime', 'recovery-policy', 'weekly-runtime', 'monthly-recap', 'monthly-archive', 'recap-reminder')) {
     if (-not $skill.Contains("(prompt/$entry.md)")) { $problems.Add("Missing route: $entry") }
+    $entryText = [IO.File]::ReadAllText((Join-Path $repo "prompt/$entry.md"))
+    if ($entryText -match '（Issue #(?:42|45)(?:，先于预扫描)?）') { $problems.Add("Historical Issue label in production prompt: $entry") }
 }
 $policies = @{ 'collector-runtime' = 'daily-research-policy'; 'writer-sender-runtime' = 'daily-content-policy'; 'gpt-supervisor-runtime' = 'daily-content-policy' }
 foreach ($entry in $policies.Keys) {
     if (-not ([IO.File]::ReadAllText((Join-Path $repo "prompt/$entry.md"))).Contains("docs/$($policies[$entry]).md")) {
         $problems.Add("Policy consumer not routed: $entry")
+    }
+}
+
+# Scheduler template has one authority; runtime entries remain the existing routes.
+$deployment = [IO.File]::ReadAllText((Join-Path $repo 'docs/deployment-modes.md'))
+$templateBlocks = @([regex]::Matches($deployment, '(?ms)^```text\r?\n(执行 Daily Brief <任务名>。.*?)^```'))
+if ($templateBlocks.Count -ne 1) { $problems.Add('Expected one canonical scheduler template') }
+else {
+    $template = $templateBlocks[0].Groups[1].Value
+    if (-not $template.Contains('<absolute-skill-root>\prompt\<canonical-entry>.md') -or
+        -not $template.Contains('该绝对路径仅用于定位 Daily Brief skill 入口。')) {
+        $problems.Add('Scheduler template bootstrap boundary missing')
+    }
+    if ($template -match 'SKILL\.md|weather\.json|collector_status|schedule\.|send-if-ready|resolve-runtime') {
+        $problems.Add('Scheduler template duplicates execution rules or adds a pre-read')
+    }
+}
+foreach ($relative in $files) {
+    if ($relative -eq 'docs/deployment-modes.md' -or $relative -like '设计参考/*' -or $relative -like 'run-reports/*') { continue }
+    $full = Join-Path $repo $relative
+    if ((Test-Path -LiteralPath $full -PathType Leaf) -and $relative -like '*.md' -and
+        [IO.File]::ReadAllText($full).Contains('执行 Daily Brief <任务名>。')) {
+        $problems.Add("Duplicate scheduler template: $relative")
     }
 }
 

@@ -1,6 +1,6 @@
 # Monthly archive — task entry
 
-## 配置开关与期望调度（Issue #42）
+## 配置开关与期望调度
 
 先读取唯一权威 `config/daily-brief.config.json` 的 `recap.archive.enabled`、`recap.archive.schedule` 和 `timezone`，再解析本机 runtime 或读取数据。
 `enabled=false` 时立即结束：不解析 runtime、不读写日报/知识库、不发通知、不移动目录。手动触发同样遵守开关。
@@ -47,7 +47,7 @@ schedule 是期望的外部触发时刻，不证明外部定时任务已建立�
 - 归档目标目录：`<runtime.output.archive_root>/<target_month>`
 - 新目录创建：`<runtime.output.root>/<current_month>`
 
-### 1b. 已归档检查（Issue #45，先于预扫描）
+### 1b. 已归档检查（先于预扫描）
 
 - 源目录 `<runtime.output.root>/<target_month>` **不存在**，且归档目标 `<runtime.output.archive_root>/<target_month>` 存在并含正式简报 → 上月已归档：**跳过步骤 2–5，不移动、不重命名、不创建 _BCK**。然后：
   1. 若目标目录中的月报 `YYYY-MM-月度回顾.md` 存在，而 INDEX.md 缺失、未列出该月报或其统计与实际文件不符（月报晚于归档写入）→ 按步骤 7 重新扫描并更新 INDEX.md（保留原「归档时间」，加一行「索引更新时间」）。

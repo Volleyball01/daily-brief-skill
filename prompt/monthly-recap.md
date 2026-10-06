@@ -1,12 +1,12 @@
 # Monthly recap — task entry
 
-## 配置开关与期望调度（Issue #42）
+## 配置开关与期望调度
 
 先读取唯一权威 `config/daily-brief.config.json` 的 `recap.monthly.enabled`、`recap.monthly.schedule` 和 `timezone`，再解析本机 runtime 或读取数据。
 `enabled=false` 时立即结束：不解析 runtime、不读写日报/知识库、不发通知、不移动目录。手动触发同样遵守开关。
 schedule 是期望的外部触发时刻，不证明外部定时任务已建立；执行日期、周/月范围与时间判断都使用 config 时区。平台上的现有任务必须由用户自己的 Agent 单独核对和同步。
 
-## 触发方式（Issue #45）
+## 触发方式
 
 同时读取 `recap.monthly.trigger`：缺省（字段不存在）= `scheduled`。
 - `scheduled`（自动运行）：`schedule.time` 是运行时刻，平台任务到点直接执行本文件；归档也启用且自动运行时受下文派生截止时间约束。

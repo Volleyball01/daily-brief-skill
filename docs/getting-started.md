@@ -10,7 +10,8 @@ git clone https://github.com/Volleyball01/daily-brief-skill.git
 ```
 
 已有安装先检查本地改动再更新；不要用强制重置覆盖自己的配置或草稿。
-下文 `<skill_root>` 是仓库绝对路径，`<data_root>` 是仓库外的数据目录。
+下文 `<skill_root>` 是仓库绝对路径，`<data_root>` 是现有 runtime contract 的数据路径角色，须在仓库外。
+平台 workspace/working directory 可等于或不同于 `<skill_root>`；这些是 [path roles](portable-runtime-and-deployment.md#path-roles)，不要求新建第三个目录。
 执行前替换占位符；Windows 使用 PowerShell 7 (`pwsh`)，不是 Windows PowerShell 5。
 这两个目录必须分离。数据目录承载月份、status、evidence、knowledge、archive；
 Profile 保存地点和时区，本机 runtime 保存数据及邮件工具的位置。
@@ -144,10 +145,12 @@ Weekly/Monthly/Archive。首次部署请求侧重 Daily，不能假设自动部�
 Agent 必须先检查当前平台任务的实际时间、时区、开关与入口；无法读取就明确“无法确认”。
 config 保存的是 desired state，历史快照不是 actual state。
 
-每项 recap 保留一个平台入口：scheduled 指向执行 prompt；reminder 指向
-`prompt/recap-reminder.md` + task weekly/monthly/archive。切换模式替换旧入口，
+每项 recap 由一个平台入口覆盖：scheduled 指向执行 prompt；reminder 指向
+`prompt/recap-reminder.md` + task weekly/monthly/archive；月报与归档满足条件时可选 task=monthly-maintenance，合并条件与互斥 task diff 见 [Deployment modes](deployment-modes.md#optional-combined-monthly-reminder)。切换模式替换旧入口，
 避免提醒和执行并存；关闭时暂停/删除实际入口。任务只引用 prompt 和 config，
-不嵌入规则、机器数据路径、邮箱或固定时间。用户授权实际修改后再同步、回读确认；
+不嵌入规则、机器数据路径、邮箱或固定时间。只使用 [canonical scheduler template](deployment-modes.md#scheduler-task-contract)：入口绝对路径用于 bootstrap，其他路径仍由入口、config 和 resolver 决定。
+Agent 有平台控制能力且变更已获授权时应直接创建/同步并回读；否则输出同样的人工 task spec，标明 actual state 未验证。
+回读核对名称、enabled、schedule/timezone 和实际 task prompt，确保正文未扩写；平台支持时还核对 workspace/working directory 与 model/agent assignment。
 本仓库没有自动同步 scheduler 的命令。见 [handoff](deployment-modes.md#5-agent-handoff)。
 
 ## 11. 安全验证

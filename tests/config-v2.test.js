@@ -93,7 +93,7 @@ assert(text.includes("10 分钟") && text.includes("可选兜底"));
   assert(/每周回顾：启用 · 自动运行 \/ Sunday 21:00 — prompt\/weekly-runtime\.md → 每周回顾：启用 · 提醒我 \/ Sunday 21:00 提醒 — 平台任务执行 prompt\/recap-reminder\.md（weekly）/.test(t), t);
   assert(t.includes("每月归档：启用 · 自动运行") && t.includes("回顾由用户之后手动执行 prompt/monthly-recap.md"));
   assert(!/每月归档：[^\n]*→/.test(t), "an unchanged recap is listed without an arrow");
-  assert(t.includes("不要两个都留") && t.includes("不写规则、时区、路径或邮箱") && t.includes("-Stage reminder") && t.includes("只预览"));
+  assert(t.includes("不要两个都留") && t.includes("不写规则、时区、时刻、数据/工具路径或邮箱") && t.includes("-Stage reminder") && t.includes("只预览"));
   const bad = E.clone(original.recap); bad.archive.trigger = "manual";
   assert(H.scheduleSyncRequest(Object.assign({}, ctx, { recap: bad })).includes("触发方式无效"));
   assert(!/Claude|Codex|ChatGPT|HanaAgent/i.test(t), "sync request stays vendor-neutral");

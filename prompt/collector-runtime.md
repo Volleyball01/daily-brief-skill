@@ -234,7 +234,7 @@ collector-status.json 的完整性字段（`discovery_languages_attempted` / `ne
 - 不启动 reviewer subagent。
 - Collector 失败时不得编造 evidence。
 
-## Topic Library 与独立发现查询（Issue #42）
+## Topic Library 与独立发现查询
 
 查询权威键：`news.discovery_queries.ja`、`news.discovery_queries.zh`、`news.discovery_queries.en` 与 `news.supplement_queries.queries`；按已有三语首轮、补充触发和预算规则执行。
 

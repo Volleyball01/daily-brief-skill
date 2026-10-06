@@ -29,6 +29,23 @@ Location Profiles (`config/profiles/<id>/`) answer *where the person is*
 (timezone, weather places). The machine runtime answers *where data and
 tools are on this computer*. Neither contains the other.
 
+### Path roles
+
+These are path roles, not a requirement to create three separate physical
+folders:
+
+| Role | Meaning and authority |
+|---|---|
+| `skill_root` | Daily Brief source root containing `SKILL.md`, `prompt/`, `scripts/` and `config/`; scripts discover it from their own location. Repository-relative references are based here. |
+| `agent_workspace` | The external platform's workspace/working directory. It may equal or differ from `skill_root`; it is not config or runtime path authority. This label introduces no config key or new directory requirement. |
+| `data_root` | The existing machine-runtime data path role; derived artifact paths come from the resolver. The existing contract keeps data outside the source repository. |
+
+An Agent workspace can point at the skill or at another accessible location;
+this does not change the runtime contract or require a third folder. The
+scheduler's absolute skill entry path is machine-local bootstrap state only,
+not data/tool path authority. Templates and deployment acceptance are defined
+only in [Deployment modes](deployment-modes.md#scheduler-task-contract).
+
 ## 2. Machine runtime authority
 
 ### Location and resolution order

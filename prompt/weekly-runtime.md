@@ -5,7 +5,7 @@
 >
 > 本文件是唯一周报执行入口；知识字段按需要读取现有 schema 文档，整份读取也可运行。
 
-## 配置开关与期望调度（Issue #42）
+## 配置开关与期望调度
 
 先读取唯一权威 `config/daily-brief.config.json` 的 `recap.weekly.enabled`、`recap.weekly.schedule` 和 `timezone`，再解析本机 runtime 或读取数据。
 `enabled=false` 时立即结束：不解析 runtime、不读写日报/知识库、不发通知、不移动目录。手动触发同样遵守开关。
@@ -13,7 +13,7 @@ schedule 是期望的外部触发时刻，不证明外部定时任务已建立�
 
 每周触发日与时刻读取 `recap.weekly.schedule.weekday` / `recap.weekly.schedule.time`。知识提取从属于成功周报，不设独立 knowledge 开关。
 
-触发方式读取 `recap.weekly.trigger`（Issue #45）：缺省（字段不存在）= `scheduled`，平台任务到点直接执行本文件；`reminder` 时 `schedule.time` 只是提醒时刻（由 `prompt/recap-reminder.md` 发提醒），周报由用户之后手动触发本文件，规则完全相同；其他任何值（含 `null`）立即停止，不解析 runtime、不读写数据，报告「recap.weekly.trigger 无效」并建议运行 `scripts/validate-config.ps1`。
+触发方式读取 `recap.weekly.trigger`：缺省（字段不存在）= `scheduled`，平台任务到点直接执行本文件；`reminder` 时 `schedule.time` 只是提醒时刻（由 `prompt/recap-reminder.md` 发提醒），周报由用户之后手动触发本文件，规则完全相同；其他任何值（含 `null`）立即停止，不解析 runtime、不读写数据，报告「recap.weekly.trigger 无效」并建议运行 `scripts/validate-config.ps1`。
 
 ## 1. 日期范围
 

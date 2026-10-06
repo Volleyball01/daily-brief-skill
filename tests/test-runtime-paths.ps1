@@ -92,6 +92,37 @@ try {
     Assert-True ($j.email.command -eq $mailTool -and $j.email.available -eq $true) "Case 2: email.command must come from tools.email_command"
     Assert-True ($j.local_config.source -match 'DAILY_BRIEF_RUNTIME_CONFIG') "Case 2: local_config.source must report the env override"
 
+    Write-Output "[Case 2b] absolute bootstrap from an external Agent working directory"
+    $agentWorkspace = Join-Path $tempRoot "agent-workspace"
+    New-Item -ItemType Directory -Path $agentWorkspace -Force | Out-Null
+    Push-Location $agentWorkspace
+    try { $external = Invoke-Child $resolveScript @("-Stage", "collector") }
+    finally { Pop-Location }
+    Assert-True ($external.ExitCode -eq 0) "Case 2b: external workspace resolves: $($external.Text)"
+    $fromWorkspace = $external.Text | ConvertFrom-Json
+    Assert-True ($fromWorkspace.skill_root -eq $j.skill_root) "Case 2b: working directory must not replace skill_root"
+    Assert-True ($fromWorkspace.config.brief -eq (Join-Path $repoRoot "config/daily-brief.config.json")) "Case 2b: config stays in the skill"
+    Assert-True ($fromWorkspace.status.update_script -eq (Join-Path $scriptsDir "update-daily-brief-status.ps1")) "Case 2b: status script stays in the skill"
+    Assert-True ($fromWorkspace.output.root -eq $normData -and $fromWorkspace.email.command -eq $mailTool) "Case 2b: data/tool paths stay runtime-owned"
+    Assert-True (@(Get-ChildItem -LiteralPath $agentWorkspace -Force).Count -eq 0) "Case 2b: resolving paths must not initialize workspace data"
+
+    Write-Output "[Case 2c] execute the generated reminder readiness command from another workspace"
+    if (Get-Command node -ErrorAction SilentlyContinue) {
+        $handoffJs = Join-Path $repoRoot "scripts/settings/handoff.js"
+        $extractCommand = 'const H=require(process.argv[1]); const text=H.scheduleSyncRequest({schedule:{},profile:{timezone:"UTC"}}); const m=text.match(/pwsh -NoProfile -File "<skill_root>\/scripts\/resolve-runtime\.ps1" -Stage reminder/); if(!m) process.exit(1); console.log(m[0]);'
+        $generatedCommand = & node -e $extractCommand $handoffJs
+        Assert-True ($LASTEXITCODE -eq 0) "Case 2c: handoff must contain a quoted skill-root readiness command"
+        Push-Location $agentWorkspace
+        try {
+            $commandOutput = & $pwshPath -NoProfile -NonInteractive -Command ($generatedCommand.Replace('<skill_root>', $repoRoot)) 2>&1
+            $commandExit = $LASTEXITCODE
+        } finally { Pop-Location }
+        Assert-True ($commandExit -eq 0) "Case 2c: generated readiness command executes outside the skill"
+        $resolvedCommand = ($commandOutput -join "`n") | ConvertFrom-Json
+        Assert-True ($resolvedCommand.skill_root -eq $j.skill_root -and $resolvedCommand.stage -eq 'reminder') "Case 2c: generated command selects the skill's reminder resolver"
+        Assert-True ($resolvedCommand.output.root -eq $normData -and $resolvedCommand.email.command -eq $mailTool) "Case 2c: generated bootstrap command retains runtime data/tool authority"
+    } else { Write-Output 'SKIP: generated handoff command extraction requires Node.js' }
+
     Write-Output "[Case 3] forbidden / unknown keys are rejected"
     foreach ($bad in @(
             @{ key = "skill_root"; value = $repoRoot },

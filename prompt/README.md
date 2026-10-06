@@ -10,4 +10,4 @@
 | Weekly | [weekly-runtime.md](weekly-runtime.md) | 聚合本周日报并提取一阶知识 |
 | Monthly | [monthly-recap.md](monthly-recap.md) | 月度回顾与二阶知识 |
 | Archive | [monthly-archive.md](monthly-archive.md) | 月度归档与 INDEX |
-| Reminder | [recap-reminder.md](recap-reminder.md) | 为回顾或归档发送独立提醒 |
+| Reminder | [recap-reminder.md](recap-reminder.md) | weekly / monthly / archive / monthly-maintenance 提醒入口 |

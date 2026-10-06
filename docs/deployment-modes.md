@@ -85,11 +85,90 @@ control or vendor adapter, and the texts name no Agent product.
 Every request carries the same guard rails: read the repository contracts
 first; change user preferences only in config, keeping every copy equal; no
 config schema or workflow change; no machine paths in shared files and no
-secrets anywhere; nothing during the daily run window; ask before sending
-real email, changing scheduled tasks or deleting files; finish with
+secrets anywhere; nothing during the daily run window; obtain authorization
+for concrete email, task or deletion changes (do not repeat an authorization
+already covering those changes); finish with
 `scripts/validate-config.ps1`, `scripts/doctor.ps1` and the relevant tests,
 and report what is verified and what is not. Builders live in
 `scripts/settings/handoff.js` (tested by `tests/settings-ui.test.js`).
+
+### Scheduler task contract
+
+**Scheduler task is an entry pointer, not a workflow specification.** This
+section is the sole authority for the canonical scheduler template. Settings
+handoff requests and other docs point here; they do not keep a second copy.
+
+```text
+执行 Daily Brief <任务名>。
+
+读取并严格执行：
+<absolute-skill-root>\prompt\<canonical-entry>.md
+
+该绝对路径仅用于定位 Daily Brief skill 入口。
+运行规则、配置和其他路径均以该入口及其引用的仓库文件为准；
+不要在此任务中复制、重定义或猜测这些内容。
+```
+
+Substitute only the task name and the absolute canonical entry path. Four-stage
+names are Stage 1 Collector, Stage 2 Writer/Sender, Stage 3 Supervisor and
+Stage 4 Recovery, with entries from section 2. Full Run uses section 3's entry;
+Weekly, Monthly and Archive use section 7's entries. Reminder names must include
+`task=weekly`, `task=monthly`, `task=archive` or `task=monthly-maintenance`, each pointing to
+`prompt/recap-reminder.md`. Each recap is covered by one entry; eligible Monthly
+Recap + Archive reminders may share a single optional monthly-maintenance entry.
+All canonical routes are listed in [Prompt routes](../prompt/README.md).
+Use the host's path separator; minor platform formatting must not expand the
+prompt or change its meaning. Even mechanical Recovery enters its canonical
+prompt, which owns the script invocation.
+
+The substituted absolute path is machine-local **bootstrap** state: it locates
+the skill entry, and is not runtime/data path authority. Shared source keeps
+placeholders only. Other paths and config continue to come from the entry,
+canonical config and resolver. Repository-relative references are based on
+`skill_root`, never guessed relative to the Agent working directory. See the
+[path roles](portable-runtime-and-deployment.md#path-roles).
+Do not add an algorithm summary, config values, evidence/status fields,
+validation/failure rules, email or data/tool paths to the scheduler prompt.
+Schedule/timezone, enabled state, workspace and model/agent assignment belong
+to platform task metadata. Rule/config changes need no prompt rewrite;
+schedule/trigger changes still require authorized synchronization, and moving
+the skill requires updating its bootstrap entry path.
+
+### Deployment and read-back
+
+The deployment Agent reads SKILL, this document and necessary runtime docs to
+understand routing and check capabilities. It need not preload every execution
+prompt or summarize their contents. A runtime task reads its routed entry and
+that entry's explicit dependencies; the scheduler never adds a full SKILL or
+deployment-doc pre-read. Existing dependencies inside an entry remain intact.
+Maintenance/debug/migration loads further docs only when needed.
+
+1. Verify an absolute `skill_root` containing SKILL and the chosen canonical
+   entry. Inspect actual tasks, mode, current config and platform capabilities.
+   An Agent workspace may differ from `skill_root`; verify access to the skill
+   and its scripts from that workspace. Missing/inaccessible roots are reported,
+   not guessed. No launcher, new workspace config key or scheduler adapter is
+   required.
+2. Show concrete task differences and the substituted canonical minimal prompt.
+   Obtain authorization if the proposed changes are not already covered. With
+   scheduler control, use the platform's own capabilities to create/update the
+   tasks; do not stop at instructions after the changes are authorized. Avoid
+   duplicate tasks and preserve the optional-stage choices.
+3. Without scheduler control, output the same manual task spec: name, enabled
+   state, schedule/timezone, canonical minimal prompt, and workspace/model/agent
+   assignment where applicable. Mark actual state unverified. No speculative
+   API call or vendor-specific integration is required.
+4. After changes, read back actual **task name, enabled state, schedule/timezone
+   and task prompt**. Also check **workspace/working directory** and **model/agent
+   assignment** where supported. Compare the stored prompt with the substituted
+   canonical template: an Agent/platform-expanded workflow prompt fails
+   acceptance. Report unavailable fields as unverified; capability gaps do not
+   prove success. If a mismatch cannot be corrected within the authorized
+   changes, report it rather than declaring deployment complete.
+
+Settings remains text-only. Repository maintenance does not create or modify
+real external tasks or send test email. Real multi-model deployment and platform
+read-back require a separate authorized validation session.
 
 ## 6. Non-Windows adaptation contract
 
@@ -123,10 +202,11 @@ tasks and execution logs must be inspected; unavailable access means unknown.
 | weekly scheduled | `prompt/weekly-runtime.md` |
 | monthly scheduled | `prompt/monthly-recap.md` |
 | archive scheduled | `prompt/monthly-archive.md` |
-| any reminder | `prompt/recap-reminder.md` + task weekly/monthly/archive |
+| independent reminder | `prompt/recap-reminder.md` + task weekly/monthly/archive |
+| optional combined Monthly + Archive reminder | `prompt/recap-reminder.md` + task monthly-maintenance, only when eligible below |
 | disabled | pause/delete its platform entry after authorization; manual runs also exit |
 
-Keep one task per recap. Changing trigger replaces the old entry, never leaves
+Keep one covering entry per recap. Changing trigger replaces the old entry, never leaves
 both a reminder and scheduled execution active. Handoff shows changed old/new
 values; unchanged values are not presented as changes. First inspect actual
 state, review the concrete changes, then apply when authorized and read back.
@@ -140,7 +220,43 @@ minutes; write-time checks remain in the monthly prompt. Reminder/disabled
 archive removes it. Archived-month fallback, conflict handling, INDEX refresh,
 archive idempotency and ISO-week backfill are execution prompt contracts.
 
-For reminder readiness, run `resolve-runtime.ps1 -Stage reminder` before preview
+### Optional combined monthly reminder
+
+`task=monthly-maintenance` checks Monthly Recap and Monthly Archive together,
+then sends one email with both sections and the next-step order. Usually finish
+Monthly Recap before Archive; when both are complete, report 「本月维护已完成，无需操作」.
+It never runs either execution entry, creates a second reminder email or changes
+the monthly/archive algorithms. Weekly remains independent.
+
+Eligibility uses the existing canonical config only: both monthly/archive must
+be enabled, both triggers must explicitly be reminder, and their day_of_month
+and time must match in the single config timezone. No new config key or third
+schedule is introduced. Missing/invalid values or different schedules keep the
+independent plan; never select one time or modify config to make a merge possible.
+Independent reminders remain supported even when eligible. Settings handoff
+shows mutually exclusive independent/combined task choices, not actual state.
+
+Inspect actual platform schedule/timezone (including timezone conversion and
+any extra recurrence constraints), plus supported workspace/model/agent settings.
+Recommend/create the optional combined task only when those settings admit an
+unambiguous shared deployment and the user chooses/authorizes it. Otherwise keep
+the independent plan or report the specific unresolved differences.
+For a combined plan, stop/remove the two old monthly/archive reminders; for an
+independent plan, stop/remove the combined reminder. Never keep all three active.
+If actual state includes a combined reminder but current config is no longer
+eligible, show a concrete task diff: retire combined and restore only the entries
+required by current enabled/trigger/schedule, after authorization. Config history
+does not prove which platform plan was deployed. Automatic execution tasks are
+never combined.
+
+At runtime the reminder entry re-reads current config. Ineligible combined tasks
+stop before runtime/material checks or sending and report
+「平台上的 monthly-maintenance reminder 已与 config 不一致，请同步定时任务」;
+they do not modify config or split platform tasks. The runtime algorithm belongs
+only to the reminder prompt. The scheduler still uses the one minimal template,
+substituting a task name containing task=monthly-maintenance and its skill entry.
+
+For reminder readiness, run `pwsh -NoProfile -File "<skill_root>/scripts/resolve-runtime.ps1" -Stage reminder` before preview
 or deployment; Doctor's current email check follows Daily auto-send only.
 Preview is prompt-level steps 1–4, no sending. Reminder has its own direct email
 contract and is not controlled by `send_if_ready.enabled` for formal Daily mail.

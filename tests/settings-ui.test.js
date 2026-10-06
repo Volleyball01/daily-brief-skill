@@ -509,13 +509,78 @@ function report(overall, checks) { return { schema: "daily-brief/doctor@1", gene
   assert(/城市规划/.test(texts.settings) && /设置窗口里已经能直接改/.test(texts.settings), "settings request carries the wish and points to the window first");
   assert(/not_initialized/.test(texts.check) && /init-runtime\.ps1/.test(texts.check) && /普通终端/.test(texts.check) && /runtime\.local\.json/.test(texts.check), "check request carries the finding, next step, facts and the re-check in a normal process");
   assert(/本机运行配置/.test(texts.report) && /platform/.test(texts.report) && !/\[正常/.test(texts.report), "report request lists the non-ok checks only");
-  assert(/prompt\/full-run\.md/.test(texts.deployFull) && /recover-daily-brief\.ps1/.test(texts.deployFull) && /不需要为它新增或修改任何配置项/.test(texts.deployFull), "full-run deploy request uses the full-run entry and shared config");
+  assert(/prompt\/full-run\.md/.test(texts.deployFull) && /prompt\/recovery-policy\.md/.test(texts.deployFull) && /不需要为它新增或修改任何配置项/.test(texts.deployFull), "full-run deploy request uses the full-run entry and shared config");
   for (const st of H.STAGES) assert(texts.deployStaged.includes(st.prompt.split(" ")[0]) && texts.deployStaged.includes(sch[st.key]), "staged deploy request lists " + st.key + " with its config time");
   assert(/确认后再建立/.test(texts.deployStaged) && /-DryRun/.test(texts.deployStaged), "deploy requests confirm tasks first and offer a dry run");
+  for (const t of [texts.deployFull, texts.deployStaged, texts.sync]) {
+    for (const need of ["唯一 canonical scheduler template", "bootstrap", "runtime/data path authority", "已有授权覆盖", "actual state 未验证", "task name", "enabled state", "schedule/timezone", "task prompt", "workspace/working directory", "model/agent assignment", "扩写则验收失败"]) {
+      assert(t.includes(need), "deployment handoff must carry " + need);
+    }
+    assert(/无(?:控制)?能力时输出同一份人工 task spec/.test(t), "scheduler control unavailable must fall back to the same manual spec");
+    assert(!/和上面列出的 prompt|运行 pwsh -File <skill 目录>/.test(t), "handoff must not preload entries or bypass the Recovery entry");
+    assert(!t.includes("执行 Daily Brief <任务名>。"), "handoff points to the sole template authority rather than copying its body");
+    const commands = [...t.matchAll(/pwsh(?: -NoProfile)? -File /g)];
+    const rooted = [...t.matchAll(/pwsh -NoProfile -File "<skill_root>\/(?:scripts|tests)\/[^"\n]+\.ps1"/g)];
+    assert(commands.length >= 2 && commands.length === rooted.length, "every executable handoff command must be quoted and skill-root-based");
+    assert(!/pwsh(?: -NoProfile)? -File (?:scripts|tests)[\/\\]/.test(t), "cross-workspace handoff must not use bare relative script calls");
+  }
+  const unknownRoot = H.deployRequest(Object.assign({}, ctx, { skillRoot: "" }), "staged");
+  assert(unknownRoot.includes("尚未确认") && unknownRoot.includes("不从平台 workspace 猜测"), "missing skill root must be reported rather than replaced with a workspace guess");
+  const recapCtx = Object.assign({}, ctx, { recap: {
+    weekly: { enabled: true, schedule: { weekday: "Sunday", time: "10:00" } },
+    monthly: { enabled: true, trigger: "reminder", schedule: { day_of_month: 1, time: "10:00" } },
+    archive: { enabled: false, trigger: "scheduled", schedule: { day_of_month: 1, time: "11:00" } }
+  } });
+  const recapSync = H.scheduleSyncRequest(recapCtx);
+  assert(recapSync.includes("自动运行") && recapSync.includes("提醒我") && recapSync.includes("关闭"), "handoff retains all recap states including implicit scheduled");
+  for (const k of ["weekly", "monthly", "archive"]) assert(recapSync.includes("task=" + k), "reminder task selector must be explicit for " + k);
+  assert(recapSync.includes("暂停还是删除") && recapSync.includes("不要两个都留"), "sync preserves disabled/trigger replacement choices");
   assert(/07:00 → /.test(texts.sync) && /不要新建重复任务/.test(texts.sync), "schedule sync request shows the change and forbids duplicates");
   for (const need of ["操作系统", "CPU 架构", "shell", "浏览器", "系统定时器", "文件系统", "只适配这些外围 glue", "不改 config schema", "运行全部测试", "尚未验证", "不要宣称"]) {
     assert(texts.adapt.includes(need), "adaptation request must include: " + need);
   }
   assert(/Ubuntu 24\.04/.test(texts.adapt), "adaptation request carries the detected platform");
+  const compatible = Object.assign({}, ctx, { recap: {
+    weekly: { enabled: true, trigger: "reminder", schedule: { weekday: "Sunday", time: "21:00" } },
+    monthly: { enabled: true, trigger: "reminder", schedule: { day_of_month: 1, time: "10:00" } },
+    archive: { enabled: true, trigger: "reminder", schedule: { day_of_month: 1, time: "10:00" } }
+  } });
+  const snapshot = JSON.stringify(compatible);
+  const independent = H.recapReminderTasks(compatible);
+  const combined = H.recapReminderTasks(compatible, true);
+  assert(H.monthlyMaintenanceEligible(compatible), "matching enabled reminder schedules permit the optional combined choice");
+  assert(JSON.stringify(independent.map(t => t.task)) === JSON.stringify(["weekly", "monthly", "archive"]), "independent reminders remain the default");
+  assert(JSON.stringify(combined.map(t => t.task)) === JSON.stringify(["weekly", "monthly-maintenance"]), "combined plan covers both monthly tasks once, with Weekly independent");
+  assert(combined.every(t => t.entry === "prompt/recap-reminder.md") && combined[1].schedule.time === "10:00" && combined[1].timezone === ctx.profile.timezone, "combined spec uses existing entry and schedule, never a third time");
+  assert(!combined.some(t => t.task === "monthly" || t.task === "archive"), "combined actual-state proposal must not also include either old reminder");
+  combined[1].schedule.time = "11:00";
+  assert(JSON.stringify(compatible) === snapshot, "spec generation and returned metadata never mutate config context");
+  const optionText = H.scheduleSyncRequest(compatible);
+  for (const phrase of ["合并方案（可选）", "一次只应用一个方案", "不能同时保留三个", "是否选择合并以用户授权为准", "recurrence", "不从 config 或旧 config 推断平台已合并"]) assert(optionText.includes(phrase), "combined handoff must state " + phrase);
+  assert(H.deployRequest(compatible, "staged").includes("合并方案（可选）"), "deployment can also express the optional recap plan");
+  const invalidCombined = [
+    ["monthly disabled", c => c.recap.monthly.enabled = false],
+    ["archive disabled", c => c.recap.archive.enabled = false],
+    ["monthly scheduled", c => c.recap.monthly.trigger = "scheduled"],
+    ["archive scheduled", c => c.recap.archive.trigger = "scheduled"],
+    ["absent trigger", c => delete c.recap.monthly.trigger],
+    ["invalid trigger", c => c.recap.archive.trigger = null],
+    ["different day", c => c.recap.archive.schedule.day_of_month = 2],
+    ["invalid matching day", c => c.recap.monthly.schedule.day_of_month = c.recap.archive.schedule.day_of_month = 2],
+    ["different time", c => c.recap.archive.schedule.time = "11:00"],
+    ["missing schedule", c => delete c.recap.archive.schedule],
+    ["missing time", c => delete c.recap.monthly.schedule.time],
+    ["invalid matching time", c => c.recap.monthly.schedule.time = c.recap.archive.schedule.time = "25:00"],
+    ["unknown timezone", c => c.profile.timezone = ""]
+  ];
+  for (const [name, mutate] of invalidCombined) {
+    const changed = JSON.parse(snapshot); mutate(changed);
+    assert(!H.monthlyMaintenanceEligible(changed), name + " must reject combined eligibility");
+    assert(!H.recapReminderTasks(changed, true).some(t => t.task === "monthly-maintenance"), name + " must never produce a combined spec");
+    const text = H.scheduleSyncRequest(changed, { daily: compatible.schedule, recap: compatible.recap });
+    assert(text.includes("当前 config 不满足合并条件") && !text.includes("- 合并方案（可选）"), name + " must keep the independent choice");
+    assert(text.includes("task diff：停用旧 combined task") && text.includes("不启用已关闭项"), name + " must explain how an actually deployed combined task is retired");
+  }
+  pass("optional combined reminder: mutually exclusive specs, default independent, metadata preserved, 13 stale/incompatible conditions rejected");
   pass("handoff requests (" + Object.keys(texts).length + "): context-specific, validation + verified/unverified, guard rails, vendor-neutral");
 }

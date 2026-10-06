@@ -33,6 +33,7 @@ Settings 编辑偏好、切换 Profile、检查工程状态，并生成给自己
   状态和门禁。这是另一官方契约，目前不宣称已在生产验证。
 
 按能力、成本和平台任务限制选择，见 [部署与 Agent handoff](docs/deployment-modes.md)。
+部署只使用该文档的 [canonical scheduler template](docs/deployment-modes.md#scheduler-task-contract)；入口绝对路径用于定位 skill，平台 workspace 可与 skill 仓库不同。
 config 的时间和开关是 **desired state**；实际任务是否存在、启用、执行必须到
 外部平台检查。仓库、历史快照和 Doctor 都不能证明真实调度状态。
 

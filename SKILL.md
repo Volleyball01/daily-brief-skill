@@ -24,7 +24,8 @@ whole `schedule.recovery` minute. Do not edit config/templates during a run.
 
 ## Local Runtime Contract
 
-`<skill_root>` is the directory containing this file. Run once at stage start:
+`<skill_root>` is the directory containing this file, which may differ from the
+Agent workspace/working directory; see [path roles](docs/portable-runtime-and-deployment.md#path-roles). Run once at stage start:
 
 ```powershell
 pwsh -NoProfile -File "<skill_root>/scripts/resolve-runtime.ps1" -Stage <stage>
@@ -72,6 +73,7 @@ Doctor alone does not prove reminder readiness: its email check follows Daily
 Production daily entries are the four stage prompts. The executor is decided by the scheduled tasks the user creates on their own Agent platform. Collector and
 Writer/Sender are required; Supervisor and Recovery are recommended optional.
 Full run is an alternative official contract, not a verified production claim.
+Deployment uses the sole [scheduler template](docs/deployment-modes.md#scheduler-task-contract); scheduled tasks enter their routed prompt directly.
 
 | Task | Read before execution |
 |---|---|
@@ -83,7 +85,7 @@ Full run is an alternative official contract, not a verified production claim.
 | Weekly | [prompt/weekly-runtime.md](prompt/weekly-runtime.md) |
 | Monthly | [prompt/monthly-recap.md](prompt/monthly-recap.md) |
 | Archive | [prompt/monthly-archive.md](prompt/monthly-archive.md) |
-| Recap Reminder | [prompt/recap-reminder.md](prompt/recap-reminder.md), task weekly/monthly/archive |
+| Recap Reminder | [prompt/recap-reminder.md](prompt/recap-reminder.md), task weekly/monthly/archive/monthly-maintenance |
 | First setup / new machine / migration | [Getting Started](docs/getting-started.md) |
 | Deployment / scheduler handoff | [Deployment modes](docs/deployment-modes.md) |
 | Evidence / status fields | [Artifact schemas](docs/daily-artifact-schema.md) |
