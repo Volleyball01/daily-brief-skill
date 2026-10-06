@@ -1,7 +1,8 @@
 # Daily run contract
 
 日报各阶段的共同运行约束。参数只来自 canonical config；确定性行为以现有脚本为准。
-Collector、Writer/Sender 和实际进入 rescue 的 Supervisor 完整读取本文件。
+实际进入 rescue 的 Supervisor 完整读取本文件。Collector 与 Writer/Sender 的日期与路径由
+`scripts/resolve-stage-context.ps1` 确定性给出，只在手动 / 调试运行或失败需要 Run Summary 时读取本文件。
 运行阶段不要求完整读取安装、部署或四阶段维护说明。
 
 ### Time
@@ -16,7 +17,7 @@ Collector、Writer/Sender 和实际进入 rescue 的 Supervisor 完整读取本�
 - Evidence JSON files under `evidence/YYYY-MM-DD/` are the approved same-day intermediate artifacts between Collector, Writer/Sender, and Supervisor.
 - Do not create any other metadata files.
 - Do not delete, archive, rename, or modify briefs or reports from other dates.
-- After each run, write a status file to `<runtime.status.root>/YYYY-MM-DD.json` with the full status schema (see `docs/daily-artifact-schema.md`).
+- After each run, write a status file to `<runtime.status.root>/YYYY-MM-DD.json` with the full status schema (see `docs/daily-status-schema.md`).
 
 ## Run Summary
 

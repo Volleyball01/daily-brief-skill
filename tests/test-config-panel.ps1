@@ -128,7 +128,7 @@ try {
     # Rule failures (each case = fresh workspace + one mutation)
     # ---------------------------------------------------------------
     $ws = New-Workspace "count-order"
-    Edit-Canonical $ws $brief '"count_min": 0,' '"count_min": 5,'
+    Edit-Canonical $ws $brief '"count_min": 2,' '"count_min": 5,'
     Assert-Fails "news.count_min > count_target" $ws "news-count-order-min"
 
     $ws = New-Workspace "type"

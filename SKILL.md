@@ -63,8 +63,11 @@ Doctor alone does not prove reminder readiness: its email check follows Daily
   delete, archive, rename, or modify briefs or reports from other dates during
   daily execution. Temporary drafts use `.tmp-` and are cleaned for this run.
 - No invented time budgets, unbounded retries or quota filling. Daily content
-  stages load only the full-file contracts routed by their canonical prompt:
-  research, content gates, run constraints and artifact schema have separate consumers.
+  stages load only what their canonical prompt routes: Collector and Writer/Sender
+  start from `scripts/resolve-stage-context.ps1` (date, paths, stage config subset,
+  evidence check) instead of reading full config, status schema or gate policy;
+  exception guidance (evidence repair, failure policy) is read only when needed.
+  Repository authority is not runtime context.
 - No schedule creation, runtime/channel changes, historical data cleanup or
   schema changes without explicit human maintenance instructions.
 
@@ -88,7 +91,7 @@ Deployment uses the sole [scheduler template](docs/deployment-modes.md#scheduler
 | Recap Reminder | [prompt/recap-reminder.md](prompt/recap-reminder.md), task weekly/monthly/archive/monthly-maintenance |
 | First setup / new machine / migration | [Getting Started](docs/getting-started.md) |
 | Deployment / scheduler handoff | [Deployment modes](docs/deployment-modes.md) |
-| Evidence / status fields | [Artifact schemas](docs/daily-artifact-schema.md) |
+| Evidence / status fields | [Evidence schema](docs/daily-artifact-schema.md), [status schema](docs/daily-status-schema.md) |
 | Maintenance | [documentation map](docs/README.md) |
 
 ## Weekly & Monthly Recap

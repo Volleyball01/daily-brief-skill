@@ -54,7 +54,7 @@ try {
     Assert-True (Test-Path -LiteralPath (Join-Path $repoRoot "prompt/full-run.md")) "prompt/full-run.md (one full run entry) must exist"
     Assert-True (Test-Path -LiteralPath (Join-Path $repoRoot "docs/deployment-modes.md")) "docs/deployment-modes.md must exist"
     $full = [IO.File]::ReadAllText((Join-Path $repoRoot "prompt/full-run.md"), $utf8NoBom)
-    foreach ($ref in @("SKILL.md", "resolve-runtime.ps1", "prompt/collector-runtime.md", "prompt/writer-sender-runtime.md", "send-if-ready.ps1", "DELIVERY_DISABLED_BY_CONFIG", "schedule.collector", "deep_reading.enabled")) {
+    foreach ($ref in @("SKILL.md", "resolve-stage-context.ps1", "prompt/collector-runtime.md", "prompt/writer-sender-runtime.md", "send-if-ready.ps1", "DELIVERY_DISABLED_BY_CONFIG", "schedule.collector", "deep_reading.enabled")) {
         Assert-True ($full.Contains($ref)) "prompt/full-run.md must reference $ref (shared Core, not a copy)"
     }
     Write-Output "PASS: static wiring (tab, scripts, entries, docs)"

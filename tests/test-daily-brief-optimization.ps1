@@ -31,7 +31,7 @@ try {
     # checks that config is their only source and that behavior follows it.
     # Here only the contract and the true invariants are asserted, not today's
     # production values.
-    Assert-True ($config.news.count_min -ge 0 -and $config.news.count_min -le $config.news.count_target) "news.count_min must be within [0, count_target] so verified scarcity is not contradictory."
+    Assert-True ($config.news.count_min -ge 1 -and $config.news.count_min -le $config.news.count_target) "news.count_min must be within [1, count_target]: zero news is never a normal sendable brief, and verified scarcity must not contradict the target."
     Assert-True ($config.news.count_target -ge 1 -and $config.news.count_target -le $config.news.count_max) "news.count_target must be within [1, count_max]."
     Assert-True ($config.news.initial_query_limit -eq @($config.news.discovery_queries.PSObject.Properties).Count) "news.initial_query_limit must equal the number of discovery languages (one first-round query per language)."
     Assert-True ($config.news.query_limit -ge $config.news.initial_query_limit) "news.query_limit must cover the first round."
@@ -307,7 +307,7 @@ try {
     Assert-True ($prompt -match '已读.*不重复读取') "Full Run must reuse loaded shared contracts."
 
     # Test the routed daily policy and artifact authority, not its former SKILL prose location.
-    $skill = (@('SKILL.md', 'docs/daily-content-policy.md', 'docs/daily-run-contract.md', 'docs/daily-research-policy.md', 'docs/daily-artifact-schema.md', 'docs/writer-worker-contract.md', 'prompt/collector-runtime.md') | ForEach-Object { Get-Content -LiteralPath (Join-Path $repoRoot $_) -Raw -Encoding UTF8 }) -join "`n"
+    $skill = (@('SKILL.md', 'docs/daily-content-policy.md', 'docs/daily-run-contract.md', 'docs/daily-research-policy.md', 'docs/daily-artifact-schema.md', 'docs/daily-status-schema.md', 'docs/writer-worker-contract.md', 'prompt/collector-runtime.md') | ForEach-Object { Get-Content -LiteralPath (Join-Path $repoRoot $_) -Raw -Encoding UTF8 }) -join "`n"
     foreach ($rule in @('429','run_started_at','elapsed_seconds','P0/P1','validator_pass_controller_self_check_pass','manual_review_required','knowledge/deep_reading.jsonl','三种语言都必须','核验前粗排','核验后正式排序','region_gap','latest_substantive_update_at')) {
         Assert-True ($skill.Contains($rule)) "Routed daily contracts must preserve $rule."
     }
@@ -808,6 +808,11 @@ try {
     Assert-True ($checklistContent -match "validator_pass_controller_self_check_pass") "reviewer-checklist must contain controller self-check delivery reason."
     Assert-True ($checklistContent -match "P0") "reviewer-checklist must reference P0 severity."
     Assert-True ($checklistContent -match "P1") "reviewer-checklist must reference P1 severity."
+    # The P0/P1 checklist itself is single-authority in the Writer prompt (Issue #52);
+    # the content policy keeps the status values and the no-search/no-subagent limits.
+    $selfCheckList = Get-Content -LiteralPath (Join-Path (Split-Path -Parent (Split-Path -Parent $validatorPath)) "prompt\writer-sender-runtime.md") -Raw -Encoding UTF8
+    Assert-True ($checklistContent -match 'writer-sender-runtime\.md` §4') "content policy must route the P0/P1 checklist to the Writer prompt."
+    $checklistContent = $checklistContent + "`n" + $selfCheckList
     Assert-True ($checklistContent -match "日期") "reviewer-checklist must check date."
     Assert-True ($checklistContent -match "地点") "reviewer-checklist must check location."
     Assert-True ($checklistContent -match "空字段") "reviewer-checklist must check empty fields."

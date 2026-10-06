@@ -91,6 +91,6 @@
 
 ## 使用方式
 
-- 日报主任务：读取 jsonl 做去重（优先），jsonl 不存在时 fallback 到日报正文提取。
+- 日报主任务：不直接读取 jsonl；`scripts/resolve-stage-context.ps1 -Stage collector` 合并 `deep_reading.dedupe_days` 窗口内的 jsonl 记录与近期日报（含已归档月份）中的推荐 URL，作为 `deep_reading_recent` 交给 Collector 去重（jsonl 按周追加，近几天只存在于日报中）。
 - 周报任务：生成周报后，提取本周每日日报中的 weather / deep reading 部分，经 `append-knowledge.ps1` 追加到对应 jsonl。
 - 不记录 API key、真实账户、隐私路径或邮件信息。

@@ -52,6 +52,12 @@ Assert-True ($supervisorContent -match 'corrective') "Gate must bound rescue pas
 Assert-True ($supervisorContent -match 'collector-runtime\.md') "Rescue principles must reference collector-runtime.md"
 Assert-True ($supervisorContent -match 'writer-sender-runtime\.md') "Rescue principles must reference writer-sender-runtime.md"
 Assert-True ($supervisorContent -match 'inputs to evaluate') "Rescue principles must state the core principle"
+# Stage 3 writes its own SENDABLE patch; the news floor and Brief-vs-Evidence
+# must still be enforced by the same deterministic Check the Writer uses.
+$supervisorGate = [regex]::Match($supervisorContent, '(?s)## 5\. Gate(.*?)## 6\.').Groups[1].Value
+Assert-True ($supervisorGate -match 'finalize-daily-brief\.ps1" -Date' -and $supervisorGate -notmatch '-Mode Approve') "Supervisor Gate must run finalize-daily-brief.ps1 in Check mode (not Approve)"
+Assert-True ($supervisorGate -match 'FINALIZE_CHECK: PASS[^\n]*SENDABLE') "Supervisor must not write SENDABLE without FINALIZE_CHECK: PASS"
+Assert-True ($contentPolicy -match 'Supervisor writes the patch itself, and only after `scripts/finalize-daily-brief\.ps1') "Content policy must require the finalize Check before the Supervisor SENDABLE patch"
 
 Write-Output "=== writer-sender-runtime: bounded repair present ==="
 Assert-True ($writerContent -match 'Evidence Repair') "writer-sender-runtime must contain the Evidence Repair section"
@@ -59,6 +65,42 @@ Assert-True ($writerContent -match '局部缺陷|local defect') "writer-sender-r
 Assert-True ($writerContent -match '系统性|systematic') "writer-sender-runtime must define systematic untrustworthiness"
 Assert-True ($writerContent -match 'One bounded repair|一轮') "writer-sender-runtime must bound repair to one pass"
 Assert-True ($writerContent -match 'item = null|item=null') "writer-sender-runtime must treat deep_reading item=null as nonfatal"
+
+Write-Output "=== Issue #52: normal-path runtime context stays small and stage-specific ==="
+# Repository authority is not runtime context. Collector and Writer start from
+# the deterministic stage context; engineering contracts are on demand only.
+$collectorContent = Get-Content -LiteralPath (Join-Path $repoRoot "prompt\collector-runtime.md") -Raw -Encoding UTF8
+foreach ($prompt in @(@{ Name = 'collector'; Text = $collectorContent }, @{ Name = 'writer'; Text = $writerContent })) {
+    Assert-True ($prompt.Text -match "resolve-stage-context\.ps1`" -Stage $($prompt.Name)") "$($prompt.Name) must start from resolve-stage-context.ps1 -Stage $($prompt.Name)"
+    Assert-True (-not ($prompt.Text -match '完整读取 `docs/daily-run-contract\.md`|daily-status-schema\.md')) "$($prompt.Name) normal path must not read the run contract or status schema"
+    Assert-True (-not ($prompt.Text -match '读取 `config/daily-brief\.config\.json`')) "$($prompt.Name) must use the stage config projection, not the full config"
+    Assert-True (($prompt.Text.IndexOf('## 1. 你的任务') -ge 0) -and ($prompt.Text.IndexOf('## 1. 你的任务') -lt $prompt.Text.IndexOf('## 2. 开始'))) "$($prompt.Name) must put the mission before the interface"
+}
+Assert-True (-not ($collectorContent -match 'daily-content-policy\.md|templates/daily-brief\.md')) "Collector must not load writing gates or the template"
+Assert-True ($collectorContent -match 'why_it_matters') "Collector must hand its editorial reason to the Writer"
+Assert-True (-not ($writerContent -match '写作前先做一次|健康检查')) "Writer must not run a proactive LLM evidence health check"
+Assert-True ($writerContent -match '`ANOMALY`[^\n]*docs/evidence-repair\.md') "Writer must load the repair guide only on ANOMALY"
+Assert-True ($writerContent -match '## 5\. 失败路径（按需）[\s\S]*docs/daily-content-policy\.md') "Writer must read the content policy only on the failure path"
+Assert-True (-not ($writerContent -match 'writer-patch\.json"\s*\r?\n\s*\$patch = \[ordered\]@\{')) "Writer must not hand-assemble the SENDABLE patch (finalize does)"
+Assert-True ($writerContent -match 'finalize>.*-Mode Approve') "Writer must approve and send through finalize-daily-brief.ps1"
+
+# Fixed normal-path instruction budget (bytes, UTF-8). Before #52: Collector
+# ~57 KB, Writer ~57 KB; September 2026 baseline ~24 KB / ~22 KB. At #52 PR 1
+# the chains measure ~22.3 KB / ~14.8 KB; the limits leave ~15-20% headroom so
+# a genuinely useful editorial paragraph never fails mechanically, while any
+# drift back toward the old engineering-heavy chains does. Raising a budget
+# needs a written reason in the #52 issue docs: prefer moving content to a
+# script, the stage context or an on-demand document.
+$budgets = @(
+    @{ Stage = 'Collector'; Limit = 26000; Files = @('prompt/collector-runtime.md', 'docs/daily-research-policy.md', 'docs/daily-artifact-schema.md') },
+    @{ Stage = 'Writer'; Limit = 18000; Files = @('prompt/writer-sender-runtime.md', 'docs/brief-style-policy.md', 'templates/daily-brief.md') }
+)
+foreach ($b in $budgets) {
+    $bytes = 0
+    foreach ($f in $b.Files) { $bytes += (Get-Item -LiteralPath (Join-Path $repoRoot $f)).Length }
+    Write-Output "  $($b.Stage) normal-path fixed instructions: $bytes bytes (budget $($b.Limit))"
+    Assert-True ($bytes -le $b.Limit) "$($b.Stage) normal-path instructions $bytes bytes exceed the budget $($b.Limit); move content to a script, the stage context or an on-demand document"
+}
 
 if ($allPassed) {
     Write-Output "PASS"

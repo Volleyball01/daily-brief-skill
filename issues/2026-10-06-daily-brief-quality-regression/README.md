@@ -1,6 +1,6 @@
 # 2026-10-06 Daily Brief 质量回退专项
 
-> 状态：调查 / 设计中。本文档集只记录问题、审计、外部研究和候选方案；**不代表已经修改生产 prompt、config、script 或实际定时任务**。
+> 状态：第一阶段（PR 1：恢复产品目标 + 缩减 Stage 1 / Stage 2 normal-path runtime context）已实施，见 [pr1-change-map.md](pr1-change-map.md)。其余文档记录问题、审计、外部研究和候选方案。
 
 ## 为什么建立这个专项
 
@@ -32,6 +32,7 @@
 - [`editorial-and-agent-research.md`](editorial-and-agent-research.md)：Agent context engineering、新闻晨报、天气沟通、个性化与 eval 的外部成熟实践。
 - [`proposed-remediation.md`](proposed-remediation.md)：候选目标架构与分阶段改造方案；目前仅为设计提案。
 - [`quality-benchmark.md`](quality-benchmark.md)：基于历史优秀日报建立的离线质量回归 benchmark 草案。
+- [`pr1-change-map.md`](pr1-change-map.md)：第一阶段的设计原则、十项判断核验、change map、实测与后续拆分。
 
 ## 当前结论（一句话）
 

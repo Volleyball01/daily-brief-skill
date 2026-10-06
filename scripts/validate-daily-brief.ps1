@@ -336,7 +336,7 @@ if ($deepReadingSectionMatch.Success) {
 
         if (-not $deepReadingTitleMatch.Success -or
             [string]::IsNullOrWhiteSpace($deepReadingTitleMatch.Groups["title"].Value)) {
-            Add-Error "“今日值得读”存在推荐时必须包含非空标题。"
+            Add-Error "「今日值得读」存在推荐时必须包含非空标题。"
         }
 
         $deepReadingFields = @(
@@ -349,13 +349,13 @@ if ($deepReadingSectionMatch.Success) {
         foreach ($field in $deepReadingFields) {
             $fieldPattern = "(?m)^\s*-\s+" + [regex]::Escape($field) + "：\s*\S.*$"
             if ($deepReadingContent -notmatch $fieldPattern) {
-                Add-Error "“今日值得读”存在推荐时必须包含非空字段：$field"
+                Add-Error "「今日值得读」存在推荐时必须包含非空字段：$field"
             }
         }
 
         $deepReadingLinkPattern = "(?m)^\s*-\s+来源：\s*\[[^\]]+\]\(https?://[^)]+\)\s*$"
         if ($deepReadingContent -notmatch $deepReadingLinkPattern) {
-            Add-Error "“今日值得读”存在推荐时，来源行必须包含 Markdown 格式链接：来源：[来源名](URL)。不得使用裸 URL 或旧版"链接："格式。"
+            Add-Error "「今日值得读」存在推荐时，来源行必须包含 Markdown 格式链接：来源：[来源名](URL)。不得使用裸 URL 或旧版「链接：」格式。"
         }
     }
 }
@@ -363,15 +363,15 @@ if ($deepReadingSectionMatch.Success) {
 # 13. Verification section quality
 if ($contentNormalized -match "## 🔍 自检") {
     if ($contentNormalized -notmatch "天气来源") {
-        Add-Warning "自检部分未检测到“天气来源”。"
+        Add-Warning "自检部分未检测到「天气来源」。"
     }
 
     if ($contentNormalized -notmatch "新闻来源") {
-        Add-Warning "自检部分未检测到“新闻来源”。"
+        Add-Warning "自检部分未检测到「新闻来源」。"
     }
 
     if ($contentNormalized -match "已核验\s*$" -or $contentNormalized -match "均已核验") {
-        Add-Warning "自检内容可能过于笼统，不应只写“已核验”。"
+        Add-Warning "自检内容可能过于笼统，不应只写「已核验」。"
     }
 }
 

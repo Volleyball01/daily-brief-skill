@@ -398,3 +398,52 @@ research → 100 条 if/else → 每天完整读取
 因此 Daily Brief 的设计哲学可以进一步概括为：
 
 > **先用成熟领域知识决定“什么叫做好”，再让工程机制保护这个结果；维护阶段广泛吸收外部知识，production 阶段只提供最小高信号 context。主线永远是为用户写出一份高质量、可靠、值得每天阅读的早间简报并送达。**
+
+## 16. 2026-10-06 第二轮调研：补充与修正（#52 第一阶段实施前）
+
+本节记录实施第一阶段（PR 1）前补做的外部调研。只记录对设计有直接影响的结论；
+论文与报告本身属于 maintenance context，不进入 production prompt。
+
+### 16.1 Agent / context engineering：补充证据
+
+| 来源 | 结论 | 对 Daily Brief 的设计含义 |
+|---|---|---|
+| [Levy, Jacoby & Goldberg — Same Task, More Tokens (ACL 2024)](https://aclanthology.org/2024.acl-long.818/) | 同一推理任务被无关文本填充后，约 3000 token 起推理表现就明显下降，远低于模型上限 | “反正窗口够大”不是理由；normal path 的工程文字本身就是干扰物 |
+| [Liu et al. — Lost in the Middle (TACL 2024)](https://aclanthology.org/2024.tacl-1.9/) | 相关信息位于开头或结尾时效果最好，位于中段显著变差 | 旧 prompt 开头是“完整读取 4 份文件 + runtime 路径”，编辑目标埋在中段；新 prompt 必须**任务与编辑标准在前**，接口在后 |
+| [Jaroslawicz et al. — How Many Instructions Can LLMs Follow at Once? (2025)](https://arxiv.org/abs/2507.11538) | 同时生效的指令数越多，遵循率越低，且偏向更早出现的指令 | 每一条与当天任务无关的状态/门禁规则都在和“写好晨报”竞争遵循率 |
+| [Anthropic — Prompting best practices](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-4-best-practices) | 说明指令背后的动机能提高针对性；新模型对系统提示更敏感，原本防“漏触发”的强硬措辞会导致**过度触发** | Writer “写作前健康检查 + 栏目首页/聚合页视为可疑”是典型过度触发诱因（10-06 NHK 误判） |
+| [Anthropic — Equipping agents with Agent Skills](https://www.anthropic.com/engineering/equipping-agents-for-the-real-world-with-agent-skills) | progressive disclosure；确定性操作交给代码（“sorting a list via token generation is far more expensive”） | 日期、星期、输出路径、config 投影、Deep Reading 去重窗口、证据结构检查、SENDABLE patch 都应脚本化 |
+| [Anthropic — Building effective agents](https://www.anthropic.com/engineering/building-effective-agents) | prompt chaining 中间步骤用 programmatic gate；“add complexity only when it demonstrably improves outcomes” | Stage 1 → Stage 2 交接处应是**确定性** gate，而不是第二个 LLM 研究员 |
+| [Anthropic — Demystifying evals for AI agents](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents) | 区分 regression eval 与 capability eval；评“产出”而非“路径”；LLM-as-judge 需与人工校准 | benchmark 评成品，不评 Agent 是否按步骤调用工具；第一版人工 + rubric |
+
+### 16.2 新闻编辑：补充与一处修正
+
+- **Reuters Institute DNR 2024 “user needs”**（[报告页](https://reutersinstitute.politics.ox.ac.uk/digital-news-report/2024/more-just-facts-how-news-audiences-think-about-user-needs)）：受众最看重 *update me*、*educate me*、*give me perspective*；其中 *update me* 媒体已做得不错，**最大缺口是 give me perspective / educate me**。→ 晨报条目只有“发生了什么”正是行业最常见的不足；“为什么重要 / 背景”不是装饰，而是用户最缺的那一层。
+- **Reuters Institute — Editorial Email Newsletters**（Andrew Jack, 2016）：最好的 newsletter 像策展人一样“handpick a small selection … and write a narrative around it to produce structure and meaning”；finishability 来自**限制条目数与长度**，不是把每条压成一句话。
+- **NYT Morning Briefing**（Nieman Lab 2015 报道）：条目常是一两句、短段落，用**粗体导语**做 signposting，让读者一眼判断要不要细读。→ 修正 §5：短句本身不是问题；问题是“只剩事实复述”。compact item 的单位是“一个信息完整的短段落”，不是“一句话”。
+- **NYT 首页的编辑-算法协作**（Nieman Lab 2024）：最大新闻仍由编辑放在顶部，个性化只作用于周围内容；“不能把个性化完全交给算法，否则只会收窄阅读面”。
+
+### 16.3 天气风险沟通：补充
+
+- [WMO Impact-based Forecast and Warning Services](https://reliefweb.int/report/world/wmo-guidelines-multi-hazard-impact-based-forecast-and-warning-services-part-ii-putting)：从 “what the weather will be” 转向 “what the weather will do”。
+- [Gigerenzer et al. 2005, “A 30% chance of rain tomorrow”](https://www.researchgate.net/publication/7721461_A_30_Chance_of_Rain_Tomorrow_How_Does_the_Public_Understand_Probabilistic_Weather_Forecasts)：公众理解百分比本身没问题，**误解的是它指什么**（哪个时段、什么范围）。→ 降水概率必须带时段；建议应直接落到“哪个时段出门要带伞”，而不是只抄百分比。
+
+### 16.4 信息设计：补充
+
+- NN/g（[Concise, scannable, objective](https://www.nngroup.com/articles/concise-scannable-and-objective-how-to-write-for-the-web/)、[Inverted pyramid](https://www.nngroup.com/articles/inverted-pyramid/)）：多数用户先扫读；倒金字塔 + 可扫读的粗体标签 + 一段一意。→ 粗体标题 + 首句结论是正确结构；**高密度**来自删冗余，而不是删意义。
+
+### 16.5 个性化：补充
+
+- [Helberger 2019, On the democratic role of news recommenders](https://www.ivir.nl/publicaties/download/On-the-Democratic-Role-of-News-Recommenders.pdf)；[Kaminskas & Bridge 2016, beyond-accuracy objectives](https://research.ucc.ie/en/publications/diversity-serendipity-novelty-and-coverage-a-survey-and-empirical/)：只按兴趣相似度优化会损害多样性、新颖性与公共议题覆盖。→ reader context 只做**同等新闻价值下的 tie-breaker 与解释角度**，不做过滤器；Deep Reading 承担 serendipity。
+
+### 16.6 行为科学：补充
+
+- [Miller et al. 2007](https://onlinelibrary.wiley.com/doi/abs/10.1111/j.1468-2958.2007.00297.x)：“should / must / need” 等控制性措辞更易引发 reactance；**具体**措辞能降低 reactance。
+- [Wood, Perunovic & Lee 2009](https://contextualscience.org/publications/wood_perunovic_lee_2009)：泛化的正向自我陈述对最“需要”它的人反而有害。→ 支持 §12 的结论：寄语用具体情境线索，不用励志口号。
+
+### 16.7 对既有判断的修正
+
+1. **“Stage 2 正常路径的 LLM Evidence Health Check 是 10 月新增的回退”——不准确。** 写作前健康检查自 2026-08-04（`ff87674`）起就存在，9 月高质量日报也是在它存在时产出的。它不是回退的唯一原因；真正变化是：它现在与约 2.5 倍的工程上下文同时常驻，且 #50 之后修复时要加载完整 research policy。取消它的理由依然成立（10-06 直接事故 + 过度触发风险 + Stage 1 已核验），但不能期待“只取消它就恢复 9 月质量”。
+2. **双写不只是浪费，已经产生语义冲突。** research policy “Search progressively … stop when the target is met / Run more configured queries only when the first batch produces no adequate result” 与 Collector 的“达到目标后有限前瞻”“按 `priority_region_gap` / `high_impact_gap` 条件补搜”直接矛盾。
+3. **Deep Reading 去重存在真实缺口。** `knowledge/deep_reading.jsonl` 只在周报时追加，但 Collector 规则是“jsonl 存在就用 jsonl，不存在才扫描近期日报”。在 `deep_reading.dedupe_days` 窗口内，上次周报之后的推荐从未参与去重。
+4. **编辑信号占比确实很低。** 按文件/章节粗算，当前 Writer normal-path 固定读取约 56 KB，其中直接指导“怎样写好”的内容（style policy + content policy Writing 节）约 4.7 KB，**≈8%**。

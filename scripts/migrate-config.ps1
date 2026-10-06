@@ -82,6 +82,24 @@ function Add-RecapTriggerText([string]$Text, $Config, [string[]]$Tasks) {
     }
     return $Text
 }
+function Set-NewsCountMinText([string]$Text) {
+    # Issue #52: raise news.count_min 0 -> 1 by editing only that value in the
+    # news object, then prove nothing else changed (same guard as triggers).
+    $news = [regex]::new('"news"\s*:\s*\{').Match($Text)
+    if (-not $news.Success) { throw 'Cannot locate news in config text; review before migration.' }
+    $m = [regex]::new('"count_min"\s*:\s*(\d+)').Match($Text, $news.Index + $news.Length)
+    if (-not $m.Success) { throw 'Cannot locate news.count_min in config text; review before migration.' }
+    $value = $m.Groups[1]
+    $new = $Text.Substring(0, $value.Index) + '1' + $Text.Substring($value.Index + $value.Length)
+    $before = $Text | ConvertFrom-Json -AsHashtable
+    $after = $new | ConvertFrom-Json -AsHashtable
+    if ($after.news.count_min -ne 1) { throw 'news.count_min edit did not parse back; review before migration.' }
+    $after.news.count_min = $before.news.count_min
+    if (($after | ConvertTo-Json -Depth 100 -Compress) -cne ($before | ConvertTo-Json -Depth 100 -Compress)) {
+        throw 'news.count_min edit changed other config content; review before migration.'
+    }
+    return $new
+}
 function Test-SharedEqual($a, $b) {
     if ($a -is [System.Collections.IDictionary] -and $b -is [System.Collections.IDictionary]) {
         foreach ($k in $b.Keys) { if ($a.Contains($k) -and -not (Test-SharedEqual $a[$k] $b[$k])) { return $false } }
@@ -98,11 +116,17 @@ foreach ($dir in $dirs) {
     if (-not (Test-Path -LiteralPath $rPath)) {
         if (-not $b.Contains('recap')) { throw 'Incomplete layout: neither old runtime nor v2 recap contract exists.' }
         $missing = @(Get-MissingTriggers $b)
-        $report += [pscustomobject]@{
+        $raiseNewsMin = ($b.news -and ($b.news.count_min -is [ValueType]) -and [int]$b.news.count_min -lt 1)
+        $row = [pscustomobject]@{
             profile = $b.profile.id; layout = 'canonical-v2'; topics = @($b.deep_reading.topic_queries).Count
             recap_trigger = if ($missing.Count) { 'add explicit scheduled (unchanged behavior): ' + ($missing -join ', ') } else { 'explicit' }
         }
-        if ($missing.Count) { $writes[$bPath] = Add-RecapTriggerText $bText $b $missing }
+        if ($raiseNewsMin) { $row | Add-Member -NotePropertyName news_count_min -NotePropertyValue 'raised 0 -> 1: zero news is no longer a sendable brief (Issue #52)' }
+        $report += $row
+        $text = $bText
+        if ($missing.Count) { $text = Add-RecapTriggerText $text $b $missing }
+        if ($raiseNewsMin) { $text = Set-NewsCountMinText $text }
+        if ($text -cne $bText) { $writes[$bPath] = $text }
         continue
     }
     $r = [IO.File]::ReadAllText($rPath, $enc) | ConvertFrom-Json -AsHashtable
@@ -127,6 +151,13 @@ foreach ($dir in $dirs) {
     foreach ($key in $r.Keys) { if (-not $b.Contains($key)) { $b[$key] = $r[$key] } }
     foreach ($key in @('deep_reading','self_check','send_if_ready')) {
         foreach ($leaf in $r[$key].Keys) { if (-not $b[$key].Contains($leaf)) { $b[$key][$leaf] = $r[$key][$leaf] } }
+    }
+    # Issue #52: zero news is no longer a sendable brief (config rule
+    # news-count-min >= 1). Legacy configs allowed 0; keep the user's intent
+    # ("as few as reliable sources allow") with the smallest legal value.
+    if ($b.news -and ($b.news.count_min -is [ValueType]) -and [int]$b.news.count_min -lt 1) {
+        $b.news.count_min = 1
+        $report[-1] | Add-Member -NotePropertyName news_count_min -NotePropertyValue 'raised 0 -> 1: zero news is no longer a sendable brief (Issue #52)'
     }
     $b['recap'] = [ordered]@{
         weekly = [ordered]@{ enabled = $true; trigger = 'scheduled'; schedule = [ordered]@{ weekday = 'Sunday'; time = '21:00' } }

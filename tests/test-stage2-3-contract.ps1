@@ -51,8 +51,8 @@ function Get-StatusObject {
     Get-Content -LiteralPath $File -Raw -Encoding UTF8 | ConvertFrom-Json
 }
 
-# Mirrors the writer-patch.json step of prompt/writer-sender-runtime.md
-# (ordered hashtable -> ConvertTo-Json). -OmitBriefPath reproduces the old
+# Mirrors the writer-patch.json written by scripts/finalize-daily-brief.ps1
+# -Mode Approve (ordered hashtable -> ConvertTo-Json). -OmitBriefPath reproduces the old
 # template that left brief_path out.
 function Write-Stage2Patch {
     param([string]$Path, [string]$BriefPath, [switch]$OmitBriefPath)

@@ -10,26 +10,21 @@
 
 ## 2. 开始前
 
-1. 本文件只编排：进入 A 时读取 Collector 及其明确必读文件，进入 B 时读取 Writer 及其明确必读文件。按整份文件加载，已读的共享契约不重复读取；不预读完整 SKILL、部署或维护总览。
-2. 解析本机路径（`<skill_root>` = `SKILL.md` 所在目录）：
-   ```powershell
-   pwsh -NoProfile -File "<skill_root>/scripts/resolve-runtime.ps1" -Stage writer
-   ```
-   执行环境不可靠回传 stdout 时追加 `-OutFile "<唯一临时 JSON 路径>"` 再读取。退出码非 0 或输出 `RUNTIME_CONFIG_ERROR`：立即停止并报告原文；不得猜测路径、不得回退历史路径、不得自建替代目录。
-3. 读取 `config/daily-brief.config.json`。用户偏好与运行参数只来自 config（登记在 `scripts/settings/config-rules.json` 的 `preferences`），按键名使用，不自行设定数值。
-4. 用 config 的 `timezone` 确定唯一本地日期；之后所有日期字段都用这一个日期。
-5. 如果当天状态已经是 `email_sent=true`：什么都不做，结束。
+1. 本文件只编排：进入 A 时读取 Collector 及其明确必读文件，进入 B 时读取 Writer 及其明确必读文件。已读的共享契约不重复读取；不预读完整 SKILL、部署或维护总览。
+2. 每个步骤开始时按该阶段 prompt 运行一次 `pwsh -NoProfile -File "<skill_root>/scripts/resolve-stage-context.ps1"`（`<skill_root>` = `SKILL.md` 所在目录；A 用 `-Stage collector`，B 用 `-Stage writer`）：日期、路径与该阶段需要的设置都来自它，两次输出的 `date` 必须相同。退出码非 0 或输出 `RUNTIME_CONFIG_ERROR`：立即停止并报告原文；不得猜测路径、不得回退历史路径、不得自建替代目录。
+3. 用户偏好与运行参数只来自 config（stage context 按键名投影），不自行设定数值。
+4. 如果当天状态已经是 `email_sent=true`：什么都不做，结束。
 
 ## 3. 执行顺序
 
 | 步骤 | 按哪份规则做 | 产物 |
 |------|--------------|------|
 | A. 采集 | `prompt/collector-runtime.md` 的全部质量规则（天气、新闻、`deep_reading.enabled` 控制的 Deep Reading、搜索预算、throttle、证据写入策略） | `evidence/YYYY-MM-DD/` 下的证据文件，`collector_status` |
-| B. 写作与发送 | `prompt/writer-sender-runtime.md` 的正常路径（从证据写作、post-write check、validator、Mandatory Chinese Polish Pass、P0/P1 自检、持久化 `SENDABLE`、`send-if-ready.ps1`） | 简报文件、完整状态 JSON |
+| B. 写作与发送 | `prompt/writer-sender-runtime.md` 的正常路径（从证据写作、`finalize-daily-brief.ps1` 机械检查、Mandatory Chinese Polish Pass、P0/P1 自检、`finalize-daily-brief.ps1 -Mode Approve` 持久化 `SENDABLE` 并经 `send-if-ready.ps1` 发送） | 简报文件、完整状态 JSON |
 
 - 步骤 A 完成并落盘证据后再开始步骤 B；步骤 B 只使用证据里的内容，不凭记忆补写。
-- 你同时持有采集与写作的上下文，因此步骤 B 中发现的局部缺陷可以直接回到步骤 A 的规则补采一次（有界：一轮），然后重新走完整门禁。
-- 状态写入只用 `<runtime.status.update_script>` + `-PatchJsonFile`；`writer_status`、`collector_status` 等字段与四阶段一致。
+- 步骤 B 的 stage context 会对 A 写下的证据做确定性检查；`ANOMALY` 时按 `docs/evidence-repair.md` 有界修复一轮，然后重新走完整门禁。
+- 状态写入只用 stage context 的 `paths.status_update` + `-PatchJsonFile`，或 finalize 脚本；`writer_status`、`collector_status` 等字段与四阶段一致。
 
 ## 4. 停止条件
 
@@ -43,5 +38,5 @@
 
 - 不修改 config、定时任务、`runtime.local.json` 或其他日期的文件。
 - 不启动阻塞式审稿子代理；不绕过 validator 或自检。
-- 不自行推断 config 里没有的时间预算（见 `docs/daily-research-policy.md` No Invented Time Budgets）。
+- 不自行推断 config 里没有的时间预算（只看 stage context 的 `time_budget.cutoffs`，见 `prompt/collector-runtime.md` §7）。
 - 普通成功运行不需要输出总结；失败或手动运行时按 `docs/daily-run-contract.md` Run Summary 简短说明。

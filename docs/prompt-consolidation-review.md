@@ -5,17 +5,22 @@
 
 ## Authority 与实际读取
 
+> 2026-10 更新（Issue #52 PR 1）：下表已按当前消费边界修正；Collector / Writer 的实际
+> normal-path 读取链与变更理由见 [pr1-change-map](../issues/2026-10-06-daily-brief-quality-regression/pr1-change-map.md)。
+
 任务入口只负责角色执行顺序、输入输出、权限和退出条件。
 `prompt/README.md` 仅提供 task → canonical entry → 一句话职责；SKILL 保持路由与核心不变量。
 共享规则按消费者分成整份可读的稳定契约：
 
 | 文件 | 唯一主要职责 | 消费者 |
 |---|---|---|
-| daily-run-contract.md | 日期、产物保护、运行摘要 | Collector、Writer、内容 rescue |
-| daily-research-policy.md | 来源、throttle、时效、时间预算、阅读选择 | Collector；需要研究的 repair/rescue |
-| daily-content-policy.md | 写作、P0/P1、内容批准、Gate、失败报告 | Writer；内容 rescue |
-| daily-artifact-schema.md | evidence/status 字段与形状 | Collector、Writer、内容 rescue |
-| brief-style-policy.md | 中文文风与 Mandatory Polish Pass | 写作与内容 rescue |
+| daily-run-contract.md | 日期、产物保护、运行摘要 | 内容 rescue；Collector/Writer 仅手动或失败时 |
+| daily-research-policy.md | 什么算已核验：来源、新闻核验、时效 | Collector；repair/rescue |
+| daily-content-policy.md | 内容批准、Gate、发送、失败报告 | 内容 rescue；Writer 仅失败路径 |
+| daily-artifact-schema.md | evidence 字段与形状 | Collector、内容 rescue |
+| daily-status-schema.md | 运行状态字段 | 脚本、内容 rescue、维护 |
+| evidence-repair.md | 一轮有界 evidence 修复 | Writer 仅 `evidence.status=ANOMALY` |
+| brief-style-policy.md | 晨报写作与编辑标准、Mandatory Polish Pass | Writer、写作 rescue |
 | writer-worker-contract.md | optional pipeline 的调用及等待 | 仅 pipeline 模式 |
 
 四阶段维护总览不再携带完整阶段执行流程或 evidence/status schema。

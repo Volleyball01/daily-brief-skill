@@ -70,6 +70,7 @@ try {
     Assert ($LASTEXITCODE -eq 0) 'migration failed'
     $cfg = Get-Content (Join-Path $scratch 'daily-brief.config.json') -Raw | ConvertFrom-Json
     Assert ($cfg.deep_reading.topic_queries.Count -eq 6 -and $cfg.deep_reading.selection_priority.Count -eq 6) 'full 6 topics and priority must survive'
+    Assert ($cfg.news.count_min -eq 1 -and $oldFull.news.count_min -eq 0) 'legacy news.count_min 0 must be raised to 1 (Issue #52: zero news is not sendable)'
     Assert (($cfg.deep_reading.topic_queries | ConvertTo-Json -Depth 100 -Compress) -ceq $expectedTopics) 'migration changed the full Topic Library content'
     Assert (($cfg.deep_reading.selection_priority | ConvertTo-Json -Compress) -ceq $expectedPriority) 'migration changed the full selection priority'
     $knownRuntime = $savedRuntime | ConvertFrom-Json
@@ -135,7 +136,15 @@ try {
         $new = @([IO.File]::ReadAllText($path, $enc).TrimEnd("`n") -split "`n")
         $added = @($new | Where-Object { $_ -match '^\s*"trigger": "scheduled",$' })
         Assert ($added.Count -eq 3) "$file must gain exactly three trigger lines"
-        Assert ((@($new | Where-Object { $_ -notmatch '^\s*"trigger": "scheduled",$' }) -join "`n") -ceq ($old -join "`n")) "$file changed beyond the inserted trigger lines"
+        # Issue #52: the only other edit is news.count_min 0 -> 1 (zero news is
+        # no longer a sendable brief); the first count_min in the file is news'.
+        $kept = @($new | Where-Object { $_ -notmatch '^\s*"trigger": "scheduled",$' })
+        $first = [array]::FindIndex([string[]]$old, [Predicate[string]]{ param($l) $l -match '^\s*"count_min": 0,$' })
+        Assert ($first -ge 0 -and $kept[$first] -match '^\s*"count_min": 1,$') "$file must raise news.count_min 0 -> 1"
+        $expected = @($old); $expected[$first] = $kept[$first]
+        Assert (($kept -join "`n") -ceq ($expected -join "`n")) "$file changed beyond the inserted trigger lines and news.count_min"
+        $c0 = ($kept -join "`n") | ConvertFrom-Json -AsHashtable
+        Assert ($c0.news.count_min -eq 1 -and $c0.deep_reading.count_min -eq 0) "${file}: only news.count_min may change; deep_reading.count_min stays 0"
         $c = [IO.File]::ReadAllText($path, $enc) | ConvertFrom-Json -AsHashtable
         Assert (@($c.recap.weekly.Keys)[1] -eq 'trigger' -and @($c.recap.monthly.Keys)[1] -eq 'trigger' -and @($c.recap.archive.Keys)[1] -eq 'trigger') "$file trigger must follow enabled"
     }

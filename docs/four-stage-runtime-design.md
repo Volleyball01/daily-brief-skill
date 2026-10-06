@@ -18,10 +18,11 @@ Recovery 不制造内容批准。四阶段或 Full Run 的选择见 [deployment]
 
 ## Artifact contracts
 
-- [Daily artifact schema](daily-artifact-schema.md)：完整 evidence/status 字段与兼容值。
+- [Daily artifact schema](daily-artifact-schema.md)：evidence 字段与形状；[status schema](daily-status-schema.md)：运行状态字段与兼容值。
 - [Run contract](daily-run-contract.md)：日期、产物保护、状态与运行摘要。
-- [Research policy](daily-research-policy.md)：来源、时效、throttle 与时间预算。
-- [Content policy](daily-content-policy.md)：写作、P0/P1、批准与失败。
+- [Research policy](daily-research-policy.md)：什么算已核验（来源、新闻核验、时效）；搜索、throttle 与时间预算流程在 Collector prompt。
+- [Content policy](daily-content-policy.md)：批准、Gate、发送与失败；写作标准在 [style policy](brief-style-policy.md)。
+- Stage context：`scripts/resolve-stage-context.ps1` 为 Collector / Writer 确定性给出日期、路径、阶段 config 子集、Deep Reading 去重窗口和 evidence 检查；`scripts/finalize-daily-brief.ps1` 执行 Writer 的机械检查、SENDABLE 持久化与发送。
 
 ## Mechanical recovery contract
 

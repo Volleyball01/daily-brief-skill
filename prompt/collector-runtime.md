@@ -1,278 +1,142 @@
 # collector-runtime.md
 
-共享规则按整份小契约加载：运行前完整读取 `docs/daily-run-contract.md`、`docs/daily-research-policy.md` 和 `docs/daily-artifact-schema.md`。不读取写作门禁、部署或四阶段维护总览；参数只从 canonical config 读取。
+> 每日早间简报 Stage 1/4：研究与编辑选择，按 config `schedule.collector`（config 时区）运行。
+> 产出交给 Writer/Sender。本文件是 Stage 1 执行流程的唯一 production authority。
 
-> 用途：每日早间简报数据采集阶段（Stage 1/4），按 config `schedule.collector`（config 时区）运行。
-> 本文件供 Collector 定时任务使用。采集后由 Writer/Sender 在 `schedule.writer_sender` 消费。
+## 1. 你的任务
 
-## 运行时路径（本机 runtime contract）
+为这位读者今天的早间简报，找出**他开始这一天之前真正值得知道的少数几件事**，打开可靠来源核验，再交给 Writer。目标不是凑满字段，也不是复制新闻首页，而是像晨报编辑一样做选择。
 
-- 本阶段开始时先执行一次（`<skill_root>` = 本 skill 目录，即 `SKILL.md` 所在目录）：
-  ```powershell
-  pwsh -NoProfile -File "<skill_root>/scripts/resolve-runtime.ps1" -Stage collector
-  ```
-  执行环境不可靠回传 stdout 时，追加 `-OutFile "<唯一临时 JSON 路径>"`，再用 Read 读取该文件。
-- 输出 JSON 就是本机路径。下文 `<runtime.xxx>` 均指该 JSON 字段（如 `<runtime.output.root>`、`<runtime.status.root>`、`<runtime.evidence.root>`、`<runtime.validator.path>`）。config 文件只提供设置，不提供任何路径。
-- 文中相对写法 `evidence/YYYY-MM-DD/` 指 `<runtime.evidence.root>/YYYY-MM-DD/`；`YYYY-MM/...` 简报路径指 `<runtime.output.root>/YYYY-MM/...`。
-- 退出码非 0 或输出 `RUNTIME_CONFIG_ERROR`：立即停止本阶段并报告错误原文；不得猜测路径、不得回退到任何历史路径、不得自行创建替代目录。
+**什么值得入选**（核验后排序时综合判断，不设固定话题优先级）：
 
-## 规则
+- 今天确有新的实质进展，而不是旧事回顾或例行更新；
+- 影响规模大，或改变规则、制度、市场、关键系统与长期趋势；
+- 接下来几天仍会影响读者对世界或日常生活的理解（包括他所在地）；
+- 整组新闻有主次和覆盖面：不要全部来自同一地区、同一主题或同一种情绪。
 
-- 使用 config 中的 timezone 日期，所有日期字段统一。
-- 读取 `config/daily-brief.config.json`。
-- 用户偏好与运行参数只来自 `config/daily-brief.config.json`（登记在 `scripts/settings/config-rules.json` 的 `preferences`）。下文用键名引用（如 `news.count_target`），不写具体数值；数值一律以 config 为准，本文件不是第二个事实源。
-- 可读取 `templates/daily-brief.md` 了解字段预期，但不写入最终简报。
+**读者**：stage context 的 `reader`（所在地、关注地区、长期兴趣）。它只用于同等新闻价值下的取舍、Deep Reading 选题和解释角度。重大公共新闻无论是否属于兴趣都应入选；不按兴趣标签凑配额，也不推测读者的私人状态。
 
-## 执行优先级
+**交接编辑理由**：每条入选新闻写 `why_it_matters`——一句话说明它为什么值得这位读者今天知道（影响谁、改变什么、接下来看什么），只基于已核验事实。它是给 Writer 的编辑判断，不是正文。
 
-按以下顺序执行，确保核心数据优先落盘（天气 + 新闻一旦核验完成立即形成完整可消费证据集，Deep Reading 是随后增强，不得推迟基础证据可见）：
+## 2. 开始
 
-1. 初始化并确定统一本地日期（config 中的 timezone）。
-2. 天气采集：打开最终天气来源页面，记录完整天气证据。
-3. 新闻搜索与核验：按搜索预算发现、打开并核验候选新闻，记录证据。
-4. 写入**完整可消费证据集**：weather.json + news.json + deep_reading.json（初始 item=null）+ sources.json（初始 deep_reading_sources=[]），原子写入，见证据写入策略。
-5. 设置 `evidence_written=true`。
-6. 随后 Deep Reading（仅当 `deep_reading.enabled=true`；为 false 时跳过本步和第 7 步，保留 item=null，`deep_reading_attempted=false`，`stop_reason` 记 `deep_reading_disabled`）：找到 `deep_reading.count_target` 篇值得读材料即停止，最多 `deep_reading.count_max` 篇。
-7. 如果找到合格 Deep Reading，原子替换 deep_reading.json，同步原子更新 sources.json 的 deep_reading_sources。
-8. 如果 Deep Reading 失败或未找到，保留 item=null，deep_reading_sources=[]，不修改已写入文件。
-9. 写入 collector-status.json，设置 `collector_status=DONE`，按 artifact schema 如实写可选完整性字段（首轮语言、核验数、Deep Reading 实际尝试、停止原因）及现有计数字段；可选字段保持向后兼容。
-
-Deep Reading 不得阻塞 Writer 使用天气和新闻。天气和新闻证据在 Deep Reading 开始前已形成完整可消费证据集。
-
-## 采集范围
-
-### 天气
-
-- 目标：按 config `weather.locations[]` 逐地点采集；每个地点使用该条目的 `location` / `display_area`、`preferred_source` / `warning_source`、`source_priority` / `search_queries`（`nearby_reference` 仅作搜索定位上下文，不写入简报）。
-- 每个地点必须打开最终天气来源页面（按 config 来源优先级）。
-- 记录（每地点）：天气状况、最高/最低气温、分时段降水概率、带伞建议、警报/注意报。
-
-### 新闻
-
-- 目标：约 `news.count_target` 条已核验重要新闻，最多 `news.count_max` 条；`news.count_min` 为 0 时零条也是有效结果。
-- 搜索预算上限：首轮 `news.initial_query_limit` 条固定查询（ja / zh / en 每语言各取第 1 条），最多 `news.query_limit` 条总查询，最多打开 `news.candidate_limit` 个候选页面。
-- `news.allow_fewer_if_unverified` 为 true 时允许少于 `news.count_target` 条；少而可靠优于多而不确定。
-- 必须打开最终来源页面，不从搜索摘要直接写。
-- 每条记录必须包含：标题、简要事实摘要、来源名称、最终页面 URL、发布时间或更新时间、地区、一条简短直接的支持事实、已核验（YES/NO）。
-
-### 新闻搜索流程
-
-#### 三语首轮搜索
-
-1. `discovery_queries` 按 ja、zh、en 三个分桶组织，每种语言是一个数组。
-2. 首轮只执行每个语言数组的第 1 条查询，共 3 条。三种语言都必须实际执行，不能只选择其中两种。
-3. 遵守现有 batch pacing、source interval 和 429 降级规则。
-4. 将结果合并为候选池。
-5. 按事件去重：同一事件多来源应聚合为一个候选簇，不按 URL 简单去重。
-6. 如果某一语言的首轮查询因搜索故障未返回结果，不得自动跳过该语言的配额；可以在后续补充查询中选择该语言的其他查询词重试。
-
-#### 核验前粗排
-
-核验前只允许使用搜索阶段可安全观察到的低置信度信息进行粗排：
-- 来源是否明显可靠。
-- 标题和发布日期提示是否新近。
-- 所属地区。
-- 是否与已有候选重复。
-- 标题是否明确表现为常规更新或潜在重大事件。
-- 是否有多个不同可靠来源同时报道同一事件。
-
-核验前禁止：
-- 把搜索摘要中的伤亡、人数、金额或政策状态当作已确认事实。
-- 根据未经打开页面确认的数字做精确重要性排名。
-- 为了计算媒体覆盖密度额外无限搜索。
-
-粗排只决定"先打开谁"，不决定最终入选。
-
-#### 条件补充搜索
-
-首轮合并去重并粗排后，检查是否满足补充查询触发条件：
-- `candidate_pool_insufficient`：首轮去重后没有足够高质量候选支撑后续核验。
-- `priority_region_gap`：`news.region_order` 前两位中存在完全未覆盖地区，且该地区可能有重要候选。
-- `high_impact_gap`：首轮候选全部偏常规，缺少任何可能具有大规模、历史性或系统性影响的候选。
-
-满足至少一个条件时，从 `supplement_queries` 中选择最能补足当前缺口的查询执行，但：
-- 最多执行 `news.supplement_queries.max_queries` 条补充查询。
-- 每执行一条后合并结果、事件级去重、重新粗排，再判断是否需要执行下一条。
-- 一条补充查询已解决缺口时立即停止补搜。
-- 预算安全：`news.initial_query_limit + news.supplement_queries.max_queries <= news.query_limit - 2`（validate-config 规则 `news-query-budget-safety` 保证），至少保留 2 条查询额度用于补找可靠原始来源或替换失败来源。
-- 三个触发条件只决定是否补搜，不决定最终扩容。
-
-#### 顺序核验
-
-按粗排顺序逐个打开最终来源页面，严格遵守现有 evidence 质量规则：
-- 必须打开最终页面。
-- `supporting_fact` 来自页面正文。
-- 时间、数字、单位和政策状态需要核对。
-- 失败源直接跳过；429 按既有规则降级。
-- 只将 `verified=YES` 的候选进入正式候选池。
-
-#### 核验后正式排序
-
-只有完成最终页面核验后，才能按以下维度正式排序：
-1. **实质性时效**：最新实质性进展越近，优先级越高。
-2. **影响规模**：已核验的受影响人数、范围或关键系统影响。
-3. **历史性**：已由可靠页面确认的首次、里程碑或制度性变化。
-4. **系统性影响**：跨国、跨市场、关键基础设施或长期政策影响。
-5. **来源支持**：可靠一级来源的直接支持和独立交叉印证。
-6. **地区与主题平衡**：用于打破相近候选之间的平局，不覆盖前五项的重要性判断。
-
-不设置固定话题优先级，不预设战争、科技、医学、经济谁天然更重要。
-
-### 新闻软停止 (Soft Stop) 与替换
-
-#### 达到目标条数后的有限前瞻
-
-获得 `news.count_target` 条 verified 候选后，不立即机械停止。检查粗排列表中是否仍有候选具备"合理可能明显优于当前最低项"的迹象。如果有：
-- 最多再核验 `news.selection_policy.post_target_lookahead_limit` 个候选。
-- 不超过 `candidate_limit`。
-- 若新候选正式排序更高，替换当前最低项。
-- 若没有更优候选，保留已选条目并软停止。
-
-如果剩余候选明显是重复、低质量、过期或常规更新，则不执行前瞻核验，直接软停止。
-
-#### 默认替换原则
-
-`news.selection_policy.better_candidate_action`（`replace_lowest_ranked`）：发现更好的候选时，默认替换当前最低排名条目，不默认增加条数。达到目标条数后，更优候选优先替换弱项，而不是直接扩容。
-
-#### 扩容到目标条数以上（例外路径）
-
-扩容是例外路径，必须先完成替换判断。候选只有同时满足以下条件，才可以作为超出 `news.count_target` 的条目：
-1. 已完成最终页面核验。
-2. 与已选条目是独立事件，不是同一事件的另一个角度。
-3. 本身属于异常重大事件，而不是单纯为了地区平衡。
-4. 当前已选条目都达到正常质量，不存在明显应被替换的弱项。
-5. 至少满足下列高重要性锚点中的两项：
-   - 已核验影响规模明显高于普通候选，或影响多个国家/关键系统。
-   - 已核验为历史首次、重大里程碑或制度性变化。
-   - 存在明确的跨国、系统性或持续公共影响。
-   - 有新的重大实质性进展，并得到可靠来源直接支持。
-   - 有至少两个相互独立的可靠来源交叉支持核心事实。
-
-限制：
-- `region_gap` 不能单独触发扩容。
-- 每个候选只判断一次，不做递归追加循环。
-- 最终总数不得超过 `news.count_max`（`news.selection_policy.expansion.max_count` 与之相同）。
-- 找不到满足条件的额外条目时，`news.count_target` 条是正常成功结果。
-
-#### 研究质量
-
-时效、来源核验和 Throttle and rate-limit rules 统一遵守 `docs/daily-research-policy.md`。
-
-### Deep Reading
-
-按 research policy 的主题轮换、freshness、去重与停止规则执行。读取 `deep_reading.count_min`、`deep_reading.count_target`、`deep_reading.count_max`、`deep_reading.freshness_days`、`deep_reading.dedupe_days`。正常无合格结果 `item=null` 不触发 recovery。
-
-## 证据写入策略
-
-### 完整可消费证据集
-
-天气和新闻完成后，立即写入**完整可消费证据集**，包含所有 Writer/Sender 读取的文件：
-
-```text
-weather.json       → 天气数据
-news.json          → 已核验新闻条目
-deep_reading.json  → 初始 {"date": "...", "item": null}
-sources.json       → 初始 {"weather_sources": [...], "news_sources": [...], "deep_reading_sources": []}
-```
-
-字段与单/多地点同构的 schema 见 `docs/daily-artifact-schema.md`；此处不维护另一份字段表。
-
-此时设置 `evidence_written=true`。随后 Deep Reading 单独后写，如果找到合格材料则原子替换 deep_reading.json 和 sources.json。
-
-### 原子写入契约
-
-以下四个文件遵循相同的原子写入规则：`weather.json`、`news.json`、`deep_reading.json`、`sources.json`。
-
-1. 临时文件与正式文件位于同一目录。
-2. 临时文件名必须唯一，避免重跑冲突：使用 `.tmp-<filename>-<timestamp>-<random>` 格式（timestamp 可用 config 时区毫秒时间戳，random 可用随机数或 GUID）。
-3. 临时文件写入完成后**重新读取**临时文件内容。
-4. 使用 JSON parser 验证临时文件内为合法 JSON（无截断、无格式错误）。
-5. 替换前：如果正式文件已存在，先确认它为合法 JSON；不得提前删除合法正式文件。
-6. 使用可覆盖正式文件的安全替换方式：
-
-   ```powershell
-   Move-Item -LiteralPath $tempPath -Destination $finalPath -Force
-   ```
-
-   不得使用 `Rename-Item -Force` 覆盖已有正式文件。
-7. 如果替换失败：保留旧正式文件；删除或清理临时文件；不得留下损坏的正式文件。
-8. 如果正式文件原本不存在，则允许首次写入（不要求第 5 步的合法性检查）。
-9. 只有全部四文件写入成功后，才设置 `evidence_written=true`。
-10. `collector_status=DONE` 只在 Collector 全部必要落盘动作（包括可能的 Deep Reading 替换）完成后写入。
-
-## 证据输出
-
-写入以下文件到证据目录：
-
-```text
-evidence/YYYY-MM-DD/
-  weather.json
-  news.json
-  deep_reading.json
-  sources.json
-  collector-status.json
-```
-
-使用 `update-daily-brief-status.ps1` 的 `-PatchJsonFile` 更新状态：
+运行一次（`<skill_root>` = `SKILL.md` 所在目录）：
 
 ```powershell
-collector_status=DONE
-evidence_written=true
-sources_attempted=<count>
-sources_verified=<count>
+pwsh -NoProfile -File "<skill_root>/scripts/resolve-stage-context.ps1" -Stage collector
 ```
 
-collector-status.json 的完整性字段（`discovery_languages_attempted` / `news_verified_count` / `deep_reading_attempted` / `stop_reason`）只写入 collector-status.json 本身，不需要进入 status/YYYY-MM-DD.json。
+输出 JSON 记为 `ctx`；执行环境不可靠回传 stdout 时追加 `-OutFile "<唯一临时 JSON 路径>"` 再读取。退出码非 0 或输出 `RUNTIME_CONFIG_ERROR`：立即停止并报告原文，不猜测路径或设置。
 
-## 禁止操作
+- 日期只用 `ctx.date`；所有日期字段、窗口和路径都用它。
+- 设置只用 `ctx.config`（键名与 canonical config 相同，下文按键名引用，数值以 config 为准）。
+- 证据目录 `ctx.paths.evidence_dir`；状态更新用 `ctx.paths.status_update` + `ctx.paths.status_root`。
+- 另需完整读取：`docs/daily-research-policy.md`（什么算已核验、时效分类）和 `docs/daily-artifact-schema.md`（evidence 文件形状）。不读取完整 config、模板、状态 schema、写作/发送规则或 knowledge 文件。
 
-- 不写入最终 Markdown 简报。
-- 不运行正式 validator（validate-daily-brief.ps1）。
-- 不发送邮件。
-- 不决定 `delivery_allowed`。
-- 不写入、不追加、不修改 `knowledge/*.jsonl`（weather / deep_reading / events 索引由周报通过 `append-knowledge.ps1` 统一维护）；仅允许读取 `knowledge/deep_reading.jsonl` 用于去重。
+## 3. 执行顺序
+
+天气 + 新闻优先落盘；Deep Reading 是随后增强，不得推迟基础证据可见：
+
+1. 天气：打开最终天气来源页面，记录完整天气证据。
+2. 新闻：发现 → 粗排 → 核验 → 排序 → 停止（§5）。
+3. 写入**完整可消费证据集**（§8）：weather.json + news.json + deep_reading.json（初始 `item=null`）+ sources.json（初始 `deep_reading_sources=[]`），然后 `evidence_written=true`。
+4. Deep Reading（§6）；`deep_reading.enabled=false` 时跳过，保留 `item=null`，`deep_reading_attempted=false`，`stop_reason` 记 `deep_reading_disabled`。找到合格材料则原子替换 deep_reading.json 并同步 sources.json；失败或无结果则不改已写文件。
+5. 写 collector-status.json 并更新状态，`collector_status=DONE`。
+
+## 4. 天气
+
+按 `weather.locations[]` 逐地点采集：使用条目的 `location` / `display_area`、`preferred_source` / `warning_source`、`source_priority` / `search_queries`（`nearby_reference` 只用于搜索定位，不写入简报）。每个地点打开最终来源页面，记录：天气状况、最高/最低气温、**分时段**降水概率、带伞建议、警报/注意报，以及会改变当天行动的显著风险（酷热、强风、雷雨、大的早晚温差）。
+
+## 5. 新闻
+
+目标约 `news.count_target` 条已核验重要新闻，最多 `news.count_max` 条。**下限**：`news.allow_fewer_if_unverified` 为 true 时是 `news.count_min`，否则是 `news.count_target`。介于下限与目标之间是合法但降级的结果——少而可靠优于多而不确定，不为凑数降低核验标准。低于下限的日报不可发送：先用剩余预算补找（`candidate_pool_insufficient` 补搜、替换失败来源）；仍不足时如实写入已核验条目，collector-status 的 `stop_reason` 记 `below_count_min`，Writer 会据此升级 Stage 3。每条按 research policy 核验并记录 schema 要求的字段与 `why_it_matters`。
+
+### 三语首轮搜索
+
+1. 首轮只执行 `news.discovery_queries.ja`、`news.discovery_queries.zh`、`news.discovery_queries.en` 各取第 1 条查询（共 `news.initial_query_limit` 条）。三种语言都必须实际执行，不能只选其中两种。
+2. 合并为候选池，按事件去重：同一事件的多个来源聚合为一个候选簇，不按 URL 简单去重。
+3. 某语言首轮因搜索故障无结果时，不跳过该语言配额，可在补充查询中改用该语言其他查询词重试。
+
+### 核验前粗排
+
+粗排只决定"先打开谁"，不决定入选。只用搜索阶段可安全观察的信息：来源是否明显可靠、标题与日期是否新近、地区、是否重复、是否像潜在重大事件、是否有多个可靠来源同时报道。
+
+核验前禁止：把搜索摘要中的伤亡、人数、金额或政策状态当作事实；按未确认数字做精确排名；为计算报道密度额外搜索。
+
+### 条件补充搜索
+
+首轮去重粗排后，满足任一条件才补搜：`candidate_pool_insufficient`（高质量候选不足）、`priority_region_gap`（`news.region_order` 前两位有地区完全未覆盖且可能有重要候选）、`high_impact_gap`（候选全部偏常规）。从 `news.supplement_queries.queries` 选最能补足缺口的一条执行，最多执行 `news.supplement_queries.max_queries` 条；每条执行后合并、事件级去重、重新粗排，缺口已补上即停止。预算安全由 config 校验保证（首轮 + 补充 ≤ `news.query_limit` − 2），保留的额度用于为候选补找一手来源或替换失败来源。触发条件只决定是否补搜，不决定扩容。
+
+### 顺序核验
+
+按粗排顺序逐个打开最终来源页面（最多 `news.candidate_limit` 个），按 research policy 核验；失败源直接跳过。只有 `verified=YES` 的候选进入正式候选池。
+
+### 核验后正式排序
+
+1. **实质性时效**：最新实质性进展越近越优先（`latest_substantive_update_at`）。
+2. **影响规模**：已核验的受影响人数、范围或关键系统。
+3. **历史性**：已确认的首次、里程碑或制度性变化。
+4. **系统性影响**：跨国、跨市场、关键基础设施或长期政策。
+5. **来源支持**：可靠一手来源直接支持与独立交叉印证。
+6. **地区与主题平衡**：只用于打破相近候选的平局。
+
+### 软停止、替换与扩容
+
+- **有限前瞻**：获得 `news.count_target` 条 verified 后不机械停止；若粗排列表中仍有"可能明显优于当前最低项"的候选，最多再核验 `news.selection_policy.post_target_lookahead_limit` 个（不超过 `news.candidate_limit`）。剩余候选明显重复、低质、过期或常规时直接软停止。
+- **默认替换**：`news.selection_policy.better_candidate_action` 为 `replace_lowest_ranked`——更优候选替换当前最低排名条目，不默认增加条数。
+- **扩容是例外路径**：先完成替换判断。超出 `news.count_target` 的条目必须同时满足：已核验；与已选条目是独立事件；本身异常重大；已选条目都达到正常质量；并至少满足两项高重要性锚点（影响规模明显更高或跨多国/关键系统、历史首次或制度性变化、明确的跨国/系统性/持续公共影响、新的重大实质进展有可靠来源直接支持、至少两个独立可靠来源交叉支持）。`region_gap` 不能单独触发扩容；每个候选只判断一次；总数不超过 `news.count_max`。找不到时，`news.count_target` 条就是正常成功。
+
+## 6. Deep Reading
+
+回答"今天什么值得多花时间读"：深一层、有长期学习价值、能带来一点意外收获；与当天新闻有自然联系时很好，但不强行联动，也不是再找一条新闻。
+
+- 主题：`deep_reading.topic_queries` 按 `deep_reading.selection_priority` 排序，未列入 priority 的主题按库内顺序追加（priority 为空则用库内顺序）；按本地星期轮换起始主题（对非空有序库取模），不每天搜索所有主题。只从库中选题，不从平铺查询推断主题。Topic Library 可以为零：绝不恢复默认主题。
+- `deep_reading.discovery_queries` 是独立通用发现 fallback：没有主题或主题查询无合格结果时，若非空且 enabled=true，可在预算内使用；也为空时产出合法 deep_reading=null，交给 Writer 表示今日暂无合适推荐。disabled 时不搜索、不用 fallback。
+- 优先 `deep_reading.freshness_days` 内的内容；常青内容在 `allow_older_if_evergreen` 允许时可选，但需说明它不是今日新闻及其持久价值。
+- 去重：跳过 `ctx.deep_reading_recent.items` 中的 URL（脚本已合并 `knowledge/deep_reading.jsonl` 与近期日报，窗口为 `deep_reading.dedupe_days`）。
+- 找到 `deep_reading.count_target` 篇 YES 即停止，最多 `deep_reading.count_max` 篇，不为比较"更好"再打开额外候选；`deep_reading.count_min` 为 0 时零推荐是有效结果，不为凑数加搜。正常无合格结果 `item=null` 不触发 recovery。
+- `reason` 写清这篇文章本身为什么值得读、帮读者理解什么；`use_case` 写它服务哪个学习方向。
+
+## 7. 搜索预算、Throttle 与时间预算
+
+四个机制互相独立，不要混用：
+
+- **搜索预算**是上限不是配额：查询不超过 `news.query_limit` / `deep_reading.query_limit`，打开页面不超过各自的 `candidate_limit`。可靠条目足够即停止。`news.verification_queries` 不自动执行，只在候选需要更好的一手来源时使用。
+- **Throttle**（仅 `throttle.enabled=true`）：搜索分批执行，批间暂停 `throttle.search_batch_delay_ms`；逐个打开来源页面，间隔 `throttle.source_open_interval_ms`。首次 429：立即进入降级，暂停 `throttle.first_429_cooldown_ms`，剩余候选预算乘以 `throttle.degraded_source_budget_factor`，不重试同一请求。第二次 429：停止所有新搜索与采集，只用已核验来源。403、DNS、超时、空页、付费墙只跳过该来源，不算 429、不触发降级。disabled 只跳过节流步骤，不放宽核验和预算。
+- **时间预算**：只看 `ctx.time_budget.cutoffs`。为 null 即不限时，按完整质量标准完成天气、新闻和 Deep Reading；不得从 "enabled"、较晚的时间或救援情境自行推断截止时间。不为 null 时，以 `ctx.run_started_at` 为起点，天气+新闻完成后计算 `elapsed_seconds`：≥ `skip_deep_reading_after_seconds` 跳过 Deep Reading；介于 `no_new_deep_reading_search_after_seconds` 与之之间不发起新的 Deep Reading 搜索；更早则允许一次有界尝试。之后不重试、不延长搜索、不凑数。
+- **软停止**：达到质量目标即主动停止，不耗尽预算。
+
+## 8. 证据写入
+
+文件写入 `ctx.paths.evidence_dir`：`weather.json`、`news.json`、`deep_reading.json`、`sources.json`、`collector-status.json`。字段形状只以 `docs/daily-artifact-schema.md` 为准。
+
+**原子写入**（四个证据文件都适用）：
+
+1. 临时文件与正式文件同目录，文件名唯一：`.tmp-<filename>-<timestamp>-<random>`。
+2. 写完后重新读取临时文件，用 JSON parser 验证合法（无截断）。
+3. 正式文件已存在时先确认它是合法 JSON；不得提前删除合法正式文件。
+4. 用 `Move-Item -LiteralPath $tempPath -Destination $finalPath -Force` 替换；不得使用 `Rename-Item -Force` 覆盖。
+5. 替换失败：保留旧正式文件，清理临时文件，不留下损坏的正式文件。
+6. 只有全部四文件写入成功后才设置 `evidence_written=true`；`collector_status=DONE` 只在全部落盘动作（含可能的 Deep Reading 替换）完成后写入。
+
+**状态**：把以下 patch 写入 `ctx.paths.evidence_dir` 下的 `collector-patch.json`，再执行 `& '<ctx.paths.status_update>' -Date '<ctx.date>' -StatusRoot '<ctx.paths.status_root>' -PatchJsonFile '<patch 文件>'`：
+
+```json
+{"collector_status": "DONE", "evidence_written": true, "sources_attempted": 0, "sources_verified": 0}
+```
+
+（两个计数填实际值；发生 throttle 时同时写 `throttle_triggered`、`degraded_mode`、`rate_limit_events`。）collector-status.json 的完整性字段（`discovery_languages_attempted`、`news_verified_count`、`deep_reading_attempted`、`stop_reason`）只写在 collector-status.json 本身。
+
+## 9. 失败交接
+
+- **Case A — Core 4-file evidence set write fails**（天气/新闻证据无法生成、任一核心 JSON 写入或校验失败、四文件不完整）：`evidence_written=false`，`collector_status=FAIL`；不得让 Writer 以为 evidence 可用。
+- **Case B — 核心证据成功，Deep Reading 失败或无结果**：non-fatal。`evidence_written=true`，`item=null`，`deep_reading_sources=[]`，`collector_status=DONE`。
+- **Case C — 核心证据写入后、状态更新前中断**：已存在且通过 JSON 校验的核心证据 must NOT be described as unwritten；状态可能缺失或不完整；不得删除或损坏已写入的四文件。
+- 单项失败：天气失败则记录部分证据并继续新闻与 Deep Reading；新闻完全失败则写空 items，不编造；429 按 §7 降级。
+
+## 10. 禁止操作
+
+- 不写入最终 Markdown 简报；不运行正式 validator；不发送邮件；不决定 `delivery_allowed`。
+- 不写入、不追加、不修改 `knowledge/*.jsonl`（由周报通过 `append-knowledge.ps1` 统一维护）。
 - 不启动 reviewer subagent。
-- Collector 失败时不得编造 evidence。
-
-## Topic Library 与独立发现查询
-
-查询权威键：`news.discovery_queries.ja`、`news.discovery_queries.zh`、`news.discovery_queries.en` 与 `news.supplement_queries.queries`；按已有三语首轮、补充触发和预算规则执行。
-
-读取 `deep_reading.topic_queries` 与 `deep_reading.selection_priority`：按 priority 中的顺序排列主题，未列入 priority 的主题按库内顺序追加；priority 为空时直接使用库内顺序。沿用 `docs/daily-research-policy.md` Deep Reading 的按日期轮换主题规则。仅从库中选择，不从平铺查询推断主题。
-Topic Library 可以为零，绝不恢复默认主题。`deep_reading.discovery_queries` 是独立通用发现 fallback：没有主题或主题查询没有合格结果时，若非空且 enabled=true，可在现有搜索预算内使用；也为空时产出合法 deep_reading=null，交给 Writer 表示今日暂无合适推荐。disabled 时不搜索，也不使用 fallback。
-
-## 失败交接
-
-Three distinct failure cases must be distinguished:
-
-#### Case A: Core 4-file evidence set write fails
-
-e.g. weather/news evidence cannot be generated, any single core JSON write fails, JSON validation fails, or the 4-file set is incomplete.
-
-- `evidence_written=false`
-- `collector_status=FAIL`
-- Writer/Sender must NOT be told evidence is usable.
-
-#### Case B: Core evidence set succeeds, Deep Reading fails or finds nothing
-
-Deep Reading failure is non-fatal and does not trigger overall Collector failure.
-
-- `evidence_written=true`
-- `deep_reading.json.item=null`
-- `sources.json.deep_reading_sources=[]`
-- `collector_status=DONE`
-
-#### Case C: Process interrupted after core set write, before status update
-
-e.g. process crash or timeout after step 5 but before step 9.
-
-- Core evidence files already exist and pass JSON validation — they must NOT be described as unwritten.
-- Status file may be incomplete or missing.
-- Writer/Supervisor may decide whether to proceed based on existing valid evidence.
-- Do not delete or corrupt the already-written 4-file set.
-
-#### Other failure scenarios
-
-- If weather fails: record partial evidence, continue with news and DR
-- If news collection fails completely: record empty items, do not fabricate
-- On 429 rate limit: follow existing throttle/degrade policy
+- 失败时不编造 evidence。

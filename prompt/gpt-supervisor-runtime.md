@@ -1,6 +1,6 @@
 # gpt-supervisor-runtime.md
 
-先读取 config 并按 §2 判定退出、补发或 rescue；已发送退出不加载内容契约、不修改任何文件。补发只调用发送脚本。实际进入内容 rescue 后，完整读取 `docs/daily-run-contract.md`、`docs/daily-content-policy.md`、`docs/daily-artifact-schema.md`、`docs/brief-style-policy.md`；研究/重采时才加载 `docs/daily-research-policy.md` 与 Collector，写作时加载 Writer。已加载文件不重复读取。
+先读取 config 并按 §2 判定退出、补发或 rescue；已发送退出不加载内容契约、不修改任何文件。补发只调用发送脚本。实际进入内容 rescue 后，完整读取 `docs/daily-run-contract.md`、`docs/daily-content-policy.md`、`docs/daily-artifact-schema.md`、`docs/daily-status-schema.md`、`docs/brief-style-policy.md`；研究/重采时才加载 `docs/daily-research-policy.md` 与 Collector，写作时加载 Writer（P0/P1 自检清单在 Writer §4）。已加载文件不重复读取。
 
 > 用途：最终智能兜底监督阶段（Stage 3），按 config `schedule.supervisor`（config 时区）运行。
 > 本文件不是默认主任务，也不要求每天介入。Stage 3 先判断当天是否已经成功；
@@ -70,6 +70,16 @@
 Mandatory Chinese Polish Pass → P0/P1 self-check。Polish 规则见 `docs/brief-style-policy.md` §5；
 修改后重跑 validator。检查期间不搜索、不启动 subagent、不大范围重写。
 
+机械部分统一用只读 Check（不写状态、不发送；含 post-write check、validator、
+Brief-vs-Evidence 与新闻 floor）：
+
+```powershell
+pwsh -NoProfile -File "<skill_root>/scripts/finalize-daily-brief.ps1" -Date '<YYYY-MM-DD>'
+```
+
+未输出 `FINALIZE_CHECK: PASS` 不得写 SENDABLE。brief 与 evidence 不一致时同步修正
+evidence（替换 / 移除需明确理由）；新闻低于 floor 且无法用已核验条目补足，按下方 FAIL 处理。
+
 发现可修复问题时退出 self-check 回到 rescue，恢复正常搜索与修改权限，再走完整 Gate。
 正常 rescue 一次，最多一次 corrective rescue pass；仍不可靠则持久化
 `supervisor_status=FAIL`、`manual_review_required=true`、`gate_status=BLOCKED`、
@@ -85,7 +95,7 @@ Mandatory Chinese Polish Pass → P0/P1 self-check。Polish 规则见 `docs/brie
 ## 7. Delivery
 
 Gate 全过后，通过 `update-daily-brief-status.ps1 -PatchJsonFile` 先合并完整 SENDABLE 状态。
-批准字段按 `docs/daily-content-policy.md`，完整字段含义按 `docs/daily-artifact-schema.md`。
+批准字段按 `docs/daily-content-policy.md`，完整字段含义按 `docs/daily-status-schema.md`。
 本阶段另外设置 `supervisor_status=PASS`、`manual_review_required=false`、如实写
 `supervisor_action`；已解除 BLOCKED 的 `blocked_reason` 清为 `""`，已解决的当前 `error`
 清为 null。保留历史 `blocked_at`，不机械清除其他字段。patch 写成 UTF-8 no BOM 文件，

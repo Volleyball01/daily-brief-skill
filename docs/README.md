@@ -10,12 +10,14 @@
 | [Portable runtime](portable-runtime-and-deployment.md) | 本机 authority、Doctor、适配边界 |
 | [Deployment modes](deployment-modes.md) | Daily 模式、recap task handoff、desired/actual |
 | [Config & Settings](config-settings-v2.md) | 配置与 Profile、迁移、Settings 的写入边界 |
-| [Research policy](daily-research-policy.md) | 来源、时效、throttle、时间预算与阅读选择 |
-| [Content policy](daily-content-policy.md) | 写作、P0/P1、门禁与失败政策 |
+| [Research policy](daily-research-policy.md) | 什么算已核验：来源、新闻核验、时效（搜索/throttle/时间预算流程在 Collector prompt） |
+| [Content policy](daily-content-policy.md) | 内容批准、Gate、发送与失败政策（Writer 仅失败路径读取） |
 | [Run contract](daily-run-contract.md) | 日期、产物保护与运行摘要 |
-| [Daily artifact schema](daily-artifact-schema.md) | Evidence/status 字段与数据形状 |
+| [Daily artifact schema](daily-artifact-schema.md) | Evidence 文件字段与数据形状 |
+| [Daily status schema](daily-status-schema.md) | 运行状态 JSON 字段（脚本、Supervisor、维护） |
+| [Evidence repair](evidence-repair.md) | Writer 按需的一轮有界 evidence 修复 |
 | [Four-stage contract](four-stage-runtime-design.md) | 阶段边界与机械 Recovery 维护契约 |
-| [Style policy](brief-style-policy.md) | 中文文风与 Polish Pass |
+| [Style policy](brief-style-policy.md) | 晨报写作与编辑标准、Polish Pass |
 | [Monthly overview](monthly-recap-design.md) | Monthly/Archive 当前边界，路由执行 prompt |
 | [Knowledge schema](knowledge-schema.md) | knowledge JSONL 的执行 authority、schema gate、历史迁移 |
 | [Events schema](knowledge-index-mvp.md) | 一阶事件 JSONL；不改变现存 schema |
