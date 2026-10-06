@@ -256,3 +256,145 @@ Agent 首先应该看到：
 > **高质量 Agent 工作环境不是“告诉模型所有规则”，而是给当前任务最必要的高信号 context；高质量晨报也不是“所有字段都通过”，而是由清楚的 audience、强 curation、可靠研究、紧凑解释和可读完的产品节奏共同组成。**
 
 Daily Brief 下一轮重构的目标，应当是把这些成熟编辑原则放到 production Agent 注意力的中心，同时把 schema、状态、路径、发送和异常处理移到确定性工具或按需上下文中。
+
+## 12. 补充：每日寄语的行为科学依据
+
+每日寄语不应是整个产品中唯一一块“完全随机发挥”的内容。更合适的定位是：**一个非常轻量、情境相关、尊重自主性的 closing note / micro-nudge**。它可以保留语言创造自由，但应建立在成熟的行为科学原则上，而不是鸡汤模板。
+
+### 12.1 Just-in-Time Adaptive Intervention：在合适的时候给低负担支持
+
+JITAI（Just-in-Time Adaptive Intervention）研究关注如何根据当下情境，在合适时间提供恰当且低负担的支持。对 Daily Brief 的启发不是把寄语做成健康干预，而是采用同一个设计思想：**寄语应从今天这个具体日子自然长出来，而不是从固定语录库随机抽取。**
+
+来源：
+- [PMC — Just-in-Time Adaptive Interventions in Mobile Health](https://pmc.ncbi.nlm.nih.gov/articles/PMC11583291/)
+- [PMC — Just-in-Time Adaptive Interventions: A Meta-Analytical Review](https://pmc.ncbi.nlm.nih.gov/articles/PMC6448257/)
+
+适合的素材来源包括：
+
+- 当天明显的降雨、温差、强风、酷热等生活情境；
+- 当天晨报整体节奏或少量可行动信息；
+- 一个很轻的观察角度或生活感受。
+
+不要为了栏目存在而每天制造“人生意义”；没有特别值得提醒的事情时，寄语可以很轻。
+
+### 12.2 Autonomy-supportive communication：尊重自主，避免心理逆反
+
+Self-Determination Theory 及 autonomy-supportive communication 的相关研究强调：支持自主选择的表达通常比命令式、控制式语言更容易被接受；过度控制或道德化的提示可能触发 psychological reactance（心理逆反）。
+
+来源：
+- [PMC — Autonomy-supportive communication and psychological reactance](https://pmc.ncbi.nlm.nih.gov/articles/PMC6393822/)
+
+对 Daily Brief 的直接含义：
+
+- 少用“必须”“一定要”“不要再……”；
+- 不要求用户保持积极、提高效率或完成某种自我改善；
+- 可以提供选择、建议和可能性，但把决定权留给用户；
+- 不推测用户当下情绪或心理状态。
+
+### 12.3 Implementation intentions：把抽象建议变成轻量行动线索
+
+Implementation intention 研究长期关注“如果 X，就做 Y”式具体行动线索如何帮助把意图转成行动。Daily Brief 不需要机械写成 if–then 句式，但可以借鉴其思想：**如果当天确实有实际情境，就给一个很小、很具体的行动桥梁。**
+
+来源：
+- [European Review of Social Psychology — Implementation intentions meta-analysis](https://www.tandfonline.com/doi/abs/10.1080/10463283.2024.2334563)
+
+例如：
+
+- 晚上明显转凉 → “今晚回得晚的话，出门时顺手带一件薄外套。”
+- 下午有雨 → “下午还要出门的话，把折叠伞继续留在包里就行。”
+
+不是每天都需要行动建议；没有真正有用的 cue 时，不应硬凑。
+
+### 12.4 Positive psychology 只能作为弱参考，不应变成默认模板
+
+感恩、积极心理等 intervention 在研究中存在一定平均效果，但通常是小效应、依赖场景和人群；心理学中的 self-affirmation 也不是简单重复“我很棒”式正能量口号，而更接近对核心价值的反思。
+
+来源：
+- [PNAS — Gratitude interventions and well-being meta-analysis](https://doi.org/10.1073/pnas.2425193122)
+- [Annual Review of Psychology — Self-Affirmation Theory](https://doi.org/10.1146/annurev-psych-010213-115137)
+
+因此 Daily Brief 不应默认输出：
+
+- “今天也要感恩生活”；
+- “相信自己，你一定可以”；
+- “保持积极心态”；
+- 任何伪心理咨询式判断。
+
+### 12.5 候选生产原则
+
+寄语可以自然落在以下几种形态之一，不需要机械轮换：
+
+1. **Practical cue**：天气、出行、穿衣等真正有用的小提醒；
+2. **Planning nudge**：非常轻的行动提示，不强求 productivity；
+3. **Gentle permission**：允许按自己的节奏来，不制造效率焦虑；
+4. **Curiosity / observation cue**：给一个轻微的观察角度；
+5. **Light human voice**：一句自然、具体、有生活感的话。
+
+production prompt 最终不需要加载本节研究，只需要浓缩成一条短原则：
+
+> **每日寄语是一句低负担、尊重自主性的 closing note。优先从当天真实情境中自然产生：可提供一个具体的小提醒、行动线索、观察角度或单纯的人情味。不要强行励志、心理分析、道德化或要求用户提高效率；没有值得提醒的事情时，可以非常轻松。**
+
+## 13. Daily Brief 的六类外部知识体系
+
+当前专项显示，Daily Brief 不是单纯的“LLM + 新闻搜索”项目。核心产品行为至少跨越六类成熟知识领域：
+
+1. **Agent / context engineering**：怎样让模型把有限注意力放在核心任务，怎样设计 normal path、just-in-time context、tool boundary 与 eval；
+2. **Journalism / editorial practice**：选什么新闻、怎样核验、怎样解释、怎样形成一份真正的 briefing；
+3. **Weather / risk communication**：怎样把天气从数字转成清楚、相关、可行动的信息；
+4. **Information design / UX**：怎样控制层级、节奏、认知负担与 finishability，让读者几分钟内舒服读完；
+5. **Personalization / recommender systems**：怎样使用有限、非敏感的 reader context 改善选择，而不是机械套兴趣标签；
+6. **Behavioral science / psychology**：怎样设计每日寄语、行动提示和整体语气，既有帮助又尊重自主性、避免 reactance。
+
+这些领域不是用来给 production Agent 增加六份长 policy。正确用法是：**让维护者理解成熟研究，把研究结论压缩成少量高信号判断原则；让 Agent 保留编辑和语言创造自由。**
+
+```text
+research → design principle → compact production signal
+```
+
+而不是：
+
+```text
+research → 100 条 if/else → 每天完整读取
+```
+
+## 14. 维护原则：核心行为升级前先做外部领域调研
+
+这次质量回退暴露出一个更一般的问题：如果维护者只围绕现有仓库结构、测试和 contract 自我推演，很容易得到“工程越来越自洽、产品越来越偏离”的结果。
+
+因此，**对会改变 Daily Brief 核心产品行为的开发 / 升级，维护 Agent 必须先完成与改动范围相匹配的外部领域调研，再提出方案。** 这是一条 maintenance / design requirement，不是 production Daily runtime requirement。
+
+典型映射：
+
+- 修改新闻选择、排序、摘要方式 → 先查 journalism / editorial practice / news aggregation / recommendation；
+- 修改天气内容与风险表达 → 先查 weather / risk communication；
+- 修改每日寄语或行动提示 → 先查 behavioral science / psychology / HCI；
+- 修改 Agent prompt、context、handoff、tool 使用 → 先查 Agent / context engineering；
+- 修改 reader profile、个性化和兴趣利用 → 先查 personalization / recommender systems / HCI；
+- 修改整体版式、信息层级、篇幅、阅读节奏 → 先查 information design / UX / cognitive load。
+
+### 调研要求
+
+外部调研不等于为了形式无限搜索。维护 Agent 至少应做到：
+
+1. 明确本次改动触及哪个专业领域；
+2. 查阅高质量的一手 / 权威研究、专业机构或成熟产品实践；
+3. 提炼与 Daily Brief 直接相关的少量结论，而不是复制论文；
+4. 将结论沉淀到对应 issue / design 文档；
+5. 再基于这些结论设计 prompt / pipeline / eval；
+6. 用历史 benchmark 验证改动是否提升产品结果，而不是只验证工程 contract。
+
+同时必须守住 consumption boundary：
+
+> **让维护者知道得很多，让 production Agent 每次只看到真正需要知道的很少。**
+
+论文、行业报告、完整研究笔记属于 maintenance context；production Agent 只消费经过提炼的 mission、reader brief、quality principles、当前数据和必要接口。不要把“维护前要调研”误实现成“每天日报运行前读论文”。
+
+## 15. 补充后的结论
+
+新闻行业强调 **curation、finishability、specific audience need、editorial voice**；气象传播强调**清楚、相关、可行动**；行为科学强调**情境相关、低负担、尊重自主、避免控制性说教**；Agent 工程强调**最小高信号上下文、按需加载、确定性工具与 eval 防回退**。Information design 和 personalization 则把这些原则组织成真正适合一个具体读者、能在几分钟内读完的产品。
+
+这些外部成熟实践与项目自己的历史结果高度一致：9 月高质量日报的优势来自编辑选择、解释密度、读者相关性和自然人味，而 10 月的回退恰好伴随 engineering context 增长、重复检查和产品信号相对变弱。
+
+因此 Daily Brief 的设计哲学可以进一步概括为：
+
+> **先用成熟领域知识决定“什么叫做好”，再让工程机制保护这个结果；维护阶段广泛吸收外部知识，production 阶段只提供最小高信号 context。主线永远是为用户写出一份高质量、可靠、值得每天阅读的早间简报并送达。**
