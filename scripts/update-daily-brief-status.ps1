@@ -15,6 +15,11 @@
   send-if-ready.ps1 writes email_sent=true directly, not through this updater,
   so the guard never blocks the formal send path.
 
+  brief_path guard: a patch that sets gate_status=SENDABLE is rejected (exit 1,
+  status untouched) unless the merged status has brief_path pointing to an
+  existing non-empty file. send-if-ready.ps1 sends the file named by
+  status.brief_path, so an approval without it can never be delivered.
+
 .PARAMETER Date
   Date in yyyy-MM-dd format.
 
@@ -177,6 +182,18 @@ foreach ($prop in $patch.PSObject.Properties) {
     }
     else {
         $status | Add-Member -NotePropertyName $prop.Name -NotePropertyValue $prop.Value
+    }
+}
+
+# brief_path guard: entering SENDABLE requires the brief file send-if-ready
+# will send. Checked on the merged status, before anything is written.
+if ($patch.PSObject.Properties['gate_status'] -and $patch.gate_status -eq "SENDABLE") {
+    $sendablePath = [string]$status.brief_path
+    if ([string]::IsNullOrWhiteSpace($sendablePath) -or
+        -not (Test-Path -LiteralPath $sendablePath -PathType Leaf) -or
+        (Get-Item -LiteralPath $sendablePath).Length -eq 0) {
+        Write-Error "gate_status=SENDABLE requires brief_path to name the existing non-empty brief file (brief_path='$sendablePath'). Include brief_path in the patch."
+        exit 1
     }
 }
 

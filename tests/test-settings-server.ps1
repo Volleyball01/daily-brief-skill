@@ -349,7 +349,7 @@ try {
     $lateWs = New-Workspace "window-late"
     foreach ($f in Get-ChildItem -LiteralPath $lateWs -Recurse -File -Filter "*.config.json") {
         $t = [IO.File]::ReadAllText($f.FullName, $utf8NoBom)
-        foreach ($p in @(@('"collector": "08:00"', '"collector": "09:00"'), @('"writer_sender": "08:10"', '"writer_sender": "09:10"'), @('"supervisor": "08:20"', '"supervisor": "09:20"'), @('"recovery": "08:30"', '"recovery": "09:30"'))) {
+        foreach ($p in @(@('"collector": "08:00"', '"collector": "09:00"'), @('"writer_sender": "08:15"', '"writer_sender": "09:15"'), @('"supervisor": "08:20"', '"supervisor": "09:20"'), @('"recovery": "08:30"', '"recovery": "09:30"'))) {
             Assert-True ($t.Contains($p[0])) "test setup: schedule anchor $($p[0]) in $($f.Name)"
             $t = $t.Replace($p[0], $p[1])
         }

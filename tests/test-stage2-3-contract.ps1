@@ -51,6 +51,28 @@ function Get-StatusObject {
     Get-Content -LiteralPath $File -Raw -Encoding UTF8 | ConvertFrom-Json
 }
 
+# Mirrors the writer-patch.json step of prompt/writer-sender-runtime.md
+# (ordered hashtable -> ConvertTo-Json). -OmitBriefPath reproduces the old
+# template that left brief_path out.
+function Write-Stage2Patch {
+    param([string]$Path, [string]$BriefPath, [switch]$OmitBriefPath)
+    $patch = [ordered]@{
+        writer_status     = "PASS"
+        brief_written     = $true
+        brief_path        = $BriefPath
+        validator_status  = "PASS"
+        self_check_status = "PASS"
+        reviewer_status   = "SKIPPED"
+        gate_status       = "SENDABLE"
+        delivery_allowed  = $true
+        delivery_reason   = "validator_pass_controller_self_check_pass"
+        email_sent        = $false
+        post_write_check  = "PASS"
+    }
+    if ($OmitBriefPath) { $patch.Remove("brief_path") }
+    Write-PatchFile $Path ($patch | ConvertTo-Json)
+}
+
 try {
 
 # ================================================================
@@ -111,28 +133,51 @@ Assert-True ((Get-StatusObject $matrixFile).email_sent -eq $true) "Case 2d: emai
 # Case 3: successful Stage 2 style SENDABLE persistence still works
 # ================================================================
 Write-Output "=== Case 3: SENDABLE persistence via updater ==="
+$brief3Dir = Join-Path $tempRoot "2026-08"
+New-Item -ItemType Directory -Path $brief3Dir -Force | Out-Null
+$brief3 = Join-Path $brief3Dir "2026-08-04-早间简报.md"
+Write-PatchFile $brief3 "# 2026年08月04日 早间简报`n"
 $patch3 = Join-Path $tempRoot "patch3.json"
-$patch3Json = @'
-{
-  "writer_status": "PASS",
-  "brief_written": true,
-  "validator_status": "PASS",
-  "self_check_status": "PASS",
-  "reviewer_status": "SKIPPED",
-  "gate_status": "SENDABLE",
-  "delivery_allowed": true,
-  "delivery_reason": "validator_pass_controller_self_check_pass",
-  "email_sent": false,
-  "post_write_check": "PASS"
-}
-'@
-Write-PatchFile $patch3 $patch3Json
+Write-Stage2Patch $patch3 -BriefPath $brief3
 $out3 = & $updateScript -Date "2026-08-04" -StatusRoot $statusRoot -PatchJsonFile $patch3 2>&1
 Assert-True (($out3 -join "`n") -match '\[OK\]') "Case 3: SENDABLE patch must succeed ([OK])"
 $status3 = Get-StatusObject $statusFile
 Assert-True ($status3.gate_status -eq "SENDABLE") "Case 3: gate_status must be SENDABLE"
 Assert-True ($status3.delivery_allowed -eq $true) "Case 3: delivery_allowed must be true"
 Assert-True ($status3.email_sent -eq $false) "Case 3: email_sent must be false"
+Assert-True ($status3.brief_path -eq $brief3) "Case 3: brief_path must be persisted with the Windows path intact"
+Assert-True (Test-Path -LiteralPath $status3.brief_path -PathType Leaf) "Case 3: persisted brief_path must name the existing brief"
+
+# ================================================================
+# Case 3b/3c: a SENDABLE patch without a usable brief_path is rejected
+#   3b: old template (no brief_path) on a fresh status
+#   3c: brief_path naming a file that does not exist
+#   Both: terminating error, no SENDABLE status written.
+# ================================================================
+Write-Output "=== Case 3b/3c: SENDABLE without usable brief_path is rejected ==="
+$patch3b = Join-Path $tempRoot "patch3b.json"
+Write-Stage2Patch $patch3b -OmitBriefPath
+$rejected3b = $false
+try {
+    & $updateScript -Date "2026-08-07" -StatusRoot $statusRoot -PatchJsonFile $patch3b 2>$null | Out-Null
+}
+catch {
+    $rejected3b = ($_.Exception.Message -match 'brief_path')
+}
+Assert-True ($rejected3b) "Case 3b: SENDABLE patch without brief_path must be rejected with a brief_path error"
+Assert-True (-not (Test-Path -LiteralPath (Join-Path $statusRoot "2026-08-07.json"))) "Case 3b: rejected patch must not write a status file"
+
+$patch3c = Join-Path $tempRoot "patch3c.json"
+Write-Stage2Patch $patch3c -BriefPath (Join-Path $brief3Dir "missing-早间简报.md")
+$rejected3c = $false
+try {
+    & $updateScript -Date "2026-08-08" -StatusRoot $statusRoot -PatchJsonFile $patch3c 2>$null | Out-Null
+}
+catch {
+    $rejected3c = ($_.Exception.Message -match 'brief_path')
+}
+Assert-True ($rejected3c) "Case 3c: SENDABLE patch with a missing brief file must be rejected"
+Assert-True (-not (Test-Path -LiteralPath (Join-Path $statusRoot "2026-08-08.json"))) "Case 3c: rejected patch must not write a status file"
 
 # ================================================================
 # Case 4: send-if-ready refuses when manual_review_required=true
@@ -146,12 +191,20 @@ $tmpDataRoot = Join-Path ([System.IO.Path]::GetTempPath()) "daily-brief-stage2-3
 $tmpStatusRoot2 = Join-Path $tmpDataRoot "status"
 New-Item -ItemType Directory -Path $tmpStatusRoot2 -Force | Out-Null
 $tmpRuntimeConfig = Join-Path $tmpDataRoot "runtime.local.json"
+# Fake email tool: records its arguments, sends nothing.
+$mailMarker = Join-Path $tempRoot "mail-sent.txt"
+$fakeMail = Join-Path $tempRoot "fake-mail.ps1"
+Write-PatchFile $fakeMail "[System.IO.File]::WriteAllText('$mailMarker', (`$args -join '|'), [System.Text.UTF8Encoding]::new(`$false)); exit 0"
 [PSCustomObject]@{
     schema_version = 1
     machine_id     = "test-stage2-3"
     data_root      = $tmpDataRoot
-    tools          = [PSCustomObject]@{ email_command = Join-Path $repoRoot "scripts\notify-desktop.ps1" }
+    tools          = [PSCustomObject]@{ email_command = $fakeMail }
 } | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath $tmpRuntimeConfig -Encoding UTF8
+# Non-empty placeholder brief for Cases 4-6: it exists but fails the validator,
+# so send-if-ready stops at the validator re-check, never at the email tool.
+$dummyBrief = Join-Path $tempRoot "dummy-brief.md"
+Write-PatchFile $dummyBrief "placeholder, not a valid brief`n"
 $env:DAILY_BRIEF_RUNTIME_CONFIG = $tmpRuntimeConfig
 $cfgObj = [PSCustomObject]@{
     validator_timezone_id = "Tokyo Standard Time"
@@ -174,6 +227,8 @@ $status4 = [PSCustomObject]@{
     delivery_allowed       = $true
     delivery_reason        = "validator_pass_controller_self_check_pass"
     email_sent             = $false
+    error                  = $null
+    updated_at             = ""
     manual_review_required = $true
 }
 $status4 | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $tmpStatusRoot2 "$reviewDate.json") -Encoding UTF8
@@ -192,7 +247,7 @@ $status5.PSObject.Properties.Remove("manual_review_required")
 $status5 | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $tmpStatusRoot2 "$reviewDate.json") -Encoding UTF8
 $output5 = & $sendIfReady -Date $reviewDate -ConfigPath $tmpConfig 2>&1
 Assert-True (-not (($output5 -join "`n") -match 'manual_review_required')) "Case 5: must not hit the manual-review refusal"
-Assert-True (($output5 -join "`n") -match 'BRIEF_FILE_MISSING|VALIDATOR_REFAILED|BLOCKED') "Case 5: must be blocked by a later gate, not the manual-review check"
+Assert-True (($output5 -join "`n") -match 'VALIDATOR_REFAILED') "Case 5: must be blocked by the validator re-check, not the manual-review check"
 Assert-True (-not (($output5 -join "`n") -match 'EMAIL_COMMAND|Email sent')) "Case 5: must NOT reach the email command"
 
 # ================================================================
@@ -262,8 +317,64 @@ Assert-True ($rescueStatus.blocked_at -eq "2026-08-04T08:23:14+09:00") "Case 6: 
 # send-if-ready must now pass the manual-review check and be stopped only by a later gate
 $output6 = & $sendIfReady -Date $rescueDate -ConfigPath $tmpConfig 2>&1
 Assert-True (-not (($output6 -join "`n") -match 'manual_review_required')) "Case 6: send-if-ready must not refuse on manual-review flag after rescue"
-Assert-True (($output6 -join "`n") -match 'BRIEF_FILE_MISSING|VALIDATOR_REFAILED|BLOCKED') "Case 6: must be blocked by a later gate (no real send)"
+Assert-True (($output6 -join "`n") -match 'VALIDATOR_REFAILED') "Case 6: must be blocked by the validator re-check (no real send)"
 Assert-True (-not (($output6 -join "`n") -match 'EMAIL_COMMAND|Email sent')) "Case 6: must NOT reach the email command"
+Assert-True (-not (Test-Path -LiteralPath $mailMarker)) "Cases 4-6: the email tool must never be called"
+
+# ================================================================
+# Case 7: Stage 2 end to end - a validator-passing brief at the formal
+#   output path, the writer-patch.json persisted through the updater,
+#   then send-if-ready. It must send (no BRIEF_FILE_MISSING) and set
+#   email_sent=true.
+# ================================================================
+Write-Output "=== Case 7: Stage 2 SENDABLE persistence reaches send-if-ready ==="
+$sendDate = "2026-06-05"
+$sendMonth = Join-Path $tmpDataRoot "2026-06"
+New-Item -ItemType Directory -Path $sendMonth -Force | Out-Null
+$formalBrief = Join-Path $sendMonth "$sendDate-早间简报.md"
+$formalBriefContent = @"
+# 2026年06月05日（星期五）早间简报
+
+## 🌤 今日天气
+
+### 大阪·八尾
+
+- 天气：晴
+- 气温：最高 25℃ / 最低 18℃
+- 降水概率：上午 10%，下午 20%
+- 带伞建议：无需带伞
+- 预警/注意报：无
+- 来源：[测试天气来源](https://example.com/weather)
+
+## 📰 今日要闻
+
+1. **测试新闻** — 已由来源正文支持。[来源](https://example.com/news)
+
+## 📖 今日值得读
+
+今日未启用深度阅读推荐。
+
+## 💬 今日寄语
+
+把注意力留给今天真正重要的一件事。
+"@
+Write-PatchFile $formalBrief $formalBriefContent
+$null = & $validatorPath -FilePath $formalBrief -ExpectedDate $sendDate -TimeZone "Tokyo Standard Time" 2>&1
+Assert-True ($LASTEXITCODE -eq 0) "Case 7: fixture brief must pass the validator"
+
+$patch7 = Join-Path $tempRoot "writer-patch.json"
+Write-Stage2Patch $patch7 -BriefPath $formalBrief
+$out7 = & $updateScript -Date $sendDate -StatusRoot $tmpStatusRoot2 -PatchJsonFile $patch7 2>&1
+Assert-True (($out7 -join "`n") -match '\[OK\]') "Case 7: Stage 2 SENDABLE patch must succeed ([OK])"
+$sendStatusFile = Join-Path $tmpStatusRoot2 "$sendDate.json"
+Assert-True ((Get-StatusObject $sendStatusFile).brief_path -eq $formalBrief) "Case 7: persisted brief_path must be the formal brief path"
+
+$output7 = & $sendIfReady -Date $sendDate -ConfigPath $tmpConfig 2>&1
+$output7Text = $output7 -join "`n"
+Assert-True (-not ($output7Text -match 'BRIEF_FILE_MISSING')) "Case 7: send-if-ready must not report BRIEF_FILE_MISSING: $output7Text"
+Assert-True ($output7Text -match 'Email sent successfully') "Case 7: send-if-ready must send: $output7Text"
+Assert-True ((Get-StatusObject $sendStatusFile).email_sent -eq $true) "Case 7: email_sent must be true after send"
+Assert-True ((Test-Path -LiteralPath $mailMarker) -and ([System.IO.File]::ReadAllText($mailMarker) -match [regex]::Escape("--body-file|$formalBrief"))) "Case 7: the email tool must receive the formal brief as --body-file"
 
 }
 finally {

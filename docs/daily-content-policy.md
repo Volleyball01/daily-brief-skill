@@ -138,7 +138,7 @@ delivery_reason=blocked_controller_self_check_p0_p1
 2. Validator FAIL → fault report, no send.
 3. Validator PASS → run Mandatory Chinese Polish Pass（规则见 `docs/brief-style-policy.md` §5）. If modifications were made, rerun validator; if validator FAIL, enter repair/fault flow.
 4. Validator PASS (or no modification needed) → controller performs one P0/P1 self-check without new search, subagents, or full rewrite.
-5. Self-check PASS → persist full `SENDABLE` status, then call `scripts/send-if-ready.ps1` (single formal delivery entry for Stages 2/3/4). The complete status patch also sets `writer_status=PASS`, `brief_written=true`, `validator_status=PASS`, `email_sent=false`; use `scripts/update-daily-brief-status.ps1 -PatchJsonFile`, never replace the full status object.
+5. Self-check PASS → persist full `SENDABLE` status, then call `scripts/send-if-ready.ps1` (single formal delivery entry for Stages 2/3/4). The complete status patch also sets `writer_status=PASS`, `brief_written=true`, `brief_path=<absolute path of the validated formal brief>`, `validator_status=PASS`, `email_sent=false`; use `scripts/update-daily-brief-status.ps1 -PatchJsonFile`, never replace the full status object.
 6. Self-check FAIL with P0/P1 → fault report, no send.
 
 ## Failure Policy

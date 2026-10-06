@@ -41,7 +41,7 @@ foreach ($relative in $files) {
     }
     # Literal paths in current docs/prompts: root-relative contract references,
     # not runtime-derived paths, schema examples or historical records.
-    if ($relative -like '设计参考/*' -or $relative -eq 'run-reports/SKILL.md') { continue }
+    if ($relative -like '设计参考/*' -or $relative -like 'issues/*' -or $relative -eq 'run-reports/SKILL.md') { continue }
     foreach ($m in [regex]::Matches($text, '`((?:docs|prompt|scripts|config|templates|examples|tests)/[^`<>*\r\n]+\.(?:md|ps1|json|jsonl|js|html|css))`')) {
         $references++
         if (-not (Test-Path -LiteralPath (Join-Path $repo $m.Groups[1].Value))) {

@@ -204,6 +204,7 @@ Stage 3 completeness gate and audits):
 Field semantics:
 - `run_started`: set true at the beginning of the main task.
 - `brief_written`: file exists and is non-empty (independent of validator).
+- `brief_path`: absolute path of the formal brief. `send-if-ready.ps1` sends only this file, so every patch that sets `gate_status=SENDABLE` must carry it; `update-daily-brief-status.ps1` rejects a SENDABLE patch whose `brief_path` is missing or not an existing non-empty file.
 - `validator_status`: `PASS` / `FAIL` / `PENDING`.
 - `reviewer_status`: `SELF_CHECK` / `SKIPPED` / `PASS` / `FIX` / `FAIL` / `UNAVAILABLE` / `PENDING`. Routine daily runs should use `SKIPPED`; the older reviewer values remain for compatibility and future fallback only.
 - `self_check_status`: `PASS` / `FAIL` / `SKIPPED`.

@@ -71,25 +71,25 @@ sources.json      → 来源汇总
     - **PASS** → 不直接发邮件。先按第 11 步持久化完整 `SENDABLE` 状态，再调用统一发送入口 `send-if-ready.ps1`。
     - **FAIL（存在 P0/P1）** → 生成故障报告，不发送。
 11. 持久化 SENDABLE 状态（P0/P1 自检 PASS 后、调用发送入口前执行）：
-    先将以下 JSON 写入 `<runtime.evidence.root>/YYYY-MM-DD/writer-patch.json`（使用 PowerShell here-string 避免引号转义问题）：
+    先将以下 patch 写入 `<runtime.evidence.root>/YYYY-MM-DD/writer-patch.json`（由 `ConvertTo-Json` 生成，Windows 路径的反斜杠和引号由序列化器转义）：
     ```powershell
     $patchFile = "<runtime.evidence.root>/<YYYY-MM-DD>/writer-patch.json"
-    $patchJson = @'
-    {
-      "writer_status": "PASS",
-      "brief_written": true,
-      "validator_status": "PASS",
-      "self_check_status": "PASS",
-      "reviewer_status": "SKIPPED",
-      "gate_status": "SENDABLE",
-      "delivery_allowed": true,
-      "delivery_reason": "validator_pass_controller_self_check_pass",
-      "email_sent": false,
-      "post_write_check": "PASS"
+    $patch = [ordered]@{
+      writer_status     = "PASS"
+      brief_written     = $true
+      brief_path        = '<output_file>'
+      validator_status  = "PASS"
+      self_check_status = "PASS"
+      reviewer_status   = "SKIPPED"
+      gate_status       = "SENDABLE"
+      delivery_allowed  = $true
+      delivery_reason   = "validator_pass_controller_self_check_pass"
+      email_sent        = $false
+      post_write_check  = "PASS"
     }
-    '@
-    [System.IO.File]::WriteAllText($patchFile, $patchJson, [System.Text.UTF8Encoding]::new($false))
+    [System.IO.File]::WriteAllText($patchFile, ($patch | ConvertTo-Json), [System.Text.UTF8Encoding]::new($false))
     ```
+    `brief_path` 必须是第 3 步写入、validator 检查过的正式简报绝对路径（即 `<output_file>`）：send-if-ready 只按状态里的 `brief_path` 找文件；缺少有效 `brief_path` 的 SENDABLE patch 会被 updater 拒绝。
     然后调用 update-daily-brief-status.ps1 合并到状态文件：
     ```powershell
     & '<runtime.status.update_script>' -Date '<YYYY-MM-DD>' -StatusRoot '<runtime.status.root>' -PatchJsonFile $patchFile
