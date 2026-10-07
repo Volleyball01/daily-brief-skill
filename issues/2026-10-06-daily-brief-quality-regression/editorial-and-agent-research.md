@@ -418,7 +418,7 @@ research → 100 条 if/else → 每天完整读取
 
 ### 16.2 新闻编辑：补充与一处修正
 
-- **Reuters Institute DNR 2024 “user needs”**（[报告页](https://reutersinstitute.politics.ox.ac.uk/digital-news-report/2024/more-just-facts-how-news-audiences-think-about-user-needs)）：受众最看重 *update me*、*educate me*、*give me perspective*；其中 *update me* 媒体已做得不错，**最大缺口是 give me perspective / educate me**。→ 晨报条目只有“发生了什么”正是行业最常见的不足；“为什么重要 / 背景”不是装饰，而是用户最缺的那一层。
+- **Reuters Institute DNR 2024 “user needs”**（[报告页](https://reutersinstitute.politics.ox.ac.uk/digital-news-report/2024/more-just-facts-how-news-audiences-think-about-user-needs)）：在 47 个市场中，受众认为最重要的具体需求是 *update me*（72%）、*educate me*（67%）、*give me perspective*（63%）；媒体被认为做得最好的是 *update me*（64% 认为做得好）。把需求重要性与媒体表现结合计算的 User Need Priority Index 中，排第一的是 *give me perspective*（7.6），其次是 *inspire me*（6.5）；*update me*（5.8）因为最基础，即使差距较小也仍是优先项。→ 晨报条目只有“发生了什么”是不够的；“为什么重要 / 背景 / 视角”不是装饰，而是受众高度重视、媒体最需要做得更好的一层。
 - **Reuters Institute — Editorial Email Newsletters**（Andrew Jack, 2016）：最好的 newsletter 像策展人一样“handpick a small selection … and write a narrative around it to produce structure and meaning”；finishability 来自**限制条目数与长度**，不是把每条压成一句话。
 - **NYT Morning Briefing**（Nieman Lab 2015 报道）：条目常是一两句、短段落，用**粗体导语**做 signposting，让读者一眼判断要不要细读。→ 修正 §5：短句本身不是问题；问题是“只剩事实复述”。compact item 的单位是“一个信息完整的短段落”，不是“一句话”。
 - **NYT 首页的编辑-算法协作**（Nieman Lab 2024）：最大新闻仍由编辑放在顶部，个性化只作用于周围内容；“不能把个性化完全交给算法，否则只会收窄阅读面”。

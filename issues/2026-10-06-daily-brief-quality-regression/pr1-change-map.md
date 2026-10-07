@@ -10,7 +10,7 @@
 | Lost in the middle；指令说明动机效果更好 | 任务与编辑标准放在 prompt 最前，接口放最后 | 两个 prompt 都以「你在为谁做什么、什么叫好」开头 |
 | 确定性操作交给代码；chain 中间用 programmatic gate | 日期、路径、config 投影、去重窗口、证据结构检查、SENDABLE 状态写入全部脚本化 | `resolve-stage-context.ps1`、`finalize-daily-brief.ps1` |
 | 新模型对强硬检查指令过度触发 | 已核验 evidence 默认受信任，只有确定性信号才触发 repair | Writer 读取 `evidence.status`，不再做主动健康检查 |
-| user needs 缺口在 perspective / educate | concise but substantive | 每条：发生了什么 + 关键事实 + 为什么今天值得知道 +（有则）接下来看什么 |
+| user needs：受众同样重视 educate / perspective；priority index 中 give me perspective 排第一 | concise but substantive | 每条：发生了什么 + 关键事实 + 为什么今天值得知道 +（有则）接下来看什么 |
 | 编辑判断不能在交接中丢失 | Collector 把选择理由交给 Writer | 新闻 evidence 可选字段 `why_it_matters` |
 | impact-based forecasting；概率需要参照物 | 天气写“对今天出门意味着什么” | 时段降水 → 具体建议；无风险不制造风险 |
 | 个性化应是 tie-breaker，不是过滤器 | 重大公共新闻优先于兴趣标签 | `reader` 由 config 派生，只用于同等价值下的取舍与解释角度 |
@@ -25,7 +25,7 @@
 | 3 | Collector runtime 与 research policy 双写 | **成立，且已冲突** | 搜索预算/停止规则互相矛盾，见研究文档 §16.7 |
 | 4 | Stage 2 正常路径重复 LLM 健康检查 | **部分成立** | 检查自 8 月存在，不是 10 月新增；但它是 10-06 的直接原因，且现在叠加了更大上下文 |
 | 5 | Writer 应信任已通过 contract + deterministic validation 的 evidence | **成立，但前提缺失** | 当前没有任何确定性 evidence 检查；PR 1 必须**同时**补上，否则“信任”就是盲信 |
-| 6 | short ≠ 高质量 | **成立** | content policy “Keep news summaries short”、模板“一句自然中文”；RISJ user needs 缺口 |
+| 6 | short ≠ 高质量 | **成立** | content policy “Keep news summaries short”、模板“一句自然中文”；RISJ user needs（priority index 中 give me perspective 排第一）|
 | 7 | 交接应保留编辑理由 | **成立** | news evidence 无理由字段；Collector 的排序判断在交接时全部丢失 |
 | 8 | 确定性机制退出 LLM 注意力 | **成立** | 10-06 `brief_path` 事故即 LLM 手写状态 patch |
 | 9 | 不新增 daily Quality Reviewer | **成立** | 增加复杂度应以可证明改善为前提；质量保护放开发期 benchmark |
