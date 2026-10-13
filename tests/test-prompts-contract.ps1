@@ -84,6 +84,20 @@ Assert-True ($writerContent -match '## 5\. 失败路径（按需）[\s\S]*docs/d
 Assert-True (-not ($writerContent -match 'writer-patch\.json"\s*\r?\n\s*\$patch = \[ordered\]@\{')) "Writer must not hand-assemble the SENDABLE patch (finalize does)"
 Assert-True ($writerContent -match 'finalize>.*-Mode Approve') "Writer must approve and send through finalize-daily-brief.ps1"
 
+Write-Output "=== Search discovery: first round, bounded follow-up, evidence status ==="
+$researchPolicy = Get-Content -LiteralPath (Join-Path $repoRoot "docs\daily-research-policy.md") -Raw -Encoding UTF8
+$stylePolicy = Get-Content -LiteralPath (Join-Path $repoRoot "docs\brief-style-policy.md") -Raw -Encoding UTF8
+Assert-True ($collectorContent -match '三种语言都必须实际执行') "Collector must keep the mandatory three-language first round"
+Assert-True ($collectorContent -match '不强制给每条查询追加年月') "Collector must not force a date onto every query"
+$followUp = [regex]::Match($collectorContent, '\*\*动态跟进查询\*\*[^\n]*').Value
+Assert-True ($followUp -ne '') "Collector must define the dynamic follow-up query in the search budget section"
+Assert-True ($followUp -match '整次运行最多 1 条' -and $followUp -match '计入所属栏目的查询预算') "Follow-up query must be capped at one per run and counted in the section budget"
+Assert-True ($followUp -match '不得编造' -and $followUp -match '不替代三语首轮' -and $followUp -match '失败不重试') "Follow-up query must be grounded, must not replace the first round and must not retry"
+Assert-True (([regex]::Matches($collectorContent, '动态跟进查询')).Count -le 3) "Follow-up query must be defined once (plus references), not repeated as a second mechanism"
+Assert-True ($collectorContent -match '`article_type` 写明证据状态') "Collector must record the evidence status in article_type"
+Assert-True ($researchPolicy -match '预印本（未经同行评审）') "Research policy (read by the Collector every run) must define the preprint label"
+Assert-True ($stylePolicy -match '预印本必须写明"未经同行评审"') "Style policy (read by the Writer in both modes) must carry the preprint label into the brief"
+
 # Fixed normal-path instruction budget (bytes, UTF-8). Before #52: Collector
 # ~57 KB, Writer ~57 KB; September 2026 baseline ~24 KB / ~22 KB. At #52 PR 1
 # the chains measure ~22.3 KB / ~14.8 KB; the limits leave ~15-20% headroom so

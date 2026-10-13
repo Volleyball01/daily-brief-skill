@@ -56,6 +56,7 @@ pwsh -NoProfile -File "<skill_root>/scripts/resolve-stage-context.ps1" -Stage co
 1. 首轮只执行 `news.discovery_queries.ja`、`news.discovery_queries.zh`、`news.discovery_queries.en` 各取第 1 条查询（共 `news.initial_query_limit` 条）。三种语言都必须实际执行，不能只选其中两种。
 2. 合并为候选池，按事件去重：同一事件的多个来源聚合为一个候选簇，不按 URL 简单去重。
 3. 某语言首轮因搜索故障无结果时，不跳过该语言配额，可在补充查询中改用该语言其他查询词重试。
+4. 时效靠核验，不靠查询措辞：搜索工具支持时间范围过滤时优先使用；不强制给每条查询追加年月，仅在某条查询需要时加入由 `ctx.date` 推得的日期词。入选时间以最终页面的发布时间、更新时间与事件实际发生时间区分判断（research policy Timeliness）。
 
 ### 核验前粗排
 
@@ -65,7 +66,7 @@ pwsh -NoProfile -File "<skill_root>/scripts/resolve-stage-context.ps1" -Stage co
 
 ### 条件补充搜索
 
-首轮去重粗排后，满足任一条件才补搜：`candidate_pool_insufficient`（高质量候选不足）、`priority_region_gap`（`news.region_order` 前两位有地区完全未覆盖且可能有重要候选）、`high_impact_gap`（候选全部偏常规）。从 `news.supplement_queries.queries` 选最能补足缺口的一条执行，最多执行 `news.supplement_queries.max_queries` 条；每条执行后合并、事件级去重、重新粗排，缺口已补上即停止。预算安全由 config 校验保证（首轮 + 补充 ≤ `news.query_limit` − 2），保留的额度用于为候选补找一手来源或替换失败来源。触发条件只决定是否补搜，不决定扩容。
+首轮去重粗排后，满足任一条件才补搜：`candidate_pool_insufficient`（高质量候选不足）、`priority_region_gap`（`news.region_order` 前两位有地区完全未覆盖且可能有重要候选）、`high_impact_gap`（候选全部偏常规）。从 `news.supplement_queries.queries` 选最能补足缺口的一条执行，最多执行 `news.supplement_queries.max_queries` 条；每条执行后合并、事件级去重、重新粗排，缺口已补上即停止。预算安全由 config 校验保证（首轮 + 补充 ≤ `news.query_limit` − 2），保留的额度用于为候选补找一手来源、替换失败来源或执行 §7 的动态跟进查询。触发条件只决定是否补搜，不决定扩容。
 
 ### 顺序核验
 
@@ -88,20 +89,23 @@ pwsh -NoProfile -File "<skill_root>/scripts/resolve-stage-context.ps1" -Stage co
 
 ## 6. Deep Reading
 
-回答"今天什么值得多花时间读"：深一层、有长期学习价值、能带来一点意外收获；与当天新闻有自然联系时很好，但不强行联动，也不是再找一条新闻。
+回答"最近有什么值得了解的新发现"：新研究、有趣的产品设计、技术突破或能改变理解的观点；跨学科、允许意外收获；与当天新闻有自然联系时很好，但不强行联动，也不是再找一条新闻。同行评审论文、预印本、研究报告、数据故事、设计案例、科研解读与深度分析都可入选，不预设哪类更优，也不因专业门槛排除学术内容。
 
 - 主题：`deep_reading.topic_queries` 按 `deep_reading.selection_priority` 排序，未列入 priority 的主题按库内顺序追加（priority 为空则用库内顺序）；按本地星期轮换起始主题（对非空有序库取模），不每天搜索所有主题。只从库中选题，不从平铺查询推断主题。Topic Library 可以为零：绝不恢复默认主题。
 - `deep_reading.discovery_queries` 是独立通用发现 fallback：没有主题或主题查询无合格结果时，若非空且 enabled=true，可在预算内使用；也为空时产出合法 deep_reading=null，交给 Writer 表示今日暂无合适推荐。disabled 时不搜索、不用 fallback。
 - 优先 `deep_reading.freshness_days` 内的内容；常青内容在 `allow_older_if_evergreen` 允许时可选，但需说明它不是今日新闻及其持久价值。
 - 去重：跳过 `ctx.deep_reading_recent.items` 中的 URL（脚本已合并 `knowledge/deep_reading.jsonl` 与近期日报，窗口为 `deep_reading.dedupe_days`）。
 - 找到 `deep_reading.count_target` 篇 YES 即停止，最多 `deep_reading.count_max` 篇，不为比较"更好"再打开额外候选；`deep_reading.count_min` 为 0 时零推荐是有效结果，不为凑数加搜。正常无合格结果 `item=null` 不触发 recovery。
-- `reason` 写清这篇文章本身为什么值得读、帮读者理解什么；`use_case` 写它服务哪个学习方向。
+- 查询是开放的主题入口：`deep_reading.preferred_sources` 与查询中的期刊、机构名只是质量线索，不是白名单。
+- `article_type` 写明证据状态：同行评审论文 / 预印本（未经同行评审）/ 研究机构报告 / 科研解读 / 观点或分析文章（判定见 research policy）。
+- `reason` 写清这篇内容本身为什么值得读、帮读者理解什么；研究类优先说明研究问题、主要发现与重要局限，必要时简述方法；不把预印本、相关性或模型估计写成已确立的结论。`use_case` 写它服务哪个学习方向。
 
 ## 7. 搜索预算、Throttle 与时间预算
 
 四个机制互相独立，不要混用：
 
 - **搜索预算**是上限不是配额：查询不超过 `news.query_limit` / `deep_reading.query_limit`，打开页面不超过各自的 `candidate_limit`。可靠条目足够即停止。`news.verification_queries` 不自动执行，只在候选需要更好的一手来源时使用。
+- **动态跟进查询**：已找到的真实候选重要但需要补找原始研究、正式论文、官方来源或事件的可靠材料时，可用该候选页面或可靠搜索结果中的真实标题、研究名或事件名生成一条针对性查询。整次运行最多 1 条，计入所属栏目的查询预算；不得编造名称，不替代三语首轮，无此需要时不执行，失败不重试。
 - **Throttle**（仅 `throttle.enabled=true`）：搜索分批执行，批间暂停 `throttle.search_batch_delay_ms`；逐个打开来源页面，间隔 `throttle.source_open_interval_ms`。首次 429：立即进入降级，暂停 `throttle.first_429_cooldown_ms`，剩余候选预算乘以 `throttle.degraded_source_budget_factor`，不重试同一请求。第二次 429：停止所有新搜索与采集，只用已核验来源。403、DNS、超时、空页、付费墙只跳过该来源，不算 429、不触发降级。disabled 只跳过节流步骤，不放宽核验和预算。
 - **时间预算**：只看 `ctx.time_budget.cutoffs`。为 null 即不限时，按完整质量标准完成天气、新闻和 Deep Reading；不得从 "enabled"、较晚的时间或救援情境自行推断截止时间。不为 null 时，以 `ctx.run_started_at` 为起点，天气+新闻完成后计算 `elapsed_seconds`：≥ `skip_deep_reading_after_seconds` 跳过 Deep Reading；介于 `no_new_deep_reading_search_after_seconds` 与之之间不发起新的 Deep Reading 搜索；更早则允许一次有界尝试。之后不重试、不延长搜索、不凑数。
 - **软停止**：达到质量目标即主动停止，不耗尽预算。
