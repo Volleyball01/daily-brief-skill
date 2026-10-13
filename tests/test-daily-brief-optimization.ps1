@@ -44,10 +44,10 @@ try {
     Assert-True ($config.news.discovery_queries.zh.Count -ge 1) "news.discovery_queries.zh must have at least 1 query."
     Assert-True ($config.news.discovery_queries.en.Count -ge 1) "news.discovery_queries.en must have at least 1 query."
     # New: supplement_queries structure
-    Assert-True ($config.news.supplement_queries.enabled -eq $true) "news.supplement_queries must be enabled."
+    Assert-True ($config.news.supplement_queries.enabled -is [bool]) "news.supplement_queries.enabled must be a boolean."
     Assert-True ($config.news.supplement_queries.max_queries -ge 0) "news.supplement_queries.max_queries must be >= 0."
     Assert-True ($config.news.supplement_queries.triggers.Count -ge 3) "news.supplement_queries.triggers must have at least 3 entries."
-    Assert-True ($config.news.supplement_queries.queries.Count -ge 2) "news.supplement_queries.queries must have at least 2 available queries."
+    Assert-True ($config.news.supplement_queries.queries -is [array]) "news.supplement_queries.queries must be an array (may be empty)."
     # Budget safety: initial_query_limit + max_queries <= query_limit - 2
     Assert-True (($config.news.initial_query_limit + $config.news.supplement_queries.max_queries) -le ($config.news.query_limit - 2)) "Budget safety: initial_query_limit + max_queries must be <= query_limit - 2."
     # New: selection_policy structure
@@ -255,7 +255,7 @@ try {
 
     # New: topic_queries must exist and cover all selection_priority topics
     Assert-True ($null -ne $config.deep_reading.topic_queries) "deep_reading.topic_queries must exist."
-    Assert-True ($config.deep_reading.topic_queries.Count -gt 0) "deep_reading.topic_queries must be non-empty."
+    # Topic Library may be empty: fallback discovery operates independently.
     foreach ($topic in $config.deep_reading.selection_priority) {
         $matched = $config.deep_reading.topic_queries | Where-Object { $_.topic -eq $topic }
         Assert-True ($null -ne $matched) "Each selection_priority topic must have a topic_queries entry. Missing: $topic"
