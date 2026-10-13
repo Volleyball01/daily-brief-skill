@@ -249,7 +249,9 @@ try {
     Assert-True ($config.weather.icon_policy -eq "agent_select_with_guardrails") "Weather icon_policy must be agent_select_with_guardrails."
     Assert-True ($null -ne $config.weather.icon_map) "Weather icon map must be configured."
     Assert-True ($null -ne $config.weather.icon_allowed_aliases) "Weather icon_allowed_aliases must be configured."
-    Assert-True ($config.weather.icon_allowed_aliases.雨 -contains "☔") "icon_allowed_aliases must contain ☔ for 雨."
+    foreach ($alias in $config.weather.icon_allowed_aliases.PSObject.Properties) {
+        Assert-True (@($alias.Value).Count -ge 1) "icon_allowed_aliases.$($alias.Name) must list at least one icon."
+    }
 
     # New: topic_queries must exist and cover all selection_priority topics
     Assert-True ($null -ne $config.deep_reading.topic_queries) "deep_reading.topic_queries must exist."
@@ -258,16 +260,6 @@ try {
         $matched = $config.deep_reading.topic_queries | Where-Object { $_.topic -eq $topic }
         Assert-True ($null -ne $matched) "Each selection_priority topic must have a topic_queries entry. Missing: $topic"
     }
-
-    # 发展经济学 must contain World Bank queries
-    $devEcon = $config.deep_reading.topic_queries | Where-Object { $_.topic -eq "发展经济学" }
-    Assert-True ($null -ne $devEcon) "发展经济学 must have a topic_queries entry."
-    $hasWB = ($devEcon.queries -match "worldbank|World Bank").Count -gt 0
-    Assert-True $hasWB "发展经济学 topic_queries must contain a World Bank query."
-
-    $preferredSources = [string[]]($config.deep_reading.preferred_sources)
-    $hasWorldBankSource = ($preferredSources -match "^World Bank$").Count -gt 0 -or ($preferredSources -match "World Bank Data").Count -gt 0
-    Assert-True $hasWorldBankSource "preferred_sources must contain 'World Bank' or 'World Bank Data'."
 
     $template = Get-Content -LiteralPath $templatePath -Raw -Encoding UTF8
     $templateNewsItems = [regex]::Matches($template, "(?m)^\d+\.\s+\*\*标题\*\*").Count

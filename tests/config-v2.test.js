@@ -13,7 +13,6 @@ const errors = c => E.validateConfig(c, name).filter(x => x.severity === "error"
 assert.equal(Object.keys(rules.files).length, 1);
 assert(!fs.existsSync(path.join(repo, "config/daily-runtime.config.json")));
 for (const id of profiles) assert.deepEqual(fs.readdirSync(path.join(repo, "config/profiles", id)), [name]);
-assert.equal(original.deep_reading.topic_queries.length, 6);
 const cases = [
   ["missing-recap", c => { delete c.recap; }, false, "recap-object"],
   ["missing-monthly", c => { delete c.recap.monthly; }, false, "recap.monthly-object"],
@@ -67,9 +66,10 @@ for (const [id, mutate, valid, rule] of cases) {
   fs.writeFileSync(path.join(scratch, id + ".json"), JSON.stringify(c));
 }
 // Actual minimal edit planning across grow/shrink/zero, and Profile weather isolation.
-for (const size of [0, 1, 7]) {
+const grownSize = original.deep_reading.topic_queries.length + 1;
+for (const size of [0, 1, grownSize]) {
   const c = E.clone(original);
-  c.deep_reading.topic_queries = size === 7 ? c.deep_reading.topic_queries.concat([{ topic: "新主题", queries: ["new query"] }]) : c.deep_reading.topic_queries.slice(0, size);
+  c.deep_reading.topic_queries = size === grownSize ? c.deep_reading.topic_queries.concat([{ topic: "新主题", queries: ["new query"] }]) : c.deep_reading.topic_queries.slice(0, size);
   c.deep_reading.selection_priority = c.deep_reading.topic_queries.map(x => x.topic);
   const plan = E.planWrites(ws, { [name]: E.diffValues(original, c) });
   assert.equal(plan.length, profiles.length + 1);
