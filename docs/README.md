@@ -10,6 +10,7 @@
 | [Portable runtime](portable-runtime-and-deployment.md) | 本机 authority、Doctor、适配边界 |
 | [Deployment modes](deployment-modes.md) | Daily 模式、recap task handoff、desired/actual |
 | [Config & Settings](config-settings-v2.md) | 配置与 Profile、迁移、Settings 的写入边界 |
+| [Reading discovery vision](reading-discovery-vision.md) | 「值得读」知识发现理念、七主题讨论基准与两周试验方向（非执行契约） |
 | [Research policy](daily-research-policy.md) | 什么算已核验：来源、新闻核验、时效（搜索/throttle/时间预算流程在 Collector prompt） |
 | [Content policy](daily-content-policy.md) | 内容批准、Gate、发送与失败政策（Writer 仅失败路径读取） |
 | [Run contract](daily-run-contract.md) | 日期、产物保护与运行摘要 |
