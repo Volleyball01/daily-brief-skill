@@ -297,6 +297,27 @@ try {
     Assert-True ($s.email_sent -eq $true) 'email_sent=true after send'
     Assert-True ((Test-Path -LiteralPath $mailMarker) -and ([IO.File]::ReadAllText($mailMarker) -match [regex]::Escape("--body-file|$((Resolve-Path -LiteralPath $briefFile).Path)"))) 'the mail tool receives the formal brief'
 
+    Write-Output '=== Case 8b: news source concentration is a report-only warning (Check and Approve unchanged) ==='
+    $jtUrls = @(1..3 | ForEach-Object { "https://www.japantimes.co.jp/news/2026/10/06/japan/item-$_/" })
+    Write-Evidence -News @(@($jtUrls + $nhk) | ForEach-Object { New-NewsItem $_ }) -DeepReading $drItem
+    Write-Brief -NewsUrls @($jtUrls + $nhk) -DeepReadingBlock $drBlock
+    $r = Invoke-Script $finalizeScript @('-Date', $date)
+    Assert-True ($r.ExitCode -eq 0 -and $r.Text -match 'VALIDATOR: PASS' -and $r.Text -match 'FINALIZE_CHECK: PASS') "a concentrated brief must still pass Check: $($r.Text)"
+    Assert-True ($r.Text -match 'VALIDATOR_WARNING: NEWS_SOURCE_CONCENTRATION: Japan Times 3/4; non-blocking') "Check must show the concentration warning: $($r.Text)"
+    Write-Brief -NewsUrls @($nhk, $reuters) -DeepReadingBlock $drBlock
+    Write-Evidence -News @((New-NewsItem $nhk), (New-NewsItem $reuters)) -DeepReading $drItem
+    Assert-True ((Invoke-Script $finalizeScript @('-Date', $date)).Text -notmatch 'VALIDATOR_WARNING') 'a varied brief has no concentration warning'
+    Remove-Item -LiteralPath $statusFile, $mailMarker -Force
+    Write-Evidence -News @(@($jtUrls + $nhk) | ForEach-Object { New-NewsItem $_ }) -DeepReading $drItem
+    Write-Brief -NewsUrls @($jtUrls + $nhk) -DeepReadingBlock $drBlock
+    $r = Invoke-Script $finalizeScript @('-Date', $date, '-Mode', 'Approve')
+    Assert-True ($r.ExitCode -eq 0 -and $r.Text -match 'Email sent successfully') "the warning must not block approval or delivery: $($r.Text)"
+    $s = Get-Content -LiteralPath $statusFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert-True ($s.gate_status -eq 'SENDABLE' -and $s.delivery_allowed -eq $true -and $s.email_sent -eq $true) 'the warning does not change the approval fields'
+    Assert-True (-not ([IO.File]::ReadAllText($briefFile) -match 'NEWS_SOURCE_CONCENTRATION') -and -not ((@($s.PSObject.Properties | ForEach-Object { [string]$_.Value }) -join ' ') -match 'NEWS_SOURCE_CONCENTRATION')) 'the warning stays out of the brief (mail body) and the status'
+    Write-Evidence -News @((New-NewsItem $nhk), (New-NewsItem $reuters)) -DeepReading $drItem
+    Write-Brief -NewsUrls @($nhk, $reuters) -DeepReadingBlock $drBlock
+
     Write-Output '=== Case 9: delivery disabled by config is exit 3, approval kept ==='
     Remove-Item -LiteralPath $statusFile -Force
     Remove-Item -LiteralPath $mailMarker -Force

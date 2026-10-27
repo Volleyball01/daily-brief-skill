@@ -57,6 +57,7 @@ pwsh -NoProfile -File "<skill_root>/scripts/resolve-stage-context.ps1" -Stage co
 2. 合并为候选池，按事件去重：同一事件的多个来源聚合为一个候选簇，不按 URL 简单去重。
 3. 某语言首轮因搜索故障无结果时，不跳过该语言配额，可在补充查询中改用该语言其他查询词重试。
 4. 时效靠核验，不靠查询措辞：搜索工具支持时间范围过滤时优先使用；不强制给每条查询追加年月，仅在某条查询需要时加入由 `ctx.date` 推得的日期词。入选时间以最终页面的发布时间、更新时间与事件实际发生时间区分判断（research policy Timeliness）。
+5. 媒体 RSS 或栏目列表（如 Japan Times RSS、NHK RSS `https://news.web.nhk/n-data/conf/na/rss/cat0.xml`）只补充候选，不替代首轮；条目照常事件去重并打开最终正文核验，计入 `news.candidate_limit`。一个入口失效只说明该入口失效，可换同媒体其他入口，不推断整家媒体不可用。
 
 ### 核验前粗排
 
@@ -85,6 +86,7 @@ pwsh -NoProfile -File "<skill_root>/scripts/resolve-stage-context.ps1" -Stage co
 
 - **有限前瞻**：获得 `news.count_target` 条 verified 后不机械停止；若粗排列表中仍有"可能明显优于当前最低项"的候选，最多再核验 `news.selection_policy.post_target_lookahead_limit` 个（不超过 `news.candidate_limit`）。剩余候选明显重复、低质、过期或常规时直接软停止。
 - **默认替换**：`news.selection_policy.better_candidate_action` 为 `replace_lowest_ranked`——更优候选替换当前最低排名条目，不默认增加条数。
+- **来源集中复查**：初选后同一刊载网站占入选过半且至少 3 条时，先从已有候选池找其他可靠来源的独立事件，用有限前瞻额度核验并与最低项比较；候选不足、`news.query_limit` 仍有余量且未因 429 停止时，最多再做 1 条跨来源发现查询。只有核验后新闻价值明显更高才替换；没有就保留原选择，不为来源多样换掉更好的新闻。运行汇报用一句话说明是否触发、比较结果与是否替换。
 - **扩容是例外路径**：先完成替换判断。超出 `news.count_target` 的条目必须同时满足：已核验；与已选条目是独立事件；本身异常重大；已选条目都达到正常质量；并至少满足两项高重要性锚点（影响规模明显更高或跨多国/关键系统、历史首次或制度性变化、明确的跨国/系统性/持续公共影响、新的重大实质进展有可靠来源直接支持、至少两个独立可靠来源交叉支持）。`region_gap` 不能单独触发扩容；每个候选只判断一次；总数不超过 `news.count_max`。找不到时，`news.count_target` 条就是正常成功。
 
 ## 6. Deep Reading

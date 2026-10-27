@@ -98,6 +98,17 @@ Assert-True ($collectorContent -match '`article_type` 写明证据状态') "Coll
 Assert-True ($researchPolicy -match '预印本（未经同行评审）') "Research policy (read by the Collector every run) must define the preprint label"
 Assert-True ($stylePolicy -match '预印本必须写明"未经同行评审"') "Style policy (read by the Writer in both modes) must carry the preprint label into the brief"
 
+Write-Output "=== News source concentration: channels supplement, bounded review, no hard quota ==="
+$rssRule = [regex]::Match($collectorContent, '(?m)^5\. 媒体 RSS[^\n]*').Value
+Assert-True ($rssRule -match '只补充候选，不替代首轮' -and $rssRule -match '打开最终正文核验' -and $rssRule -match 'news\.candidate_limit') "RSS/list entries must only supplement the first round, be verified on the final page and count toward candidate_limit"
+Assert-True ($rssRule -match 'news\.web\.nhk/n-data/conf/na/rss/cat0\.xml' -and $rssRule -match '不推断整家媒体不可用') "Collector must name the current NHK RSS and not generalize one dead entry to a whole outlet"
+$review = [regex]::Match($collectorContent, '\*\*来源集中复查\*\*[^\n]*').Value
+Assert-True ($review -match '过半且至少 3 条' -and $review -match '已有候选池' -and $review -match '有限前瞻额度') "Concentration review must trigger on >half and >=3, starting from the existing pool and lookahead budget"
+Assert-True ($review -match 'news\.query_limit' -and $review -match '429' -and $review -match '最多再做 1 条') "Concentration review must stay within query_limit, stop after 429 and add at most one query"
+Assert-True ($review -match '明显更高才替换' -and $review -match '保留原选择') "Concentration review must replace only clearly better news and otherwise keep the selection"
+Assert-True ($collectorContent -notmatch '最多 2 条同|至少 3 家|来源多样优先') "Collector must not introduce a hard per-outlet quota"
+Assert-True ($researchPolicy -match 'news\.web\.nhk') "Research policy must treat news.web.nhk as a legitimate NHK domain"
+
 # Fixed normal-path instruction budget (bytes, UTF-8). Before #52: Collector
 # ~57 KB, Writer ~57 KB; September 2026 baseline ~24 KB / ~22 KB. At #52 PR 1
 # the chains measure ~22.3 KB / ~14.8 KB; the limits leave ~15-20% headroom so

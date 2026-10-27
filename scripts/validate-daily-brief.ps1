@@ -310,6 +310,34 @@ foreach ($duplicate in $duplicateUrls) {
     Add-Warning "检测到重复来源链接，请确认是否为同一事件或误用链接：$($duplicate.Name)"
 }
 
+# 11b. News source concentration: a non-blocking reminder for maintainers.
+# Counts the publishing site of the first link in each numbered 今日要闻 item
+# (weather, Deep Reading and secondary links are ignored). Never an error and
+# never a gate: concentration alone does not make a brief unsendable.
+function Get-NewsPublisherKey {
+    param([string]$Url)
+    $uri = $null
+    if (-not [System.Uri]::TryCreate($Url, [System.UriKind]::Absolute, [ref]$uri)) { return $null }
+    $hostName = $uri.Host.ToLowerInvariant()
+    if ([string]::IsNullOrWhiteSpace($hostName)) { return $null }
+    # NHK publishes news on both news.web.nhk and *.nhk.or.jp.
+    if ($hostName -eq "nhk" -or $hostName.EndsWith(".nhk") -or $hostName -eq "nhk.or.jp" -or $hostName.EndsWith(".nhk.or.jp")) { return "NHK" }
+    $hostName = $hostName -replace "^(www\d*|m|amp)\.", ""
+    if ($hostName -eq "japantimes.co.jp") { return "Japan Times" }
+    return $hostName
+}
+
+$newsItemBlocks = [regex]::Matches($newsContent, "(?ms)^\d+\.\s+(?<body>.*?)(?=^\d+\.\s|\z)")
+$newsPublishers = @(foreach ($block in $newsItemBlocks) {
+    $firstLink = [regex]::Match($block.Groups["body"].Value, "\[[^\]]+\]\((https?://[^)\s]+)\)")
+    if ($firstLink.Success) { [pscustomobject]@{ Key = (Get-NewsPublisherKey $firstLink.Groups[1].Value) } }
+})
+$newsLinkedCount = $newsPublishers.Count
+$topPublisher = @($newsPublishers | Where-Object { $null -ne $_.Key } | Group-Object Key | Sort-Object Count -Descending | Select-Object -First 1)
+if ($newsLinkedCount -ge 3 -and $topPublisher.Count -eq 1 -and $topPublisher[0].Count -ge 3 -and ($topPublisher[0].Count * 2) -gt $newsLinkedCount) {
+    Add-Warning "NEWS_SOURCE_CONCENTRATION: $($topPublisher[0].Name) $($topPublisher[0].Count)/$newsLinkedCount; non-blocking"
+}
+
 # 12. Deep Reading format
 $deepReadingSectionMatch = [regex]::Match(
     $contentNormalized,

@@ -17,6 +17,8 @@
                             the brief; with item=null the brief says
                             "今日暂无合适的深度阅读推荐" (or, when
                             deep_reading.enabled=false, "今日未启用深度阅读推荐")
+    A passing validator's NEWS_SOURCE_CONCENTRATION warning is echoed as
+    VALIDATOR_WARNING (report only; never affects the result).
     Prints FINALIZE_CHECK: PASS (exit 0) or FINALIZE_CHECK: FAIL (exit 1).
     Never writes status.
 
@@ -164,7 +166,12 @@ function Invoke-FinalizeCheck {
     }
 
     $r = Invoke-ChildScript $runtime.validator.path @('-FilePath', $BriefPath, '-ExpectedDate', $Date, '-TimeZone', [string]$config.validator_timezone_id)
-    if ($r.ExitCode -eq 0) { $script:report.Add('VALIDATOR: PASS') }
+    if ($r.ExitCode -eq 0) {
+        $script:report.Add('VALIDATOR: PASS')
+        # Non-blocking maintainer reminder: shown in the run report only; it
+        # changes neither the Check result nor approval or delivery.
+        foreach ($line in @($r.Output | Where-Object { $_ -match '^- NEWS_SOURCE_CONCENTRATION:' })) { $script:report.Add("VALIDATOR_WARNING: $($line.Substring(2))") }
+    }
     else {
         $ok = $false
         $script:report.Add('VALIDATOR: FAIL')

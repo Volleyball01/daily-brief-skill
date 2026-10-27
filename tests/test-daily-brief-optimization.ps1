@@ -513,6 +513,58 @@ try {
     # Restore original fixture for subsequent tests
     [System.IO.File]::WriteAllText($fixturePath, $fixture, [System.Text.UTF8Encoding]::new($false))
 
+    # News source concentration is a non-blocking reminder: PASS + WARNINGS and
+    # exit 0, never FAIL. Only the first link of each 今日要闻 item counts, by
+    # publishing site (NHK domains merged, other .co.jp sites kept apart).
+    $newsLine = "1. **测试新闻** — 已由来源正文支持。[来源](https://example.com/news)"
+    Assert-True ($fixture.Contains($newsLine)) "Fixture setup: news line not found."
+    $jt = @(1..4 | ForEach-Object { "https://www.japantimes.co.jp/news/2026/06/05/japan/item-$_/" })
+    $nhkWeb = "https://news.web.nhk/newsweb/na/na-k10014937271000"
+    $reutersUrl = "https://www.reuters.com/world/japan/item-2026-06-05/"
+    $apUrl = "https://apnews.com/article/item-2026-06-05"
+    $concentrationCases = @(
+        @{ Name = "JT/JT/JT/NHK"; Links = @($jt[0], $jt[1], $jt[2], $nhkWeb); Expect = "Japan Times 3/4" },
+        @{ Name = "JT/JT/NHK/Reuters"; Links = @($jt[0], $jt[1], $nhkWeb, $reutersUrl); Expect = $null },
+        @{ Name = "JT x4"; Links = $jt; Expect = "Japan Times 4/4" },
+        @{ Name = "JT x2 (only two items)"; Links = @($jt[0], $jt[1]); Expect = $null },
+        @{ Name = "NHK domains merged"; Links = @($nhkWeb, "https://www3.nhk.or.jp/nhkworld/en/news/20260605_01/", "https://www.nhk.or.jp/politics/articles/1/", $reutersUrl); Expect = "NHK 3/4" },
+        @{ Name = "distinct .co.jp sites"; Links = @("https://www.yomiuri.co.jp/national/1/", $jt[0], "https://www.tokyo-np.co.jp/article/1", "https://www.asahi.com/articles/1.html"); Expect = $null },
+        @{ Name = "unparseable URLs"; Links = @("https://bad_host:99999/a", "https://bad_host:99999/b", "https://bad_host:99999/c", $nhkWeb); Expect = $null }
+    )
+    foreach ($case in $concentrationCases) {
+        $n = 0
+        $items = @($case.Links | ForEach-Object { $n++; "$n. **新闻$n** — 已由来源正文支持。[来源$n]($_)" }) -join "`n"
+        [System.IO.File]::WriteAllText($fixturePath, $fixture.Replace($newsLine, $items), [System.Text.UTF8Encoding]::new($false))
+        $caseOutput = (& $validatorPath -FilePath $fixturePath -ExpectedDate "2026-06-05" 2>&1) -join "`n"
+        Assert-True ($LASTEXITCODE -eq 0 -and $caseOutput -match "^PASS") "Source concentration must never fail validation ($($case.Name)): $caseOutput"
+        if ($case.Expect) {
+            Assert-True ($caseOutput -match "(?m)^WARNINGS" -and $caseOutput -match [regex]::Escape("NEWS_SOURCE_CONCENTRATION: $($case.Expect); non-blocking")) "Expected concentration warning '$($case.Expect)' ($($case.Name)): $caseOutput"
+        }
+        else {
+            Assert-True ($caseOutput -notmatch "NEWS_SOURCE_CONCENTRATION") "No concentration warning expected ($($case.Name)): $caseOutput"
+        }
+    }
+
+    # Weather, Deep Reading and secondary links inside an item are not news sources.
+    $otherLinksFixture = $fixture.Replace($newsLine, (@(
+        "1. **新闻1** — 已由来源正文支持。[来源1]($($jt[0]))",
+        "2. **新闻2** — 已由来源正文支持。[来源2]($nhkWeb) 另见 [背景]($($jt[1]))",
+        "3. **新闻3** — 已由来源正文支持。[来源3]($reutersUrl)",
+        "4. **新闻4** — 已由来源正文支持。[来源4]($apUrl)"
+    ) -join "`n")).Replace("https://example.com/weather", $jt[2]).Replace("https://example.com/deep-reading", $jt[3])
+    [System.IO.File]::WriteAllText($fixturePath, $otherLinksFixture, [System.Text.UTF8Encoding]::new($false))
+    $otherLinksOutput = (& $validatorPath -FilePath $fixturePath -ExpectedDate "2026-06-05" 2>&1) -join "`n"
+    Assert-True ($LASTEXITCODE -eq 0 -and $otherLinksOutput -notmatch "NEWS_SOURCE_CONCENTRATION") "Weather, Deep Reading and secondary item links must not count as news sources: $otherLinksOutput"
+
+    # A real error still fails; the concentration warning cannot mask it.
+    $jtItems = @(1..4 | ForEach-Object { "$_. **新闻$_** — 已由来源正文支持。[来源$_]($($jt[$_ - 1]))" }) -join "`n"
+    $errorFixture = $fixture.Replace($newsLine, $jtItems) -replace "(?ms)^## 💬 今日寄语.*\z", ""
+    [System.IO.File]::WriteAllText($fixturePath, $errorFixture, [System.Text.UTF8Encoding]::new($false))
+    $errorOutput = (& $validatorPath -FilePath $fixturePath -ExpectedDate "2026-06-05" 2>&1) -join "`n"
+    Assert-True ($LASTEXITCODE -ne 0 -and $errorOutput -match "^FAIL" -and $errorOutput -match "NEWS_SOURCE_CONCENTRATION") "A missing section must still FAIL alongside the concentration warning: $errorOutput"
+
+    [System.IO.File]::WriteAllText($fixturePath, $fixture, [System.Text.UTF8Encoding]::new($false))
+
     # Conflict: 暂无推荐 + actual recommendation must fail
     $replacement = '${1}今日暂无合适的深度阅读推荐。' + "`n" + "`n"
     $conflictFixture = $fixture -replace "(?ms)^(## 📖 今日值得读\s*\n)(?=- \*\*)", $replacement
