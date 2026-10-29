@@ -284,9 +284,62 @@ try {
     if (Test-Path -LiteralPath $marker) {
         $sentArgs = [IO.File]::ReadAllText($marker, $utf8NoBom)
         Assert-True ($sentArgs -match '--subject\|AUTHORITY 2026-06-05\|--body-file') "the subject must follow config email.subject_format, got '$sentArgs'"
+        Assert-True ($sentArgs -match '\|--markdown\|--theme\|daily-brief\|--palette\|amber$') "the brief must request the daily-brief layout with config email.palette (Bing cover = tool default), got '$sentArgs'"
     }
+    Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
+
+    # email.palette / email.cover follow config (settings panel)
+    function New-LookConfig([string]$Palette, [string]$Cover) {
+        $p = New-ScratchBriefConfig
+        $c = Read-Json $p
+        $c.email.palette = $Palette
+        $c.email.cover = $Cover
+        [IO.File]::WriteAllText($p, ($c | ConvertTo-Json -Depth 20), $utf8NoBom)
+        return $p
+    }
+    New-Sendable
+    $null = & $pwshPath -NoProfile -File $send -Date $date -ConfigPath (New-LookConfig "teal" "none") 2>&1
+    $sentArgs = if (Test-Path -LiteralPath $marker) { [IO.File]::ReadAllText($marker, $utf8NoBom) } else { "" }
+    Assert-True ($sentArgs -match '\|--palette\|teal\|--no-cover$') "email.palette=teal, email.cover=none must reach the email tool, got '$sentArgs'"
+    Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
+    $coverDir = Join-Path $data "covers"
+    New-Item -ItemType Directory -Path $coverDir -Force | Out-Null
+    [IO.File]::WriteAllBytes((Join-Path $coverDir "a.jpg"), [byte[]](0xFF, 0xD8, 0xFF))
+    New-Sendable
+    $null = & $pwshPath -NoProfile -File $send -Date $date -ConfigPath (New-LookConfig "amber" "local") 2>&1
+    $sentArgs = if (Test-Path -LiteralPath $marker) { [IO.File]::ReadAllText($marker, $utf8NoBom) } else { "" }
+    Assert-True ($sentArgs -match '\|--cover-file\|.*covers[\\/]a\.jpg$') "email.cover=local must pass a picture from <data_root>/covers, got '$sentArgs'"
+    Remove-Item -LiteralPath $coverDir -Recurse -Force
+    New-Sendable
+    $out = & $pwshPath -NoProfile -File $send -Date $date -ConfigPath (New-LookConfig "amber" "local") 2>&1
+    $sentArgs = if (Test-Path -LiteralPath $marker) { [IO.File]::ReadAllText($marker, $utf8NoBom) } else { "" }
+    Assert-True ($sentArgs -match '\|--no-cover$' -and ($out -join ' ') -match 'COVER_LOCAL_EMPTY') "email.cover=local with no pictures must send without a cover, got '$sentArgs'"
     Assert-True ((Read-Json $statusFile).email_sent -eq $true) "a successful send must set email_sent=true"
     Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
+
+    # an older email tool without --theme: one call only, no retry, failure recorded for Recovery
+    $mailToolSource = [IO.File]::ReadAllText($mailTool, $utf8NoBom)
+    $callLog = Join-Path $tempRoot "mail-calls.txt"
+    [IO.File]::WriteAllText($mailTool, "[System.IO.File]::AppendAllText('$callLog', (`$args -join '|') + [Environment]::NewLine); if (`$args -contains '--theme') { Write-Output 'send_mail.py: error: unrecognized arguments: --theme daily-brief'; exit 2 }; [System.IO.File]::WriteAllText('$marker', (`$args -join '|'), [System.Text.UTF8Encoding]::new(`$false)); exit 0", $utf8NoBom)
+    New-Sendable
+    $out = & $pwshPath -NoProfile -File $send -Date $date -ConfigPath (New-ScratchBriefConfig) 2>&1
+    $sendExit = $LASTEXITCODE
+    $calls = @(Get-Content -LiteralPath $callLog -ErrorAction SilentlyContinue | Where-Object { $_ })
+    $st = Read-Json $statusFile
+    Assert-True ($sendExit -eq 1 -and $calls.Count -eq 1 -and -not (Test-Path -LiteralPath $marker)) "an incompatible email tool must be called exactly once and never retried: exit=$sendExit calls=$($calls.Count) $($out -join ' ')"
+    Assert-True ($st.email_sent -eq $false -and $st.delivery_allowed -eq $true -and $st.error -match '^EMAIL_TOOL_INCOMPATIBLE') "an incompatible email tool must leave an EMAIL_TOOL_INCOMPATIBLE error and keep the approval for Recovery, got '$($st.error)'"
+
+    # any other non-zero exit (here 2 without the --theme message) is also not retried
+    Remove-Item -LiteralPath $callLog -Force -ErrorAction SilentlyContinue
+    [IO.File]::WriteAllText($mailTool, "[System.IO.File]::AppendAllText('$callLog', 'call' + [Environment]::NewLine); Write-Output 'some other failure'; exit 2", $utf8NoBom)
+    New-Sendable
+    $out = & $pwshPath -NoProfile -File $send -Date $date -ConfigPath (New-ScratchBriefConfig) 2>&1
+    $sendExit = $LASTEXITCODE
+    $calls = @(Get-Content -LiteralPath $callLog -ErrorAction SilentlyContinue | Where-Object { $_ })
+    $st = Read-Json $statusFile
+    Assert-True ($sendExit -eq 1 -and $calls.Count -eq 1 -and $st.error -eq 'Email send failed with exit code 2') "exit code 2 alone must not trigger a retry: exit=$sendExit calls=$($calls.Count) error='$($st.error)'"
+    [IO.File]::WriteAllText($mailTool, $mailToolSource, $utf8NoBom)
+    Remove-Item -LiteralPath $marker, $callLog -Force -ErrorAction SilentlyContinue
 
     # recovery with auto-send on resends an approved, unsent brief (regression)
     New-Sendable

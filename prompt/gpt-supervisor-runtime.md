@@ -70,8 +70,8 @@
 Mandatory Chinese Polish Pass → P0/P1 self-check。Polish 规则见 `docs/brief-style-policy.md` §5；
 修改后重跑 validator。检查期间不搜索、不启动 subagent、不大范围重写。
 
-机械部分统一用只读 Check（不写状态、不发送；含 post-write check、validator、
-Brief-vs-Evidence 与新闻 floor）：
+机械部分统一用 Check（不写状态、不发送；当天首次会按快照写入天气附加行，之后不再变化；
+含 post-write check、validator、Brief-vs-Evidence 与新闻 floor）：
 
 ```powershell
 pwsh -NoProfile -File "<skill_root>/scripts/finalize-daily-brief.ps1" -Date '<YYYY-MM-DD>'

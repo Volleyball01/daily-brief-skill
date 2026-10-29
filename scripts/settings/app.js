@@ -311,6 +311,8 @@ function settingDefs() {
     pref("deep_reading.dedupe_days", "深度阅读不重复推荐", v => v + " 天内"),
     pref("send_if_ready.enabled", "自动发送邮件", onOff),
     pref("email.subject_format", "邮件标题", v => "「" + formatNetDate(String(v || ""), briefToday()) + "」"),
+    pref("email.palette", "邮件配色", v => PALETTE_TEXT[v === undefined ? "amber" : v] || String(v)),
+    pref("email.cover", "邮件封面", v => COVER_TEXT[v === undefined ? "bing" : v] || String(v)),
     pref("schedule.collector", "运行时间 · 采集", String, { schedule: true }),
     pref("schedule.writer_sender", "运行时间 · 写作与发送", String, { schedule: true }),
     pref("schedule.supervisor", "运行时间 · 监督兜底", String, { schedule: true }),
@@ -375,6 +377,9 @@ function topicDiff(a, b) {
 
 // Recap trigger (Issue #45). An absent key means "scheduled".
 const TRIGGER_TEXT = { scheduled: "自动运行", reminder: "提醒我" };
+// Email look (email.palette / email.cover). An absent key means the default.
+const PALETTE_TEXT = { amber: "琥珀", teal: "松石绿", indigo: "靛蓝" };
+const COVER_TEXT = { bing: "必应每日壁纸", local: "本地图片", none: "不显示" };
 function triggerFmt(v) { return TRIGGER_TEXT[v === undefined ? "scheduled" : v] || String(v); }
 
 function defMap() { return Object.fromEntries(settingDefs().map(d => [d.id, d])); }
@@ -732,6 +737,18 @@ function prefBlock(defsIn, title, desc, scope, control, extraError, hideIssues) 
     control,
     extraError ? el("div", { class: "pref-error" }, extraError) : null,
     issues.length ? el("div", { class: "pref-error" }, issues.join(" ")) : null);
+}
+
+// Email look: colour palette and cover picture (email.palette / email.cover).
+function lookBlock(palette, cover) {
+  const seg = (def, text) => {
+    const cur = effectiveSetting(def, "draft");
+    return el("div", { class: "segmented", role: "group", "aria-label": def.label }, Object.keys(text).map(v =>
+      el("button", { type: "button", id: "look-" + domId(def.id) + "-" + v, "aria-pressed": String(cur === v), onclick: () => { if (cur !== v) writeSetting(def, v); } }, text[v])));
+  };
+  return prefBlock([palette, cover], "邮件外观",
+    "配色决定标题、按钮和天气卡片的强调色。封面显示在邮件最上方：必应每日壁纸每天自动更换；本地图片从数据目录下的 covers 文件夹里按日期轮换（放 .jpg 或 .png）。图片取不到时照常发送，只是没有封面。",
+    scopeAll(), fields(["配色", seg(palette, PALETTE_TEXT)], ["封面", seg(cover, COVER_TEXT)]));
 }
 
 function scopeAll() { return el("span", { class: "scope", title: "保存时同步到所有环境，切换环境后仍然有效" }, "所有环境通用"); }
@@ -1153,7 +1170,8 @@ function renderPrefs() {
   const autoSend = E.getPath(br, ["send_if_ready", "enabled"]) !== false;
   const mailCard = el("div", { class: "card" },
     autoSend ? null : el("div", { class: "card-note" }, "自动发送目前已关闭（在", el("button", { class: "linkbtn", type: "button", onclick: () => selectTab("daily") }, "日常设置"), "开启），标题会在重新开启后使用。"),
-    subjectBlock(defs["email.subject_format"]));
+    subjectBlock(defs["email.subject_format"]),
+    lookBlock(defs["email.palette"], defs["email.cover"]));
 
   const schedDefs = ["schedule.collector", "schedule.writer_sender", "schedule.supervisor", "schedule.recovery"].map(id => defs[id]);
   const schedChanged = schedDefs.some(isChanged);

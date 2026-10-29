@@ -246,9 +246,35 @@ catch {
 }
 $emailCommand = $senderRuntime.email.command
 
+# Look of the email (settings panel): colour palette and cover picture.
+# email.cover: bing = today's Bing picture, local = a picture from
+# <data_root>/covers (one per day, rotating), none = no cover.
+$palette = [string]$config.email.palette
+if ($palette -notin @('amber', 'teal', 'indigo')) { $palette = 'amber' }
+$layoutArgs = @('--palette', $palette)
+switch ([string]$config.email.cover) {
+    'none' { $layoutArgs += '--no-cover' }
+    'local' {
+        $coverDir = Join-Path $senderRuntime.data_root 'covers'
+        $pictures = @(Get-ChildItem -LiteralPath $coverDir -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Extension -match '^\.(jpe?g|png)$' } | Sort-Object Name)
+        if ($pictures.Count -gt 0) { $layoutArgs += @('--cover-file', $pictures[$dateObj.DayOfYear % $pictures.Count].FullName) }
+        else {
+            Write-Output "COVER_LOCAL_EMPTY: no .jpg/.png in $coverDir; sending without a cover."
+            $layoutArgs += '--no-cover'
+        }
+    }
+    default {}  # bing (the email tool's default)
+}
+
 try {
-    & $emailCommand --subject $subject --body-file $briefPath --markdown 2>&1
-    if ($LASTEXITCODE -eq 0) {
+    # Exactly one send attempt, with the dedicated "daily-brief" HTML layout.
+    # No automatic retry: an exit code alone cannot prove that nothing was sent,
+    # so any failure is recorded and left to Recovery (never sent twice here).
+    $sendOutput = @(& $emailCommand --subject $subject --body-file $briefPath --markdown --theme daily-brief @layoutArgs 2>&1)
+    $sendExitCode = $LASTEXITCODE
+    $sendOutput | ForEach-Object { Write-Output $_ }
+    if ($sendExitCode -eq 0) {
         Write-Output "Email sent successfully."
 
         # Update status
@@ -268,12 +294,19 @@ try {
         # gate_status=SENDABLE. delivery_allowed only expresses content
         # approval; it must not be reset on send-layer failure so a later
         # stage (Recovery) can resend.
+        $incompatible = ($sendOutput -join "`n") -match 'unrecognized arguments: .*--(theme|palette|cover-file|no-cover)|invalid choice: .(daily-brief|amber|teal|indigo).'
         $status.email_sent = $false
-        $status.error = "Email send failed with exit code $LASTEXITCODE"
+        $status.error = if ($incompatible) {
+            "EMAIL_TOOL_INCOMPATIBLE: email-notify 不支持日报版式参数（--theme daily-brief / --palette / --cover-file）。不要手动重发或修改发送参数；升级 email-notify 后由 Recovery 补发。"
+        }
+        else {
+            "Email send failed with exit code $sendExitCode"
+        }
         $status.updated_at = (Get-Date -Format "o")
         $json = $status | ConvertTo-Json -Depth 3
         [System.IO.File]::WriteAllText($statusFile, $json, [System.Text.UTF8Encoding]::new($false))
-        Write-Output "EMAIL_COMMAND_FAILED: exit code $LASTEXITCODE"
+        if ($incompatible) { Write-Output $status.error }
+        Write-Output "EMAIL_COMMAND_FAILED: exit code $sendExitCode"
         exit 1
     }
 }

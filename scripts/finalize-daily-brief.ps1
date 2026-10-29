@@ -7,6 +7,17 @@
 .DESCRIPTION
   -Mode Check (default)
     Runs, in order, and reports each result:
+      0. weather extras     scripts/add-weather-extras.ps1 writes sunrise/sunset,
+                            moon phase, particulate estimate, UV and humidity
+                            lines (never fails). The first Check of the day
+                            fetches them and records the result in
+                            <evidence>/<date>/weather-extras.json; every later
+                            Check and Approve rebuilds the same lines from that
+                            snapshot without network, so the brief does not
+                            change after the self-check; Approve never
+                            computes (no current snapshot: brief untouched).
+                            This is the only write Check makes, and it is
+                            not a Writer edit.
       1. post-write check   scripts/test-brief-written.ps1 (config post_write_check.min_bytes)
       2. validator          scripts/validate-daily-brief.ps1 (config validator_timezone_id)
       3. brief vs evidence  evidence carries at least the news floor
@@ -20,7 +31,8 @@
     A passing validator's NEWS_SOURCE_CONCENTRATION warning is echoed as
     VALIDATOR_WARNING (report only; never affects the result).
     Prints FINALIZE_CHECK: PASS (exit 0) or FINALIZE_CHECK: FAIL (exit 1).
-    Never writes status.
+    Never writes status. DAILY_BRIEF_WEATHER_EXTRAS=offline (no network;
+    a first offline run is recorded and kept) or =off (step skipped).
 
   -Mode Approve
     Use only after the content gates the agent owns (Mandatory Chinese
@@ -153,6 +165,23 @@ function Invoke-FinalizeCheck {
         $script:report.Add('POST_WRITE_CHECK: FAIL')
         $script:report.Add("- brief file not found: $BriefPath")
         return $false
+    }
+
+    # Deterministic weather extras (sunrise/sunset, moon phase, particulate
+    # estimate, UV, humidity) are written into the brief before any check sees
+    # it. The first run fixes them in <evidence>/<date>/weather-extras.json;
+    # later Checks and Approve rebuild the same lines from it, offline. Never
+    # blocking: the script always exits 0 and only reports WEATHER_EXTRAS lines.
+    # DAILY_BRIEF_WEATHER_EXTRAS=offline skips the network (a first offline run
+    # is recorded like any other), =off skips the step: no brief or snapshot write.
+    if ($env:DAILY_BRIEF_WEATHER_EXTRAS -ne 'off') {
+        $extrasArgs = @('-BriefPath', $BriefPath, '-Date', $Date, '-ConfigPath', $ConfigPath, '-SnapshotPath', (Join-Path $evidenceDir 'weather-extras.json'))
+        if ($env:DAILY_BRIEF_WEATHER_EXTRAS -eq 'offline') { $extrasArgs += '-Offline' }
+        # Approve never computes extras: it rebuilds from the current snapshot
+        # or leaves the reviewed brief alone (e.g. a snapshot of an older schema).
+        if ($Mode -eq 'Approve') { $extrasArgs += '-Frozen' }
+        $r = Invoke-ChildScript (Join-Path $PSScriptRoot 'add-weather-extras.ps1') $extrasArgs
+        foreach ($line in @($r.Output | Where-Object { $_ -match '^WEATHER_EXTRAS' })) { $script:report.Add($line) }
     }
 
     $minBytes = 500

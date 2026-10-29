@@ -494,11 +494,14 @@ foreach ($keyword in $publicBodyNoiseKeywords) {
 
 # 18. Motto: no Japanese kana characters
 #    The motto (## 💬 今日寄语) must be pure Chinese; kana detected = hard FAIL.
+#    Currently OFF: models now write natural Chinese reliably, and kaomoji in the
+#    motto often use kana-range characters (・ ノ ヽ). Set to $true to re-enable.
+$enforceMottoKanaCheck = $false
 $mottoSectionMatch = [regex]::Match(
     $contentNormalized,
     "(?ms)^## 💬 今日寄语\s*\n(?<body>.*?)(?=^##\s|\z)"
 )
-if ($mottoSectionMatch.Success) {
+if ($enforceMottoKanaCheck -and $mottoSectionMatch.Success) {
     $mottoText = $mottoSectionMatch.Groups["body"].Value
     $kanaMatches = [regex]::Matches($mottoText, '[\u3040-\u309F\u30A0-\u30FF]')
     if ($kanaMatches.Count -gt 0) {

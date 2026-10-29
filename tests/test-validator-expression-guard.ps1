@@ -91,11 +91,13 @@ try {
     Write-Output "  PASS"
 
     # ============================================================
-    # Case B: Motto contains Japanese kana → FAIL
+    # Case B: the motto kana check is switched off ($enforceMottoKanaCheck = $false
+    # in validate-daily-brief.ps1), so kaomoji with kana-range characters pass.
+    # If the check is turned back on, flip this case to expect FAIL / 假名 again.
     # ============================================================
-    Write-Output "[Case B] Motto with Japanese kana should FAIL..."
+    Write-Output "[Case B] Motto with a kaomoji (kana-range characters) should PASS while the kana check is off..."
 
-    $caseB = $validBrief.Replace('今天天气不错，适合出去走走。', '近畿昨日梅雨明け，今天正式入暑。')
+    $caseB = $validBrief.Replace('今天天气不错，适合出去走走。', '今天天气不错，适合出去走走。ヽ(・ω・)ノ')
     $caseBPath = Join-Path $fixtureRoot "2026-07-09-早间简报.md"
     [System.IO.File]::WriteAllText($caseBPath, $caseB, [System.Text.UTF8Encoding]::new($false))
 
@@ -103,9 +105,8 @@ try {
     $caseBExitCode = $result.ExitCode
     $caseBOutputText = $result.Output
 
-    Assert-True ($caseBExitCode -ne 0) "[Case B] Validator should exit non-zero for kana in motto."
-    Assert-True ($caseBOutputText -match "^FAIL") "[Case B] Validator output should start with FAIL."
-    Assert-True ($caseBOutputText -match "假名") "[Case B] FAIL reason should mention 假名."
+    Assert-True ($caseBExitCode -eq 0) "[Case B] A kaomoji in the motto must not fail validation while the kana check is off. Output: $caseBOutputText"
+    Assert-True ($caseBOutputText -notmatch "假名") "[Case B] No 假名 error while the kana check is off."
 
     Write-Output "  PASS"
 

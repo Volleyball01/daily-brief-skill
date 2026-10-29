@@ -8,7 +8,7 @@
 根据今天已经核验的 evidence，为这位读者写一份**值得每天打开**的个人早间简报：几分钟能读完，读完比只看标题多理解一层。目标不是摘要所有材料，而是把重要的事解释清楚。
 
 - 新闻先说明发生了什么，再用自然中文点出为什么值得今天关注；有明确下一步时说接下来看什么。concise but substantive：删冗余，不删意义。
-- 天气服务今天出门的实际决定；今日值得读说清值得花时间的理由；寄语简短、具体、不说教。
+- 天气服务今天出门的实际决定；天气附加行由 finalize 写入，不要自己写或改动；今日值得读说清值得花时间的理由；寄语简短、具体、不说教，以一句简短祝福收尾并可带一个颜文字（新闻沉重时不放），不必每天谈天气。
 - 读者是 stage context 的 `reader`：用来选择解释角度，不在正文称呼或介绍读者。
 - 写作与润色标准只以 `docs/brief-style-policy.md` 为准。
 
@@ -46,7 +46,7 @@ pwsh -NoProfile -File "<skill_root>/scripts/resolve-stage-context.ps1" -Stage wr
 
 ## 4. 门禁与发送
 
-1. **机械检查**：`& '<ctx.paths.finalize>' -Date '<ctx.date>'`（post-write check、validator、Brief-vs-Evidence 核对）。`FINALIZE_CHECK: FAIL` → 按输出只修复同一个文件一次，再检查；仍 FAIL → 失败路径。
+1. **机械检查**：`& '<ctx.paths.finalize>' -Date '<ctx.date>'`（post-write check、validator、Brief-vs-Evidence 核对）。`FINALIZE_CHECK: FAIL` → 按输出只修复同一个文件一次，再检查；仍 FAIL → 失败路径。首次 Check 写入的天气附加行当天固定，不算你改过文件，不因此重跑。
 2. **Mandatory Chinese Polish Pass**：按 `docs/brief-style-policy.md` §5 执行；修改了文件就再运行一次机械检查（FAIL 时按第 1 步处理，修复次数合计一次）。
 3. **P0/P1 自检**（不重新搜索、不启动子代理、不重写全文）：
 
@@ -65,7 +65,7 @@ pwsh -NoProfile -File "<skill_root>/scripts/resolve-stage-context.ps1" -Stage wr
    - exit 0：已发送，结束。
    - exit 3 `DELIVERY_DISABLED_BY_CONFIG`：用户关闭了自动发送（`send_if_ready.enabled=false`），这是选择不是失败；不重试、不改状态，正常结束。
    - exit 1 且输出含 `FINALIZE_APPROVE: NOT_APPROVED`：检查未通过，回到第 1 步。
-   - exit 1 的其他情况（发送层失败）：内容批准已保留，不重试、不把 `delivery_allowed` 改回 false，留给 Stage 3 / Stage 4 补发。
+   - exit 1 的其他情况（发送层失败）：内容批准已保留，不重试、不把 `delivery_allowed` 改回 false，留给 Stage 3 / Stage 4 补发。状态 `error` 为 `EMAIL_TOOL_INCOMPATIBLE` 时同样如此：不要手动调用邮件工具、不要去掉或修改发送参数，报告原文，等用户升级 email-notify。
 
 ## 5. 失败路径（按需）
 
