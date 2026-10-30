@@ -6,9 +6,23 @@ try {
     New-Item -ItemType Directory -Path $scratch | Out-Null
     & node "$PSScriptRoot/config-v2.test.js" $scratch
     if ($LASTEXITCODE -ne 0) { throw 'Config v2 Node tests failed.' }
+    # The first case runs the real command line; the rest call the validator in
+    # this process (same verdict, no pwsh start-up per case).
+    . "$PSScriptRoot/lib/invoke-inproc.ps1"
+    $first = $true
     foreach ($case in (Get-Content "$scratch/cases.json" -Raw | ConvertFrom-Json)) {
-        $out = & pwsh -NoProfile -File "$repo/scripts/validate-config.ps1" -ConfigPath "$scratch/$($case.id).json" -Kind daily-brief.config.json
-        if (($LASTEXITCODE -eq 0) -ne $case.valid) { throw "CLI/browser disagreement: $($case.id): $out" }
+        $cliArgs = @('-ConfigPath', "$scratch/$($case.id).json", '-Kind', 'daily-brief.config.json')
+        if ($first) {
+            $out = & pwsh -NoProfile -File "$repo/scripts/validate-config.ps1" @cliArgs
+            $code = $LASTEXITCODE
+            $first = $false
+        }
+        else {
+            $r = Invoke-ScriptInProcess -Path "$repo/scripts/validate-config.ps1" -Arguments $cliArgs
+            $out = $r.Lines
+            $code = $r.ExitCode
+        }
+        if (($code -eq 0) -ne $case.valid) { throw "CLI/browser disagreement: $($case.id): $out" }
     }
     foreach ($pair in @(@('weekly-runtime.md','weekly'), @('monthly-recap.md','monthly'), @('monthly-archive.md','archive'))) {
         $text = Get-Content "$repo/prompt/$($pair[0])" -Raw

@@ -16,8 +16,8 @@ $validator = Join-Path $repoRoot "scripts/validate-config.ps1"
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ("daily-brief-settings-engine-" + [guid]::NewGuid().ToString("N"))
 
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
+    # Only SKIP (no PASS line), so run-tests.ps1 reports the whole test as skipped.
     Write-Output "SKIP: Node.js not found; engine tests need node."
-    Write-Output "PASS"
     exit 0
 }
 

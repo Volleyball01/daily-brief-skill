@@ -38,7 +38,24 @@ knowledge JSONL 以 `scripts/lib/knowledge-schema.ps1` 为唯一执行 authority
 ## 开发与验证
 
 `tests/test-*.ps1` 是完整 Windows 自动化入口（每项独立运行）；Node 前端测试由
-对应 PowerShell wrapper 执行，需要 Node.js。Settings UI/server 测试在临时 config、
+对应 PowerShell wrapper 执行，需要 Node.js。日常用统一入口
+[`tests/run-tests.ps1`](../tests/run-tests.ps1) 按范围分层运行，分档和覆盖关系见
+[`tests/test-groups.psd1`](../tests/test-groups.psd1)：
+
+```powershell
+pwsh -NoProfile -File ./tests/run-tests.ps1 -For scripts/add-weather-extras.ps1  # 编辑中：只跑相关测试
+pwsh -NoProfile -File ./tests/run-tests.ps1 -Mode Fast                           # 秒级契约/文档检查
+pwsh -NoProfile -File ./tests/run-tests.ps1 -Mode Integration                    # 完成一项改动后
+pwsh -NoProfile -File ./tests/run-tests.ps1 -Mode Full -Parallel                 # 发布前、大范围改动后
+```
+
+`-For` 选中源码提到该文件的测试、使用该文件的脚本的测试，以及 `Covers` 匹配的测试，
+并附带全仓库检查（清单中 `Always`）；只命中全仓库检查不算匹配，此时改跑 Integration。Fast、Integration 和 `-For` 只用于迭代，不替代 Full。
+任一测试失败、超时（`-TimeoutSeconds`，默认 600）或未登记进清单，入口都以非零退出；
+`-ReportPath` 另存 JSON/Markdown 耗时报告（仓库内请写到已忽略的 `test-reports/`），基线见 [test timing baseline](test-timing-baseline.md)。
+新增测试时在清单登记 Tier；纯计算的用例可用
+[`tests/lib/invoke-inproc.ps1`](../tests/lib/invoke-inproc.ps1) 在同一进程内调用脚本，
+每个脚本保留少量真实子进程的端到端用例。Settings UI/server 测试在临时 config、
 runtime、data 上运行，不发真实邮件；浏览器 smoke 同样应使用 scratch config。
 文档、路径和 Getting Started 的结构/命令检查见
 [documentation test](../tests/test-documentation.ps1)。

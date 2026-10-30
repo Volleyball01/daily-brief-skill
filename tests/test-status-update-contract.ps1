@@ -5,7 +5,7 @@ param(
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $updateScript = Join-Path $repoRoot "scripts\update-daily-brief-status.ps1"
 
-$tempRoot = Join-Path $PSScriptRoot ".tmp-status-contract"
+$tempRoot = Join-Path ([IO.Path]::GetTempPath()) ("daily-brief-status-contract-" + [guid]::NewGuid().ToString("N"))
 if (Test-Path -LiteralPath $tempRoot) {
     Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
 }

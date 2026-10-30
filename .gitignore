@@ -7,6 +7,9 @@ Desktop.ini
 *.tmp
 *.bak
 
+# tests/run-tests.ps1 -ReportPath output
+test-reports/
+
 # Drafts / temp files
 *.draft.md
 *.tmp.md

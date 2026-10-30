@@ -55,6 +55,10 @@
   Tests only: pretend the current UTC time is this ISO-8601 instant when
   evaluating the run window.
 
+.PARAMETER GraceSeconds
+  Tests only: how long the server waits after the last window closes before
+  exiting, so a reloading window (goodbye, then reconnect) keeps it. Default 6.
+
 Lifetime: every settings window sends its own client id. The server exits a
 few seconds after the last open window closes (or times out), so closing one
 of several windows never takes the service away from the others, and a
@@ -69,7 +73,8 @@ param(
     [int]$IdleSeconds = 180,
     [int]$ClientTimeoutSeconds = 180,
     [switch]$SkipRunWindowCheck,
-    [string]$ClockUtc = ""
+    [string]$ClockUtc = "",
+    [int]$GraceSeconds = 6
 )
 
 $ErrorActionPreference = "Stop"
@@ -564,7 +569,6 @@ $Clients = @{}
 $everConnected = $false
 $startedAt = Get-Date
 $lastSeen = Get-Date
-$GraceSeconds = 6   # lets a reloading window (bye, then reconnect) keep the service
 
 function Test-ShouldExit {
     $now = Get-Date

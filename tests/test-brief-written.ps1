@@ -7,11 +7,13 @@ $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $postWriteScript = Join-Path $repoRoot "scripts\test-brief-written.ps1"
 
-$tempRoot = Join-Path $PSScriptRoot ".tmp"
+$tempRoot = Join-Path ([IO.Path]::GetTempPath()) ("daily-brief-brief-written-" + [guid]::NewGuid().ToString("N"))
 if (Test-Path -LiteralPath $tempRoot) {
     Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
 New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
+# Remove the temp folder also when an unexpected error ends the script.
+trap { Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue; break }
 
 $allPassed = $true
 
@@ -139,6 +141,7 @@ Assert-True (($output7 -join "`n") -match "日期|date") "Case 7: must mention d
 # ================================================================
 # Summary
 # ================================================================
+Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
 if ($allPassed) {
     Write-Output "PASS"
     exit 0

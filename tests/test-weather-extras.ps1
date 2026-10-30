@@ -11,6 +11,7 @@ $validator = Join-Path $repoRoot "scripts/validate-daily-brief.ps1"
 $pwshPath = (Get-Process -Id $PID).Path
 $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 $failures = New-Object System.Collections.Generic.List[string]
+. (Join-Path $PSScriptRoot "lib/invoke-inproc.ps1")
 function Assert-True([bool]$Condition, [string]$Message) { if (-not $Condition) { $failures.Add($Message); Write-Output "  FAIL: $Message" } }
 
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) "daily-brief-weather-extras-$PID"
@@ -26,9 +27,9 @@ function Invoke-Extras([string]$Brief, [string]$Date, [string]$Config, [string]$
     $a = @('-BriefPath', $Brief, '-Date', $Date, '-ConfigPath', $Config)
     if ($Snapshot) { $a += @('-SnapshotPath', $Snapshot) }
     if ($Seam) { $env:DAILY_BRIEF_TEST_OPEN_METEO = $Seam } else { $a += '-Offline' }
-    try { $out = & $pwshPath -NoProfile -File $script @a 2>&1 }
+    try { $r = Invoke-ScriptInProcess -Path $script -Arguments $a }
     finally { $env:DAILY_BRIEF_TEST_OPEN_METEO = $null }
-    return [pscustomobject]@{ Code = $LASTEXITCODE; Text = ($out -join "`n") }
+    return [pscustomobject]@{ Code = $r.ExitCode; Text = ($r.Lines -join "`n") }
 }
 function New-Seam([switch]$Air, [switch]$Forecast, [object]$Aqi = 42, [string]$Tag = '', [string[]]$Times, [object]$Offset = $null) {
     # A directory standing in for Open-Meteo; a missing file is a network failure.
@@ -129,7 +130,7 @@ try {
     Assert-True (([regex]::Matches($again, "- 日出日落：")).Count -eq 2) "one 日出日落 line per region"
 
     Write-Output "[3] the validator still accepts the brief"
-    $out = & $pwshPath -NoProfile -File $validator -FilePath $path -ExpectedDate "2026-06-21" 2>&1
+    $out = (Invoke-ScriptInProcess -Path $validator -Arguments @('-FilePath', $path, '-ExpectedDate', "2026-06-21")).Lines
     Assert-True ($LASTEXITCODE -eq 0) "validator PASS with extras: $(($out | Select-Object -Last 8) -join ' ')"
 
     Write-Output "[4] moon phase near a known full moon"
@@ -169,7 +170,7 @@ try {
     Assert-True ($e.detail.air.index -eq "us_aqi" -and $e.detail.air.max -eq 42 -and $e.detail.air.grade -eq "良好" -and $e.detail.air.hours -eq 16 -and $e.detail.air.of -eq 16 -and $e.detail.air.window -eq "06:00-21:00" -and $s.schema_version -eq 4) "snapshot keeps the US AQI detail"
     Assert-True ([string]$s.sources.'空气质量' -match "us_aqi" -and [string]$s.sources.'空气质量' -match "not a station measurement") "snapshot states what the air figure is"
     Assert-True (-not (Get-ChildItem (Split-Path $snap) -Filter "*.tmp-*")) "no temp files left behind"
-    $out = & $pwshPath -NoProfile -File $validator -FilePath $p -ExpectedDate "2026-06-21" 2>&1
+    $out = (Invoke-ScriptInProcess -Path $validator -Arguments @('-FilePath', $p, '-ExpectedDate', "2026-06-21")).Lines
     Assert-True ($LASTEXITCODE -eq 0) "validator PASS with all extras and the source line: $(($out | Select-Object -Last 6) -join ' ')"
 
     Write-Output "[7] snapshot reused: no request, no change, network down or not"
@@ -272,16 +273,16 @@ try {
 
         $seam = New-Seam -Air -Forecast
         $env:DAILY_BRIEF_TEST_OPEN_METEO = $seam
-        $out = & $pwshPath -NoProfile -File $finalize -Date "2026-06-21" -ConfigPath $briefCfg 2>&1
+        $out = (Invoke-ScriptInProcess -Path $finalize -Arguments @('-Date', "2026-06-21", '-ConfigPath', $briefCfg)).Lines
         $afterCheck = [IO.File]::ReadAllText($fbrief)
         Assert-True ($LASTEXITCODE -eq 0 -and ($out -join ' ') -match "WEATHER_EXTRAS: 大阪·八尾 sun\+moon\+air\+uv\+humidity \(new snapshot\)") "first Check writes extras and the snapshot: $(($out | Select-Object -First 3) -join ' ')"
         Assert-True ($afterCheck -match "- 空气质量：良好 · 美标 AQI 42（白天预测最高）" -and (Test-Path (Join-Path $evid "weather-extras.json"))) "snapshot lives in the evidence directory of the date"
-        $out = & $pwshPath -NoProfile -File $finalize -Date "2026-06-21" -ConfigPath $briefCfg 2>&1
+        $out = (Invoke-ScriptInProcess -Path $finalize -Arguments @('-Date', "2026-06-21", '-ConfigPath', $briefCfg)).Lines
         Assert-True ([IO.File]::ReadAllText($fbrief) -eq $afterCheck -and (Get-Requests $seam).Count -eq 2) "second Check: same bytes, no new request"
 
         # self-check passes; the network is now down for Approve
         $env:DAILY_BRIEF_TEST_OPEN_METEO = (New-Seam)
-        $out = & $pwshPath -NoProfile -File $finalize -Date "2026-06-21" -ConfigPath $briefCfg -Mode Approve 2>&1
+        $out = (Invoke-ScriptInProcess -Path $finalize -Arguments @('-Date', "2026-06-21", '-ConfigPath', $briefCfg, '-Mode', 'Approve')).Lines
         Assert-True ($LASTEXITCODE -eq 0 -and [IO.File]::ReadAllText($fbrief) -eq $afterCheck) "Approve sends the reviewed brief unchanged: $(($out | Select-Object -Last 5) -join ' ')"
         Assert-True ((Get-Content -LiteralPath $mailLog -Raw) -match "--markdown\|--theme\|daily-brief") "the mail tool still gets the daily-brief layout arguments"
         Assert-True ((Get-Content -LiteralPath (Join-Path $statusDir "2026-06-21.json") -Raw | ConvertFrom-Json).email_sent -eq $true) "status records the send"
@@ -295,10 +296,10 @@ try {
         [IO.File]::WriteAllText($fbrief, $reviewed, $utf8NoBom)
         $seam = New-Seam -Air -Forecast
         $env:DAILY_BRIEF_TEST_OPEN_METEO = $seam
-        $out = & $pwshPath -NoProfile -File $finalize -Date "2026-06-21" -ConfigPath $briefCfg -Mode Approve 2>&1
+        $out = (Invoke-ScriptInProcess -Path $finalize -Arguments @('-Date', "2026-06-21", '-ConfigPath', $briefCfg, '-Mode', 'Approve')).Lines
         Assert-True ([IO.File]::ReadAllText($fbrief) -eq $reviewed -and [IO.File]::ReadAllText($snapFile) -eq $v1Text -and (Get-Requests $seam).Count -eq 0) "Approve: brief and snapshot untouched, no request"
         Assert-True (($out -join ' ') -match "WEATHER_EXTRAS: frozen, no current snapshot") "Approve reports that it did not compute: $(($out | Select-Object -First 2) -join ' ')"
-        $out = & $pwshPath -NoProfile -File $finalize -Date "2026-06-21" -ConfigPath $briefCfg 2>&1
+        $out = (Invoke-ScriptInProcess -Path $finalize -Arguments @('-Date', "2026-06-21", '-ConfigPath', $briefCfg)).Lines
         Assert-True ([IO.File]::ReadAllText($fbrief) -match "美标 AQI 42" -and [IO.File]::ReadAllText($fbrief) -notmatch "颗粒物估算" -and (Get-Content -LiteralPath $snapFile -Raw | ConvertFrom-Json).schema_version -eq 4) "Check rebuilds with US AQI: $(($out | Select-Object -First 1) -join ' ')"
         Assert-True (($out -join ' ') -match "schema 2 superseded by 4") "the rebuild says why"
         $checked = [IO.File]::ReadAllText($fbrief)
@@ -306,7 +307,7 @@ try {
         $cfg.weather.locations = @([pscustomobject]@{ display_area = "大阪·八尾"; latitude = 34.9; longitude = 135.61 })
         [IO.File]::WriteAllText($movedCfg, ($cfg | ConvertTo-Json -Depth 20), $utf8NoBom)
         $before = (Get-Requests $seam).Count
-        $out = & $pwshPath -NoProfile -File $finalize -Date "2026-06-21" -ConfigPath $movedCfg -Mode Approve 2>&1
+        $out = (Invoke-ScriptInProcess -Path $finalize -Arguments @('-Date', "2026-06-21", '-ConfigPath', $movedCfg, '-Mode', 'Approve')).Lines
         Assert-True ([IO.File]::ReadAllText($fbrief) -eq $checked -and (Get-Requests $seam).Count -eq $before -and ($out -join ' ') -match "frozen, not in snapshot") "Approve after a location change: region left as reviewed, no request"
     }
     finally {

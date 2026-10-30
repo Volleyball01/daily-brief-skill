@@ -24,8 +24,15 @@ function Assert-True {
     if (-not $Condition) { throw "FAIL: $Message" }
 }
 
+. (Join-Path $PSScriptRoot "lib/invoke-inproc.ps1")
+
+# In this process by default; -Child runs the real `pwsh -File` command line.
 function Invoke-Validator {
-    param([string[]]$Arguments)
+    param([string[]]$Arguments, [switch]$Child)
+    if (-not $Child) {
+        $r = Invoke-ScriptInProcess -Path $validator -Arguments $Arguments
+        return [pscustomobject]@{ ExitCode = $r.ExitCode; Output = ($r.Lines -join "`n") }
+    }
     $output = & pwsh -NoProfile -File $validator @Arguments 2>&1
     return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Output = ($output -join "`n") }
 }
@@ -116,7 +123,7 @@ try {
     # ---------------------------------------------------------------
     # Real repository config passes
     # ---------------------------------------------------------------
-    $r = Invoke-Validator @()
+    $r = Invoke-Validator @() -Child
     Assert-True ($r.ExitCode -eq 0 -and $r.Output -match "CONFIG_VALIDATION: PASS") "repository config/ must pass. Output:`n$($r.Output)"
     foreach ($name in @($brief)) {
         $r = Invoke-Validator @("-ConfigPath", (Join-Path $repoRoot "config/$name"))
@@ -231,7 +238,7 @@ try {
     # ---------------------------------------------------------------
     # Usage errors
     # ---------------------------------------------------------------
-    $r = Invoke-Validator @("-RulesPath", (Join-Path $tempRoot "missing.json"))
+    $r = Invoke-Validator @("-RulesPath", (Join-Path $tempRoot "missing.json")) -Child
     Assert-True ($r.ExitCode -eq 2 -and $r.Output -match "USAGE_ERROR") "missing rules file must exit 2."
     $r = Invoke-Validator @("-ConfigPath", (Join-Path $repoRoot "runtime.local.example.json"))
     Assert-True ($r.ExitCode -eq 2) "unknown file kind must exit 2 (no silent pass)."

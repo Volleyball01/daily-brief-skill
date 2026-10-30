@@ -80,9 +80,13 @@ function New-Writes {
     return $w
 }
 
-# Starts a server on $ConfigRoot; returns {Proc, Base, Token, Url}. $EnvVars
-# are set only for the server process.
-function Start-TestServer {
+# Short grace so lifetime checks need not sleep through the production 6 s.
+$grace = 2
+
+# Launches a server on $ConfigRoot without waiting for it; pass the result to
+# Wait-TestServer. $EnvVars are set only for the server process. Starting
+# several before waiting lets their pwsh start-ups overlap.
+function Start-TestServerAsync {
     param([string]$ConfigRoot, [string[]]$Extra = @(), [hashtable]$EnvVars = @{})
     $name = [guid]::NewGuid().ToString("N")
     $readyFile = Join-Path $tempRoot "$name.ready.json"
@@ -91,16 +95,28 @@ function Start-TestServer {
     try {
         $p = Start-Process -FilePath "pwsh" -PassThru -NoNewWindow `
             -RedirectStandardOutput (Join-Path $tempRoot "$name.out") -RedirectStandardError (Join-Path $tempRoot "$name.err") `
-            -ArgumentList (@("-NoProfile", "-File", $server, "-ConfigRoot", $ConfigRoot, "-NoBrowser", "-ReadyFile", $readyFile) + $Extra)
+            -ArgumentList (@("-NoProfile", "-File", $server, "-ConfigRoot", $ConfigRoot, "-NoBrowser", "-ReadyFile", $readyFile, "-GraceSeconds", $grace) + $Extra)
     }
     finally {
         foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
     }
     $procs.Add($p)
-    for ($i = 0; $i -lt 150 -and -not (Test-Path -LiteralPath $readyFile); $i++) { Start-Sleep -Milliseconds 100 }
+    return [pscustomobject]@{ Proc = $p; ReadyFile = $readyFile }
+}
+
+# Waits for a launched server; returns {Proc, Base, Token, Url}.
+function Wait-TestServer {
+    param($Pending)
+    $readyFile = $Pending.ReadyFile
+    for ($i = 0; $i -lt 300 -and -not (Test-Path -LiteralPath $readyFile); $i++) { Start-Sleep -Milliseconds 50 }
     Assert-True (Test-Path -LiteralPath $readyFile) "server must start and write its ready file."
     $info = [IO.File]::ReadAllText($readyFile, $utf8NoBom) | ConvertFrom-Json
-    return [pscustomobject]@{ Proc = $p; Base = "http://127.0.0.1:$($info.port)"; Token = [string]$info.token; Url = [string]$info.url }
+    return [pscustomobject]@{ Proc = $Pending.Proc; Base = "http://127.0.0.1:$($info.port)"; Token = [string]$info.token; Url = [string]$info.url }
+}
+
+function Start-TestServer {
+    param([string]$ConfigRoot, [string[]]$Extra = @(), [hashtable]$EnvVars = @{})
+    return Wait-TestServer (Start-TestServerAsync $ConfigRoot $Extra $EnvVars)
 }
 
 function Use-Server { param($S) $script:base = $S.Base; $script:token = $S.Token }
@@ -328,8 +344,10 @@ try {
         @{ ws = $cnWs; clock = "2026-10-02T00:15:00Z"; inWindow = $true;  label = "Shanghai 08:15 (Tokyo 09:15)" },
         @{ ws = $cnWs; clock = "2026-10-02T00:31:00Z"; inWindow = $false; label = "Shanghai 08:31" }
     )
-    foreach ($c in $cases) {
-        $s = Start-TestServer $c.ws @("-IdleSeconds", "60", "-ClockUtc", $c.clock)
+    $pending = @($cases | ForEach-Object { Start-TestServerAsync $_.ws @("-IdleSeconds", "60", "-ClockUtc", $_.clock) })
+    for ($ci = 0; $ci -lt $cases.Count; $ci++) {
+        $c = $cases[$ci]
+        $s = Wait-TestServer $pending[$ci]
         Use-Server $s
         $st = Get-State
         Assert-True ([bool]$st.runWindow.inWindow -eq $c.inWindow) "$($c.label): inWindow must be $($c.inWindow), got $($st.runWindow.inWindow)."
@@ -360,8 +378,10 @@ try {
         @{ clock = "2026-10-02T00:30:30Z"; inWindow = $true; label = "Tokyo 09:30:30 with schedule 09:00-09:30" },
         @{ clock = "2026-10-02T00:31:00Z"; inWindow = $false; label = "Tokyo 09:31 with schedule 09:00-09:30" }
     )
-    foreach ($c in $lateCases) {
-        $s = Start-TestServer $lateWs @("-IdleSeconds", "60", "-ClockUtc", $c.clock)
+    $pending = @($lateCases | ForEach-Object { Start-TestServerAsync $lateWs @("-IdleSeconds", "60", "-ClockUtc", $_.clock) })
+    for ($ci = 0; $ci -lt $lateCases.Count; $ci++) {
+        $c = $lateCases[$ci]
+        $s = Wait-TestServer $pending[$ci]
         Use-Server $s
         $st = Get-State
         Assert-True ([bool]$st.runWindow.inWindow -eq $c.inWindow -and $st.runWindow.start -eq "09:00" -and $st.runWindow.end -eq "09:30") "$($c.label): window must follow config schedule, got $($st.runWindow | ConvertTo-Json -Compress)."
@@ -383,14 +403,14 @@ try {
     Assert-True ($r.Status -eq 200) "second window must register."
     $r = Invoke-Api POST "/api/bye"
     Assert-True ($r.Status -eq 200 -and $r.Json.openWindows -eq 1) "closing window A must leave 1 open window. $($r.Content)"
-    Start-Sleep -Seconds 9
+    Start-Sleep -Seconds ($grace + 1)
     Assert-True (-not $proc.HasExited) "service must keep running while window B is open (closing A must not stop it)."
     $r = Invoke-Api GET "/api/state" $null $headersB
     Assert-True ($r.Status -eq 200) "window B must still reach the service after A closed."
     # A reload is bye + immediate reconnect with the same client id.
     $null = Invoke-Api POST "/api/bye" $null $headersB
     $r = Invoke-Api GET "/api/state" $null $headersB
-    Start-Sleep -Seconds 8
+    Start-Sleep -Seconds ($grace + 1)
     Assert-True (-not $proc.HasExited -and $r.Status -eq 200) "a reload (bye + reconnect) must not stop the service."
     $r = Invoke-Api POST "/api/bye" $null $headersB
     Assert-True ($r.Json.openWindows -eq 0) "closing the last window must leave 0 open windows."
@@ -398,12 +418,15 @@ try {
     Write-Output "PASS: multi-window lifetime (closing one keeps the service, reload keeps it, closing the last stops it)"
 
     # A window that dies without saying goodbye times out.
-    $lone = Start-TestServer (New-Workspace "timeout-ws") @("-IdleSeconds", "60", "-ClientTimeoutSeconds", "4")
+    # Both run at once: one window that goes silent, one service nobody uses.
+    $lonePending = Start-TestServerAsync (New-Workspace "timeout-ws") @("-IdleSeconds", "60", "-ClientTimeoutSeconds", "2")
+    $unusedPending = Start-TestServerAsync (New-Workspace "unused-ws") @("-IdleSeconds", "2")
+    $lone = Wait-TestServer $lonePending
     Use-Server $lone
     $null = Get-State
+    $unused = Wait-TestServer $unusedPending
     Assert-True ($lone.Proc.WaitForExit(25000)) "service must exit after its only window stops pinging (no zombie)."
     # A service nobody ever connects to exits after IdleSeconds.
-    $unused = Start-TestServer (New-Workspace "unused-ws") @("-IdleSeconds", "3")
     Assert-True ($unused.Proc.WaitForExit(20000)) "service must exit when no window ever connects."
     Write-Output "PASS: no zombie service (silent window timeout, never-connected timeout)"
 

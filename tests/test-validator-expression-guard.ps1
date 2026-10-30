@@ -5,7 +5,7 @@ $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $validatorPath = Join-Path $repoRoot "scripts\validate-daily-brief.ps1"
 
-$testRoot = Join-Path $PSScriptRoot ".tmp\validator-guard"
+$testRoot = Join-Path ([IO.Path]::GetTempPath()) ("daily-brief-validator-guard-" + [guid]::NewGuid().ToString("N"))
 $fixtureRoot = Join-Path $testRoot "2026-07"
 
 function Invoke-ValidatorForTest {

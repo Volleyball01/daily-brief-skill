@@ -59,10 +59,20 @@ function Write-Runtime {
     [System.IO.File]::WriteAllText($Path, ($obj | ConvertTo-Json -Depth 5), $utf8NoBom)
 }
 
+. (Join-Path $PSScriptRoot "lib/invoke-inproc.ps1")
+
+# In this process by default; -Child runs the real `pwsh -File` command line.
 function Invoke-Doctor {
-    param([string[]]$Arguments = @())
-    $out = & $pwshPath -NoProfile -NonInteractive -File $doctor -Json @Arguments 2>&1
-    $code = $LASTEXITCODE
+    param([string[]]$Arguments = @(), [switch]$Child)
+    if ($Child) {
+        $out = & $pwshPath -NoProfile -NonInteractive -File $doctor -Json @Arguments 2>&1
+        $code = $LASTEXITCODE
+    }
+    else {
+        $inproc = Invoke-ScriptInProcess -Path $doctor -Arguments (@("-Json") + $Arguments)
+        $out = $inproc.Lines
+        $code = $inproc.ExitCode
+    }
     $text = @($out) -join "`n"
     $report = $null
     try { $report = $text | ConvertFrom-Json } catch { }
@@ -78,7 +88,7 @@ try {
     $m = New-Machine "healthy"
     Write-Runtime $m.Authority $m.Data $m.Mail
     $before = @(Get-ChildItem -LiteralPath $m.Root -Recurse -Force | ForEach-Object FullName)
-    $r = Invoke-Doctor
+    $r = Invoke-Doctor -Child
     Assert-True ($null -ne $r.Report) "Case 1: -Json must emit a JSON report. $($r.Text)"
     if ($r.Report) {
         Assert-True ($r.Report.schema -eq 'daily-brief/doctor@1') "Case 1: schema must be daily-brief/doctor@1"
@@ -134,9 +144,11 @@ try {
     $em = Get-Check $r.Report 'email'
     Assert-True ($em.status -eq 'attention' -and $em.state -eq 'not_configured' -and $r.Report.overall -ne 'error') "Case 6: missing email tool is attention"
 
+    # Cases 7 and 8 share one Doctor run: same machine, git removed from PATH.
     Write-Output "[Case 7] optional capabilities missing (no git on PATH) never change overall"
     $m = New-Machine "nogit"
     Write-Runtime $m.Authority $m.Data $m.Mail
+    New-Item -ItemType Directory -Path (Join-Path $m.UserHome ".codex") -Force | Out-Null
     $baseline = (Invoke-Doctor).Report.overall
     $env:PATH = (Split-Path -Parent $pwshPath) + [IO.Path]::PathSeparator + [Environment]::SystemDirectory
     $r = Invoke-Doctor
@@ -146,10 +158,6 @@ try {
     Assert-True ($r.Report.overall -eq $baseline -and $r.ExitCode -eq 0) "Case 7: optional gaps must not change overall ($baseline -> $($r.Report.overall))"
 
     Write-Output "[Case 8] agent tools are facts: detected from a home dir, not_detected otherwise"
-    New-Item -ItemType Directory -Path (Join-Path $m.UserHome ".codex") -Force | Out-Null
-    $env:PATH = (Split-Path -Parent $pwshPath) + [IO.Path]::PathSeparator + [Environment]::SystemDirectory
-    $r = Invoke-Doctor
-    $env:PATH = $saved.path
     $tools = (Get-Check $r.Report 'agent_tools').facts.tools
     Assert-True (@($tools | Where-Object { $_.id -eq 'codex' -and $_.state -eq 'detected' -and ($_.evidence -join ' ') -match '\.codex' }).Count -eq 1) "Case 8: codex must be detected from ~/.codex"
     Assert-True (@($tools | Where-Object { $_.id -eq 'workbuddy' -and $_.state -eq 'not_detected' }).Count -eq 1) "Case 8: a tool without evidence must be not_detected"

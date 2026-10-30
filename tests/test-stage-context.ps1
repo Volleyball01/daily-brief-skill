@@ -37,8 +37,14 @@ function Write-Text { param([string]$Path, [string]$Text)
     [IO.File]::WriteAllText($Path, $Text, $utf8)
 }
 function Write-JsonFile { param([string]$Path, $Object) Write-Text $Path ($Object | ConvertTo-Json -Depth 8) }
+. (Join-Path $PSScriptRoot 'lib/invoke-inproc.ps1')
+# In this process by default; -Child runs the real `pwsh -File` command line.
 function Invoke-Script {
-    param([string]$Script, [string[]]$Arguments)
+    param([string]$Script, [string[]]$Arguments, [switch]$Child)
+    if (-not $Child) {
+        $r = Invoke-ScriptInProcess -Path $Script -Arguments $Arguments
+        return [pscustomobject]@{ ExitCode = $r.ExitCode; Text = ($r.Lines -join "`n") }
+    }
     $out = & $pwsh -NoProfile -File $Script @Arguments 2>&1
     return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Text = (@($out | ForEach-Object { [string]$_ }) -join "`n") }
 }
@@ -261,7 +267,7 @@ try {
     $drItem = $drFull
     Write-Evidence -News @((New-NewsItem $nhk), (New-NewsItem $reuters)) -DeepReading $drItem
     Write-Brief -NewsUrls @($nhk)
-    $r = Invoke-Script $finalizeScript @('-Date', $date)
+    $r = Invoke-Script $finalizeScript @('-Date', $date) -Child
     Assert-True ($r.ExitCode -eq 1 -and $r.Text -match 'BRIEF_VS_EVIDENCE: FAIL' -and $r.Text -match [regex]::Escape($reuters)) "a dropped news item must fail Check and be named: $($r.Text)"
     Assert-True ($r.Text -match 'deep_reading\.item not in brief') 'a dropped Deep Reading item must fail Check'
     Assert-True (-not (Test-Path -LiteralPath (Join-Path (Join-Path $dataRoot 'status') "$date.json"))) 'Check never writes status'
@@ -332,9 +338,9 @@ try {
 
     Write-Output '=== Case 10: runtime errors fail closed ==='
     $env:DAILY_BRIEF_RUNTIME_CONFIG = Join-Path $tmp 'missing-runtime.local.json'
-    $r = Invoke-Script $contextScript @('-Stage', 'writer')
+    $r = Invoke-Script $contextScript @('-Stage', 'writer') -Child
     Assert-True ($r.ExitCode -eq 2 -and $r.Text -match '^RUNTIME_CONFIG_ERROR') "missing runtime must be RUNTIME_CONFIG_ERROR exit 2: $($r.Text)"
-    $r = Invoke-Script $finalizeScript @('-Date', $date)
+    $r = Invoke-Script $finalizeScript @('-Date', $date) -Child
     Assert-True ($r.ExitCode -eq 2 -and $r.Text -match 'RUNTIME_CONFIG_ERROR') "finalize must fail closed without runtime: $($r.Text)"
     $env:DAILY_BRIEF_RUNTIME_CONFIG = $runtimeConfig
     $r = Invoke-Script $contextScript @('-Stage', 'supervisor')

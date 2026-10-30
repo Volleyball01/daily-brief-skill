@@ -18,6 +18,8 @@ function Assert-True {
     }
 }
 
+. (Join-Path $PSScriptRoot "lib/invoke-inproc.ps1")
+
 function Invoke-Append {
     param(
         [Parameter(Mandatory = $true)]
@@ -27,8 +29,17 @@ function Invoke-Append {
         [string]$Kind,
 
         [Parameter(Mandatory = $true)]
-        [string]$RecordsJsonFile
+        [string]$RecordsJsonFile,
+
+        [switch]$Child
     )
+
+    # In this process by default (stdout / stderr kept apart as a child keeps
+    # them); -Child runs the real `pwsh -File` command line.
+    if (-not $Child) {
+        $r = Invoke-ScriptInProcess -Path $appendScript -Arguments @("-File", $File, "-Kind", $Kind, "-RecordsJsonFile", $RecordsJsonFile)
+        return [pscustomobject]@{ ExitCode = $r.ExitCode; StdOut = ($r.Output -join "`n"); StdErr = ($r.Errors -join "`n") }
+    }
 
     $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
     $startInfo.FileName = "pwsh"
@@ -146,7 +157,7 @@ try {
         (New-Weather "2026-07-06" -Set @{ umbrella_advice = "建议带伞"; warnings = @("雷注意報") }),
         (New-Weather "2026-07-07" -Set @{ condition = "雨"; high_c = 28.5; low_c = 22 })
     )
-    $r1 = Invoke-Append $file1 "weather" $rec1
+    $r1 = Invoke-Append $file1 "weather" $rec1 -Child
     Assert-True ($r1.ExitCode -eq 0) "Case 1 must exit 0. stderr=$($r1.StdErr)"
     $lines1 = [IO.File]::ReadAllLines($file1, $utf8NoBom)
     Assert-True ($lines1.Count -eq 2) "Case 1 must append 2 lines."
@@ -170,22 +181,8 @@ try {
     Assert-True (([IO.File]::ReadAllBytes($file2)[0..($before2.Length - 1)] -join ",") -eq ($before2 -join ",")) "Case 2 must not modify the existing first line."
     Assert-True ((Get-JsonLines $file2)[0].title -eq "OLD") "Case 2 first record must be untouched."
 
-    # Case 3: weather dedup by date + location (same location, same date)
-    Write-Output "[Case 3] Weather dedup by date+location (same location)..."
-    $file3 = Join-Path $tempRoot "w3.jsonl"
-    $rec3 = Join-Path $tempRoot "rec3.json"
-    [IO.File]::WriteAllText($file3, ((New-Weather "2026-07-06" "东京") | ConvertTo-Json -Compress) + "`n", $utf8NoBom)
-    Write-RecordsFile $rec3 @(
-        (New-Weather "2026-07-06" "东京"),
-        (New-Weather "2026-07-07" "东京")
-    )
-    $r3 = Invoke-Append $file3 "weather" $rec3
-    Assert-True ($r3.ExitCode -eq 0) "Case 3 must exit 0. stderr=$($r3.StdErr)"
-    Assert-True ($r3.StdOut -match "new=1\b") "Case 3 must append 1. stdout=$($r3.StdOut)"
-    Assert-True ($r3.StdOut -match "skipped=1\b") "Case 3 must skip 1. stdout=$($r3.StdOut)"
-    Assert-True ([IO.File]::ReadAllLines($file3, $utf8NoBom).Count -eq 2) "Case 3 must keep 2 lines total."
-
-    # Case 3b: weather dedup by date + location (multi-location)
+    # Case 3b: weather dedup by date + location: the same date+location is
+    # skipped; a new date and a second location on the same date are appended.
     Write-Output "[Case 3b] Weather dedup by date+location..."
     $file3b = Join-Path $tempRoot "w3b.jsonl"
     $rec3b = Join-Path $tempRoot "rec3b.json"
@@ -271,7 +268,7 @@ try {
     [IO.File]::WriteAllText($file7, ((New-Weather "2026-07-06") | ConvertTo-Json -Compress) + "`n" + '{"date":"2026-07-07","condition":"broken"' + "`n", $utf8NoBom)
     $before7 = [IO.File]::ReadAllBytes($file7)
     Write-RecordsFile $rec7 @((New-Weather "2026-07-10"))
-    $r7 = Invoke-Append $file7 "weather" $rec7
+    $r7 = Invoke-Append $file7 "weather" $rec7 -Child
     Assert-True ($r7.ExitCode -ne 0) "Case 7 must exit non-zero."
     Assert-True (($r7.StdOut + $r7.StdErr) -match "w7\.jsonl:2") "Case 7 must report file and line number 2."
     Assert-True ((($r7.StdOut + $r7.StdErr) -match "w7\.jsonl:1") -eq $false) "Case 7 must not report the valid line 1 as bad."
@@ -284,12 +281,16 @@ try {
 
     # Case 9: malformed RecordsJsonFile fails closed, target untouched
     Write-Output "[Case 9] Malformed RecordsJsonFile fails closed..."
-    $file9 = Join-Path $tempRoot "w9.jsonl"
+    # The target sits in a missing directory, which must not be created either
+    # (formerly Case 14).
+    $dir9 = Join-Path $tempRoot "nested9\dir"
+    $file9 = Join-Path $dir9 "weather.jsonl"
     $rec9 = Join-Path $tempRoot "rec9.json"
     [IO.File]::WriteAllText($rec9, '{"date":"2026-07-06","condition":"unterminated', $utf8NoBom)
     $r9 = Invoke-Append $file9 "weather" $rec9
     Assert-True ($r9.ExitCode -ne 0) "Case 9 must exit non-zero."
     Assert-True (-not (Test-Path -LiteralPath $file9)) "Case 9 must not create the target file."
+    Assert-True (-not (Test-Path -LiteralPath $dir9)) "Case 9 must not create the parent directory."
 
     # Case 10: unsupported kind fails closed
     Write-Output "[Case 10] Unsupported kind fails closed..."
@@ -348,16 +349,6 @@ try {
     $parsed13 = Get-JsonLines $file13
     Assert-True ($parsed13.Count -eq 1) "Case 13 must have 1 valid line."
     Assert-True ($parsed13[0].condition -eq "sunny") "Case 13 record must round trip."
-
-    # Case 14: fail-closed does not create the parent directory
-    Write-Output "[Case 14] Fail-closed does not create the parent directory..."
-    $nestedDir14 = Join-Path $tempRoot "nested14\dir"
-    $file14 = Join-Path $nestedDir14 "weather.jsonl"
-    $rec14 = Join-Path $tempRoot "rec14.json"
-    [IO.File]::WriteAllText($rec14, '{"broken', $utf8NoBom)
-    $r14 = Invoke-Append $file14 "weather" $rec14
-    Assert-True ($r14.ExitCode -ne 0) "Case 14 must exit non-zero."
-    Assert-True (-not (Test-Path -LiteralPath $nestedDir14)) "Case 14 must not create the parent directory."
 
     # Case 15 / 16: weather location missing or whitespace-only fails closed
     Write-Output "[Case 15] Weather record missing location fails closed..."
