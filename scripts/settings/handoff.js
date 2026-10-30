@@ -165,7 +165,7 @@ function doctorCheckRequest(ctx, check) {
     "",
     "## 请这样做",
     "1. 在普通终端（不是某个打包应用里的进程）运行 pwsh -NoProfile -File \"<skill_root>/scripts/doctor.ps1\" -Json，确认这个问题是否依然存在。设置窗口这个进程看到的情况可能与其他进程不同；「无法确认」不等于故障。",
-    "2. 找出原因，说明打算怎么处理，我确认后再动手。运行配置用 scripts/init-runtime.ps1 / scripts/migrate-runtime.ps1（迁移先不加 -Apply 看计划）；不要猜路径、不要创建替代目录、不要删除旧文件。",
+    "2. 找出原因，说明打算怎么处理，我确认后再动手。运行配置用 scripts/init-runtime.ps1；不要猜路径、不要创建替代目录。",
     "3. 处理后再运行一次 Doctor，确认该项变为「正常」；如果它只能保持「需要注意」或「无法确认」，说明原因。",
     rules(ctx)
   ]);
@@ -214,7 +214,7 @@ function deployRequest(ctx, modeId) {
     ctx.recap ? "首次部署默认只处理 Daily；上述定期回顾方案供审阅，长期任务需单独授权或通过 schedule-sync 部署。" : [],
     "",
     "## 请这样做",
-    "1. 先核实背景中的 skill_root 是包含 SKILL.md 的仓库绝对路径，以及平台 workspace/working directory 是否能访问它；两者可不同。根目录缺失时先向我确认，不猜测。下文仓库相对路径以 skill_root 为基准，通过绝对脚本路径运行 pwsh -NoProfile -File \"<skill_root>/scripts/doctor.ps1\"。本机运行配置未初始化：先问我数据目录和邮件工具，再运行 pwsh -NoProfile -File \"<skill_root>/scripts/init-runtime.ps1\"；Doctor 提示旧位置有副本：先运行 pwsh -NoProfile -File \"<skill_root>/scripts/migrate-runtime.ps1\" 看计划。",
+    "1. 先核实背景中的 skill_root 是包含 SKILL.md 的仓库绝对路径，以及平台 workspace/working directory 是否能访问它；两者可不同。根目录缺失时先向我确认，不猜测。下文仓库相对路径以 skill_root 为基准，通过绝对脚本路径运行 pwsh -NoProfile -File \"<skill_root>/scripts/doctor.ps1\"。本机运行配置未初始化：先问我数据目录和邮件工具，再运行 pwsh -NoProfile -File \"<skill_root>/scripts/init-runtime.ps1\"。",
     "2. 读 docs/deployment-modes.md 的 Scheduler task contract，不预读全部运行 prompt 或总结算法。先列出当前实际任务，检查运行方式以及你所在的平台能否提供：网页搜索与打开、读写本机文件、运行 pwsh、按时刻触发的定时任务" + (mode.id === "full" ? "、单个任务足够长的运行时间" : "") + "。缺少哪项先告诉我，不要用别的方式替代。",
     "3. 按 docs/deployment-modes.md 的唯一 canonical scheduler template，只替换任务名和 skill 入口绝对路径，列出具体任务差异及 minimal task prompt，确认后再建立；已有授权覆盖时不重复确认。时刻、时区、enabled 和平台支持的 workspace/model/agent assignment 放在任务元数据，不复制规则、config 值、数据/工具路径或 evidence/status 字段。",
     "4. 有 scheduler 控制能力且变更已获授权时直接创建/更新任务并回读，不停在教程；无控制能力时输出同一份人工 task spec，明确 actual state 未验证。回读实际 task name、enabled state、schedule/timezone 和 task prompt；平台支持时还检查 workspace/working directory、model/agent assignment。实际 task prompt 必须保持 canonical minimal prompt，若被 Agent 或平台扩写则验收失败；无法读取的字段明确未验证。",

@@ -2,8 +2,7 @@
 #
 # Single executable authority for the knowledge JSONL schema
 # (weather / deep_reading / events / monthly). Dot-sourced by
-# append-knowledge.ps1, validate-knowledge.ps1, migrate-knowledge-schema.ps1
-# and the tests. Docs and prompts describe this contract; this file enforces
+# append-knowledge.ps1, validate-knowledge.ps1 and the tests. Docs and prompts describe this contract; this file enforces
 # it. Do not copy field lists into other scripts.
 #
 # Field definition keys:
@@ -89,41 +88,6 @@ $script:KnowledgeSchemas = [ordered]@{
             @{ Name = 'confidence'; Type = 'string'; Required = $true; Enum = @('high', 'medium', 'low') }
         )
     }
-}
-
-# Historical field names that migrate-knowledge-schema.ps1 may rename to a
-# canonical field without reinterpreting the value. Only used by migration;
-# append and validate always reject these names as unknown fields.
-$script:KnowledgeLegacyAliases = @{
-    weather      = [ordered]@{
-        weather        = 'condition'
-        temp_high      = 'high_c'
-        high_temp_c    = 'high_c'
-        high_temp      = 'high_c'
-        temp_low       = 'low_c'
-        low_temp_c     = 'low_c'
-        low_temp       = 'low_c'
-        precip_summary = 'precipitation_summary'
-        precipitation  = 'precipitation_summary'
-        warning        = 'warnings'
-    }
-    deep_reading = [ordered]@{
-        reason    = 'why_it_matters'
-        direction = 'learning_direction'
-        use_for   = 'learning_direction'
-    }
-    events       = [ordered]@{}
-    monthly      = [ordered]@{}
-}
-
-# Redundant legacy fields that migration may drop only after checking that
-# they carry no information beyond the record itself (see
-# Test-KnowledgeLegacyDerivedField). Not part of the canonical schema.
-$script:KnowledgeLegacyDerivedFields = @{
-    weather      = @('week', 'recap_date')
-    deep_reading = @('week', 'recap_date')
-    events       = @()
-    monthly      = @()
 }
 
 function Get-KnowledgeKinds {
@@ -242,14 +206,9 @@ function Get-KnowledgeRecordViolations {
     $known = @($schema.Fields | ForEach-Object { $_.Name })
     $out = @()
 
-    $aliases = $script:KnowledgeLegacyAliases[$Kind]
     foreach ($p in $Record.PSObject.Properties) {
         if ($known -cnotcontains $p.Name) {
-            $message = 'field is not part of the canonical schema'
-            if ($aliases.Contains($p.Name)) {
-                $message += (" (legacy name; canonical field is '{0}')" -f $aliases[$p.Name])
-            }
-            $out += New-KnowledgeViolation 'unknown_field' $p.Name $message
+            $out += New-KnowledgeViolation 'unknown_field' $p.Name 'field is not part of the canonical schema'
         }
     }
     foreach ($def in $schema.Fields) {
@@ -303,7 +262,7 @@ function Format-KnowledgeViolation {
 }
 
 function Get-KnowledgeDedupKey {
-    # Exact (Ordinal) identity; works on legacy records too (missing parts become empty).
+    # Exact (Ordinal) identity; missing parts become empty.
     param(
         [Parameter(Mandatory = $true)][string]$Kind,
         $Record
@@ -358,44 +317,3 @@ function ConvertFrom-KnowledgeJsonLine {
     return ($Line | ConvertFrom-Json)
 }
 
-function Get-KnowledgeIsoWeek {
-    param([string]$Date)
-    $d = [datetime]::ParseExact($Date, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
-    return [pscustomobject]@{
-        Year = [Globalization.ISOWeek]::GetYear($d)
-        Week = [Globalization.ISOWeek]::GetWeekOfYear($d)
-    }
-}
-
-function Test-KnowledgeLegacyDerivedField {
-    # $true when a legacy derived field is fully implied by the record and can be dropped losslessly.
-    param(
-        [string]$Field,
-        $Value,
-        $Record
-    )
-    $dateProp = $Record.PSObject.Properties['date']
-    if (-not $dateProp -or $dateProp.Value -isnot [string] -or -not (Test-KnowledgeIsDate $dateProp.Value)) {
-        return $false
-    }
-    $date = [string]$dateProp.Value
-    switch ($Field) {
-        'week' {
-            $iso = Get-KnowledgeIsoWeek $date
-            $text = [string]$Value
-            $candidates = @(
-                [string]$iso.Week,
-                ('{0:D2}' -f $iso.Week),
-                ('W{0:D2}' -f $iso.Week),
-                ('{0}-W{1:D2}' -f $iso.Year, $iso.Week)
-            )
-            return (($Value -is [string] -or $Value -is [int] -or $Value -is [long]) -and ($candidates -ccontains $text))
-        }
-        'recap_date' {
-            # Date the weekly recap ran: process metadata, valid only on/after the record date.
-            if ($Value -isnot [string] -or -not (Test-KnowledgeIsDate $Value)) { return $false }
-            return ([string]::CompareOrdinal($Value, $date) -ge 0)
-        }
-    }
-    return $false
-}

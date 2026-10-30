@@ -236,7 +236,6 @@ $patch = [ordered]@{
     brief_path        = (Resolve-Path -LiteralPath $BriefPath).Path
     validator_status  = 'PASS'
     self_check_status = 'PASS'
-    reviewer_status   = 'SKIPPED'
     gate_status       = 'SENDABLE'
     delivery_allowed  = $true
     delivery_reason   = 'validator_pass_controller_self_check_pass'

@@ -4,8 +4,8 @@
   and this process context (Issue #37 Phase A).
 
 .DESCRIPTION
-  Dot-source after runtime-paths.ps1, machine-context.ps1 and
-  runtime-migration.ps1, then call Invoke-DailyBriefDoctor. scripts/doctor.ps1
+  Dot-source after runtime-paths.ps1 and machine-context.ps1, then call
+  Invoke-DailyBriefDoctor. scripts/doctor.ps1
   is the CLI; the settings server exposes the same report at /api/doctor.
 
   Result schema daily-brief/doctor@1 (docs/portable-runtime-and-deployment.md):
@@ -82,15 +82,8 @@ function Invoke-DailyBriefDoctor {
     }
 
     # ---- execution context ---------------------------------------------------
-    # Evidence beats identity: a process can report "unpackaged" and still see
-    # a packaged app's private AppData copy at the plain %APPDATA% path.
-    $views = @(Find-DailyBriefLegacyRuntimeConfigs -Roots $Roots | Where-Object { @($_.SeenAs).Count -gt 0 })
-    $facts = [ordered]@{ packaged = $context.Packaged; package_full_name = $context.PackageFullName; simulated_roots = [bool]$Roots.Simulated; redirected_appdata_view = @($views | ForEach-Object { [ordered]@{ seen_as = @($_.SeenAs); real_path = $_.Path; package = $_.Package } }) }
-    if ($views.Count) {
-        $v0 = $views[0]
-        & $add (New-DailyBriefDoctorCheck 'execution_context' 'machine' '运行环境' $true 'attention' 'redirected_appdata_view' "当前进程看到的 AppData 里有打包应用 $($v0.Package) 的私有副本（$(@($v0.SeenAs)[0]) 实际位于 $($v0.Path)）。这个进程看到的 AppData 文件不一定对其他程序可见；本机运行配置位于用户目录，不受影响。" $facts '需要确认其他进程看到的状态时，从普通终端或资源管理器再运行一次 Doctor。')
-    }
-    elseif ($Roots.Simulated) {
+    $facts = [ordered]@{ packaged = $context.Packaged; package_full_name = $context.PackageFullName; simulated_roots = [bool]$Roots.Simulated }
+    if ($Roots.Simulated) {
         & $add (New-DailyBriefDoctorCheck 'execution_context' 'machine' '运行环境' $true 'attention' 'simulated' "使用了测试用的模拟目录（$($script:DailyBriefTestRootsEnvVar)），结果不代表这台电脑。" $facts "正式运行前取消环境变量 $($script:DailyBriefTestRootsEnvVar)。")
     }
     else {
@@ -148,11 +141,7 @@ function Invoke-DailyBriefDoctor {
             & $add (New-DailyBriefDoctorCheck 'runtime' 'machine' '本机运行配置' $true 'error' 'override_missing' "$($script:DailyBriefRuntimeEnvVar) 指向的文件不存在：$($location.Path)" $rtFacts "修正或取消该环境变量，或在该位置运行 $init。")
         }
         elseif (-not $rtFacts.exists) {
-            $legacy = @(Find-DailyBriefLegacyRuntimeConfigs -Roots $Roots)
-            if ($legacy.Count -gt 0) {
-                & $add (New-DailyBriefDoctorCheck 'runtime' 'machine' '本机运行配置' $true 'error' 'needs_migration' "新位置还没有运行配置，但旧位置有 $($legacy.Count) 份（Issue #37 之前的位置，新版本不再读取）。" $rtFacts "pwsh -File `"$(Join-Path $scripts 'migrate-runtime.ps1')`" 先检查，再加 -Apply。")
-            }
-            elseif ($context.Packaged -eq 'packaged') {
+            if ($context.Packaged -eq 'packaged') {
                 & $add (New-DailyBriefDoctorCheck 'runtime' 'machine' '本机运行配置' $true 'unknown' 'not_visible' "当前（打包应用内的）进程看不到运行配置：$($location.Path)。" $rtFacts '从普通终端再运行一次 Doctor 确认。')
             }
             else {
@@ -162,22 +151,6 @@ function Invoke-DailyBriefDoctor {
         else {
             & $add (New-DailyBriefDoctorCheck 'runtime' 'machine' '本机运行配置' $true 'error' 'invalid' "运行配置存在但无法使用：$msg" $rtFacts "按提示修正，或运行 $init -Update。")
         }
-    }
-
-    # ---- legacy runtime copies (optional) --------------------------------------
-    try {
-        $plan = Get-DailyBriefRuntimeMigrationPlan -Roots $Roots -SkillRoot $skillRoot
-        $lf = [ordered]@{ migration_state = $plan.State; copies = @($plan.Legacy | ForEach-Object { [ordered]@{ kind = $_.Kind; package = $_.Package; path = $_.Path; valid = $_.Valid; matches_target = $_.MatchesTarget } }) }
-        $migrate = "pwsh -File `"$(Join-Path $scripts 'migrate-runtime.ps1')`""
-        switch ($plan.State) {
-            { $_ -in @('no_legacy', 'nothing_to_migrate') } { & $add (New-DailyBriefDoctorCheck 'legacy_runtime' 'machine' '旧位置的运行配置' $false 'ok' $plan.State '旧位置没有运行配置。' $lf) }
-            'already_migrated' { & $add (New-DailyBriefDoctorCheck 'legacy_runtime' 'machine' '旧位置的运行配置' $false 'attention' $plan.State "旧位置还有 $(@($plan.Legacy).Count) 份与新位置内容相同的副本，已不再使用。" $lf '确认新位置正常运行一段时间后，可以手动删除这些旧文件。') }
-            'conflict' { & $add (New-DailyBriefDoctorCheck 'legacy_runtime' 'machine' '旧位置的运行配置' $false 'attention' $plan.State ($plan.Reasons -join ' ') $lf "由你或 Agent 判断哪份正确；$migrate 会说明差异，不会覆盖。") }
-            default { & $add (New-DailyBriefDoctorCheck 'legacy_runtime' 'machine' '旧位置的运行配置' $false 'attention' $plan.State ($plan.Reasons -join ' ') $lf $migrate) }
-        }
-    }
-    catch {
-        & $add (New-DailyBriefDoctorCheck 'legacy_runtime' 'machine' '旧位置的运行配置' $false 'unknown' 'check_failed' "检查没有完成：$($_.Exception.Message)" ([ordered]@{}))
     }
 
     # ---- data root ---------------------------------------------------------------

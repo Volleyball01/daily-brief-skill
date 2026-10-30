@@ -8,16 +8,14 @@
 #   <filename>:<lineno>: [<kind>] Invalid JSON line: <reason>
 #   <filename>:<lineno>: [<kind>] <code> <field>: <reason>
 # where <code> is missing_field | unknown_field | type | value | provenance |
-# duplicate_key (same key; identical content, or a legacy line involved) |
+# duplicate_key (same key, identical content) |
 # duplicate_key_conflict (same key, different canonical content).
 # Then one summary line per present file and a total:
 #   lines=<n> invalid=<lines with any problem> violations=<problems>
 #
 # Exit code: 0 when every line of every present target file is canonical,
 # 1 when any line is invalid (or the directory does not exist). Missing files
-# are skipped. Historical data written before the schema gate is expected to
-# fail here; preview the upgrade with scripts/migrate-knowledge-schema.ps1
-# (which does not depend on this validator passing).
+# are skipped.
 #
 # .PARAMETER Dir
 #   Knowledge directory containing the target .jsonl files.

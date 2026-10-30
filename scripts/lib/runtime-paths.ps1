@@ -26,11 +26,7 @@
        is outside the folders Windows redirects for packaged (MSIX) apps, so
        every process of this user - any Agent, Explorer, a plain terminal -
        sees the same file.
-    3. nothing else. Locations used before Issue #37 (%APPDATA%\daily-brief\,
-       ~/.config/daily-brief/, and packaged-app private copies under
-       %LOCALAPPDATA%\Packages\<package>\LocalCache\Roaming\daily-brief\) are
-       detected and reported, never read: scripts/migrate-runtime.ps1 copies
-       them to the authority after checking they agree.
+    3. nothing else.
 
   runtime.local.json holds machine-local paths only. It must not contain
   skill_root, derived data directories, or secrets.
@@ -46,7 +42,6 @@ $script:DailyBriefRuntimeEnvVar = 'DAILY_BRIEF_RUNTIME_CONFIG'
 $script:DailyBriefTestRootsEnvVar = 'DAILY_BRIEF_TEST_ROOTS'
 $script:DailyBriefStateDirName = '.daily-brief'
 $script:DailyBriefRuntimeFileName = 'runtime.local.json'
-$script:DailyBriefLegacyDirName = 'daily-brief'
 $script:DailyBriefRuntimeSchemaVersion = 1
 $script:DailyBriefLibRoot = $PSScriptRoot
 
@@ -163,90 +158,6 @@ function Get-DailyBriefRuntimeConfigLocation {
         return [pscustomobject]@{ Path = $fromEnv; Source = "env:$($script:DailyBriefRuntimeEnvVar)"; Authority = $authority; Overridden = $true; Simulated = $Roots.Simulated }
     }
     return [pscustomobject]@{ Path = $authority; Source = 'default:user-home'; Authority = $authority; Overridden = $false; Simulated = $Roots.Simulated }
-}
-
-# ---------------------------------------------------------------------------
-# Legacy locations (before Issue #37) - detected and reported, never read as
-# the runtime config.
-# ---------------------------------------------------------------------------
-
-function Find-DailyBriefLegacyRuntimeConfigs {
-    <#
-      Returns every existing legacy runtime.local.json:
-        appdata          <ApplicationData>/daily-brief/runtime.local.json
-                         (Windows %APPDATA%; Linux/macOS ~/.config)
-        package-private  <LocalAppData>/Packages/<package>/LocalCache/Roaming/
-                         daily-brief/runtime.local.json - a copy Windows kept
-                         private to one packaged (MSIX) app.
-      Each real file is reported once. Inside a packaged app's view the
-      %APPDATA% path can be that app's private copy (same file, verified by its
-      final path); it is then folded into the package-private entry and listed
-      in SeenAs instead of being counted as a second, shared copy.
-      Read-only.
-    #>
-    param([object]$Roots = (Get-DailyBriefMachineRoots))
-    $found = New-Object System.Collections.Generic.List[object]
-    if (($IsWindows -or $Roots.Simulated) -and -not [string]::IsNullOrWhiteSpace($Roots.LocalAppData)) {
-        $packages = Join-Path $Roots.LocalAppData 'Packages'
-        if (Test-Path -LiteralPath $packages -PathType Container) {
-            foreach ($dir in @(Get-ChildItem -LiteralPath $packages -Directory -ErrorAction SilentlyContinue | Sort-Object Name)) {
-                $p = [System.IO.Path]::Combine($dir.FullName, 'LocalCache', 'Roaming', $script:DailyBriefLegacyDirName, $script:DailyBriefRuntimeFileName)
-                if (Test-Path -LiteralPath $p -PathType Leaf) { $found.Add([pscustomobject]@{ Kind = 'package-private'; Package = $dir.Name; Path = $p; SeenAs = @() }) }
-            }
-        }
-    }
-    if (-not [string]::IsNullOrWhiteSpace($Roots.AppData)) {
-        $p = Join-Path (Join-Path $Roots.AppData $script:DailyBriefLegacyDirName) $script:DailyBriefRuntimeFileName
-        if (Test-Path -LiteralPath $p -PathType Leaf) {
-            $info = Get-DailyBriefRedirectInfo -Path $p -Roots $Roots
-            $same = if ($info.Redirected) { @($found | Where-Object { [string]::Equals($_.Path, $info.FinalPath, [System.StringComparison]::OrdinalIgnoreCase) }) } else { @() }
-            if ($same.Count) { $same[0].SeenAs = @($same[0].SeenAs) + @($p) }
-            elseif ($info.Redirected) { $found.Add([pscustomobject]@{ Kind = 'package-private'; Package = $info.Package; Path = $info.FinalPath; SeenAs = @($p) }) }
-            else { $found.Insert(0, [pscustomobject]@{ Kind = 'appdata'; Package = $null; Path = $p; SeenAs = @() }) }
-        }
-    }
-    # Unrolled on purpose: callers wrap with @(), so "none found" is an empty array.
-    return $found.ToArray()
-}
-
-function Format-DailyBriefLegacyEntry {
-    param([Parameter(Mandatory = $true)][object]$Entry)
-    $s = $Entry.Path
-    if ($Entry.Package) { $s += " (private to packaged app $($Entry.Package)" + $(if (@($Entry.SeenAs).Count) { "; that app's processes see it as $(@($Entry.SeenAs) -join ', ')" } else { '' }) + ")" }
-    return $s
-}
-
-function Get-DailyBriefRuntimeFingerprint {
-    <#
-      Parse one runtime.local.json without filesystem checks and reduce it to
-      the settings that matter (schema_version, machine_id, data_root,
-      tools.email_command). Timestamps and "_" comments are ignored, so two
-      copies of the same settings compare equal. Never throws.
-    #>
-    param([Parameter(Mandatory = $true)][string]$Path)
-    try {
-        $bytes = [System.IO.File]::ReadAllBytes($Path)
-        $obj = [System.Text.Encoding]::UTF8.GetString($bytes).TrimStart([char]0xFEFF) | ConvertFrom-Json -ErrorAction Stop
-        if ($obj -isnot [System.Management.Automation.PSCustomObject]) { throw "not a JSON object" }
-        $email = if ($null -ne $obj.tools -and $obj.tools -is [System.Management.Automation.PSCustomObject]) { [string]$obj.tools.email_command } else { '' }
-        $dataRoot = [string]$obj.data_root
-        $norm = [ordered]@{
-            schema_version = [string]$obj.schema_version
-            machine_id     = [string]$obj.machine_id
-            data_root      = $dataRoot.TrimEnd('\', '/')
-            email_command  = $email
-        }
-        return [pscustomobject]@{
-            Ok          = $true
-            Error       = $null
-            Fingerprint = ($norm | ConvertTo-Json -Compress)
-            Sha256      = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
-            MachineId   = $norm.machine_id
-        }
-    }
-    catch {
-        return [pscustomobject]@{ Ok = $false; Error = $_.Exception.Message; Fingerprint = $null; Sha256 = $null; MachineId = $null }
-    }
 }
 
 function Test-DailyBriefPathInside {
@@ -367,15 +278,6 @@ function Resolve-DailyBriefRuntime {
     $skillRoot = Get-DailyBriefSkillRoot
     $roots = Get-DailyBriefMachineRoots
     $location = Get-DailyBriefRuntimeConfigLocation -Roots $roots
-    if (-not $location.Overridden -and -not (Test-Path -LiteralPath $location.Path -PathType Leaf)) {
-        # Explain, never read: a legacy copy may be private to one packaged app.
-        $legacy = @(Find-DailyBriefLegacyRuntimeConfigs -Roots $roots)
-        if ($legacy.Count -gt 0) {
-            $list = ($legacy | ForEach-Object { Format-DailyBriefLegacyEntry $_ }) -join '; '
-            $migrate = Join-Path (Join-Path $skillRoot 'scripts') 'migrate-runtime.ps1'
-            throw (New-DailyBriefRuntimeError "machine-local runtime config not found at the authority location '$($location.Path)'. Found runtime.local.json at a location used before Issue #37, which is not read any more: $list. Run: pwsh -File `"$migrate`" (dry run, explains what it would copy), then add -Apply.")
-        }
-    }
     $local = Read-DailyBriefLocalConfig -Path $location.Path -SkillRoot $skillRoot
 
     $scriptsDir = Join-Path $skillRoot 'scripts'
@@ -386,7 +288,6 @@ function Resolve-DailyBriefRuntime {
 
     $skillFiles = [ordered]@{
         brief_config            = Join-Path $configDir 'daily-brief.config.json'
-        runtime_config          = Join-Path $configDir 'daily-brief.config.json'
         template                = Join-Path (Join-Path $skillRoot 'templates') 'daily-brief.md'
         validator               = Join-Path $scriptsDir 'validate-daily-brief.ps1'
         status_update           = Join-Path $scriptsDir 'update-daily-brief-status.ps1'
@@ -431,7 +332,7 @@ function Resolve-DailyBriefRuntime {
         local_config     = [pscustomobject][ordered]@{ path = $location.Path; source = $location.Source; authority = $location.Authority; simulated = [bool]$location.Simulated }
         skill_root       = $skillRoot
         data_root        = $dataRoot
-        config           = [pscustomobject][ordered]@{ brief = $skillFiles.brief_config; runtime = $skillFiles.runtime_config }
+        config           = [pscustomobject][ordered]@{ brief = $skillFiles.brief_config }
         output           = [pscustomobject][ordered]@{ root = $dataRoot; archive_root = (Join-Path $dataRoot 'archive') }
         status           = [pscustomobject][ordered]@{ root = (Join-Path $dataRoot 'status'); update_script = $skillFiles.status_update }
         evidence         = [pscustomobject][ordered]@{ root = (Join-Path $dataRoot 'evidence') }
@@ -458,6 +359,6 @@ function Resolve-DailyBriefRuntime {
     }
 }
 
-# OS glue used by the legacy scan (final-path checks). Loading it defines
-# functions only; native helpers compile on first use.
+# OS glue (final-path checks of the packaged-app redirection). Loading it
+# defines functions only; native helpers compile on first use.
 . (Join-Path $PSScriptRoot 'machine-context.ps1')

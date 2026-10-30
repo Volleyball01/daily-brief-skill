@@ -104,21 +104,15 @@ no file there at all; a child that broke away from the package wrote real,
 shared files. The final path of an existing file is therefore the signal
 that counts:
 
-- legacy copies are reported once per real file; an `%APPDATA%` path that
-  is really a package-private file is folded into that entry (`SeenAs`);
-- a write (init or migration) whose final path lands in a package's
-  `LocalCache` is removed again and fails (`VIRTUALIZED_WRITE`), so the
-  command can no longer "succeed" into one app's private storage;
-- the Doctor reports `redirected_appdata_view` from that evidence, even for
-  an unpackaged process.
+- a write by init whose final path lands in a package's `LocalCache` is
+  removed again and fails (`VIRTUALIZED_WRITE`), so the command can no
+  longer "succeed" into one app's private storage.
 
 `init-runtime.ps1` prints `AUTHORITY_PATH`, the execution context and an
 `authority visibility` check, then resolves the full runtime. It is
 idempotent (`UNCHANGED`), never overwrites a file that appears while it runs,
 rewrites an existing file only with `-Update` (keeping
-`runtime.local.json.<timestamp>.bak`), and stops with `LEGACY_RUNTIME_FOUND`
-instead of starting a second, diverging config next to an old one
-(`-IgnoreLegacy` to start fresh on purpose). `-CreateDataRoot` creates the
+`runtime.local.json.<timestamp>.bak`). `-CreateDataRoot` creates the
 data directory only after every check passed.
 
 ### Test seam
@@ -130,40 +124,7 @@ seen -> final path). Results built from it are marked simulated.
 Tests use it so they never read or write the real home or AppData; a real
 run should never have it set.
 
-## 3. Migration
-
-Pre-#37 locations, detected but never read as the runtime config:
-
-| Kind | Path |
-|------|------|
-| `appdata` | `%APPDATA%\daily-brief\runtime.local.json` (Linux/macOS `~/.config/daily-brief/`) |
-| `package-private` | `%LOCALAPPDATA%\Packages\<package>\LocalCache\Roaming\daily-brief\runtime.local.json` |
-
-When the authority is missing and a legacy copy exists, the resolver error
-names the copies and the migration command. `scripts/migrate-runtime.ps1`:
-
-- dry run by default; `-Apply` copies; `-Json` emits `daily-brief/runtime-migration@1`;
-- compares copies by settings (`schema_version`, `machine_id`, `data_root`,
-  `tools.email_command`), ignoring timestamps and `_` comments;
-- copies only when the target is absent and every legacy copy is valid and
-  agrees, preferring the `appdata` copy; byte-for-byte, no-overwrite move,
-  read back, validated, then resolved;
-- fails closed (exit 1) on `conflict` (copies disagree, or the existing
-  target differs), `legacy_invalid`, `target_invalid` (the existing target
-  cannot be parsed or does not validate, e.g. its `data_root` is gone),
-  `target_exists`
-  (appeared mid-way), `refused` (packaged process, redirected target);
-- never deletes or edits legacy files; re-running reports `already_migrated`.
-
-State machine: `nothing_to_migrate` / `no_legacy` / `already_migrated` /
-`ready` (dry run) / `migrated` are exit 0; everything else needs a human or
-Agent decision.
-
-Production adoption is an explicit step: before the first scheduled run on
-new code, run the migration (or init) on that machine and confirm with the
-Doctor; until then every stage fails closed with the migration hint.
-
-## 4. Environment Doctor
+## 3. Environment Doctor
 
 `scripts/doctor.ps1` (CLI) / `scripts/lib/doctor.ps1` (`Invoke-DailyBriefDoctor`)
 / settings server `GET /api/doctor` return the same read-only report,
@@ -182,7 +143,7 @@ Status vocabulary is the one the settings window introduced (PR #39):
 | status | label | meaning |
 |--------|-------|---------|
 | `ok` | 正常 | works |
-| `attention` | 需要注意 | works, something to look at (e.g. legacy copy left, uncommitted changes, unverified platform) |
+| `attention` | 需要注意 | works, something to look at (e.g. uncommitted changes, unverified platform) |
 | `unknown` | 无法确认 | cannot be observed from this process / by a script (packaged process, Agent-provided web search, Agent-platform schedules) |
 | `error` | 异常 | definitively broken for anything that reads it (invalid runtime file, not initialized at the authority, config/ inconsistent) |
 
@@ -195,12 +156,11 @@ never reads as "Daily Brief is broken". Exit code: 1 only for `overall=error`.
 | `platform` | yes | OS / architecture; non-Windows is `attention` (unverified) |
 | `execution_context` | yes | packaged / unpackaged process, simulated roots |
 | `shell` | yes | PowerShell 7+ |
-| `runtime` | yes | resolution at the authority; states `ok` / `not_initialized` / `needs_migration` / `invalid` / `override_missing` / `not_visible` |
+| `runtime` | yes | resolution at the authority; states `ok` / `not_initialized` / `invalid` / `override_missing` / `not_visible` |
 | `data_root` | yes | data directory and derived subdirectories |
 | `config` | yes | `validate-config.ps1` (rules + canonical / snapshot consistency) |
 | `profile` | yes | active Location Profile and its snapshot |
 | `email` | while auto-send is on | email tool configured and visible |
-| `legacy_runtime` | no | migration plan state of pre-#37 copies |
 | `git`, `browser`, `scheduler`, `notification` | no | OS capabilities |
 | `web_search` | no | always `unknown`: provided by the executing Agent |
 | `agent_tools` | no | facts only: `detected` / `not_detected` / `unknown` per known Agent CLI or home folder |
@@ -212,7 +172,7 @@ depends on which Agent runs a stage. The Doctor writes nothing and makes no
 network calls; it is cheap enough (~3 s) for on-demand use, not part of the
 daily run.
 
-## 5. Config authority
+## 4. Config authority
 
 ### Reminder readiness limitation
 
@@ -290,7 +250,7 @@ Issue #42 converges the old runtime 4-topic and full 6-topic lists onto the full
 Profile snapshots. See [Config & Settings v2](config-settings-v2.md). `time_budget`, `throttle` and agent assignments are engineering
 configuration, not user preferences.
 
-## 6. Entry points: production vs legacy
+## 5. Entry points
 
 | Entry | Role |
 |-------|------|
@@ -298,13 +258,12 @@ configuration, not user preferences.
 | `prompt/full-run.md` | "one full run" mode for a strong Agent (Phase C); same config, artifacts and gates as the four stages |
 
 All of them read the same registered keys; none states a value of its own.
-Legacy entries are labelled as such instead of deleted.
 
-## 7. OS-specific glue and the Windows reference implementation
+## 6. OS-specific glue and the Windows reference implementation
 
 | Glue | Windows implementation | Elsewhere |
 |------|------------------------|-----------|
-| runtime location roots | `GetFolderPath(UserProfile / ApplicationData / LocalApplicationData)` | same calls (.NET); legacy scan limited to `~/.config/daily-brief` |
+| runtime location roots | `GetFolderPath(UserProfile / ApplicationData / LocalApplicationData)` | same calls (.NET) |
 | packaged-app checks | `GetCurrentPackageFullName`, `GetFinalPathNameByHandle` | `not-applicable` |
 | launcher | `Daily Brief 设置.cmd` | to be adapted |
 | browser | Chrome / Edge app window (`Find-DailyBriefAppBrowser`), else default browser | to be adapted |
@@ -315,7 +274,7 @@ Windows 11 + PowerShell 7.4 is the verified reference. Core files (config,
 Profiles, registry, prompts, validators, settings HTML/CSS/JS, Doctor schema)
 contain no OS assumption beyond PowerShell 7 itself.
 
-## 8. Product layer (Phase C, PR #41)
+## 7. Product layer (Phase C, PR #41)
 
 - Settings: the window offers exactly the registry's window-editable
   preferences (`engine.windowPreference`: registered, `user_facing`, not

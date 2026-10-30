@@ -25,7 +25,6 @@ Output a brief run summary only when running manually, in dry-run or debug mode,
 
 When a summary is needed, include only entries relevant to the stage that actually ran:
 - stage / role that ran (Collector, Writer/Sender, Supervisor, Recovery, or one full run);
-- reviewer result: `SKIPPED` for routine runs; older values may appear only in fallback/manual contexts;
 - primary writer (`pipeline` mode only, configured agent id), status: PASS / FAIL / SKIPPED;
 - fallback writer (`pipeline` mode only, configured agent id), status: PASS / FAIL / SKIPPED;
 - controller self-writing: enabled or not;

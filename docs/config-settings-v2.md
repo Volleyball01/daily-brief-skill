@@ -6,33 +6,9 @@ propagate to every Profile; `profile`, timezone identifiers and
 `weather.locations` remain Profile-specific. Switching replaces the canonical
 with the selected snapshot, with the existing transaction and rollback.
 
-Every runtime consumer reads the canonical. The resolver's `config.runtime`
-field is a temporary compatibility alias for the same path as `config.brief`;
+Every runtime consumer reads the canonical (the resolver's `config.brief`);
 there is no generated or independently editable stage view. Machine paths
 remain exclusively in `runtime.local.json`.
-
-## Explicit migration
-
-Use `pwsh -File scripts/migrate-config.ps1 -ConfigRoot <config-directory>` to
-preview; add `-Apply` after reviewing the report. This tool is never invoked
-automatically by a daily run or Settings. Migrate an isolated copy first.
-
-The old runtime Topic Library has **4 topics**, the old full config has **6**,
-and the new authority explicitly keeps the full config's **6 topics and its
-selection priority**. This intentionally converges the production selection
-behavior; it is not an invisible file rename. Runtime-only contract fields
-are retained; the full config wins known stage metadata differences. Shared
-preference conflicts fail closed for review. Unknown runtime-only nested fields
-without explicit preservation rules also fail closed with their unresolved
-path, before staging or changing originals. The relaxed time budget remains
-without a cutoff; migration does not activate the strict budget.
-
-Migration stages and validates the complete new layout before writing, checks
-source hashes, backs up every original under `config/.backup/config-v2-*`,
-replaces files, removes independent runtime configs and validates readback.
-A write failure restores the originals. Repeated migration validates the v2
-layout without rewriting it. Roll back **code and config together**; restoring
-an old runtime file into v2 is rejected by config validation.
 
 ## Search configuration
 
@@ -99,12 +75,6 @@ monthly deadline; a disabled archive gives no archive-derived deadline.
 `enabled` keeps its
 meaning in both modes: disabled means no run, no reminder, and a manual start
 exits immediately.
-
-`scripts/migrate-config.ps1` makes the default explicit: in preview it reports
-`recap_trigger` per file; `-Apply` inserts `"trigger": "scheduled"` after each
-task's `enabled` line (no other byte changes, verified by reparse, same backup
-and rollback). Running it on the real `config/` is a separate, explicitly
-approved step; until then the absent field keeps today's behavior.
 
 ## Settings safety and acceptance
 

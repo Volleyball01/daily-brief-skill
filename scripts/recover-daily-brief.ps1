@@ -39,106 +39,10 @@ param(
     [string]$ConfigPath,
 
     [Parameter(Mandatory = $false)]
-    [switch]$DryRun,
-
-    # Defensive compatibility for pwsh -File argument binding edge cases.
-    # In some Hana cron/tool invocations, named args after -File are delivered
-    # as positional tokens, e.g. -Date 2026-07-06 becomes Date='-Date',
-    # ConfigPath='2026-07-06'. Keep accepting the normal PowerShell contract,
-    # then normalize malformed positional tokens before any side effect.
-    [Parameter(ValueFromRemainingArguments = $true)]
-    [object[]]$RemainingArgs
+    [switch]$DryRun
 )
 
 $ErrorActionPreference = "Stop"
-
-function ConvertTo-RecoveryArgs {
-    param(
-        [string]$BoundDate,
-        [string]$BoundConfigPath,
-        [bool]$BoundDryRun,
-        [object[]]$Rest
-    )
-
-    $tokens = New-Object System.Collections.Generic.List[string]
-    if (-not [string]::IsNullOrWhiteSpace($BoundDate)) { $tokens.Add($BoundDate) }
-    if (-not [string]::IsNullOrWhiteSpace($BoundConfigPath)) { $tokens.Add($BoundConfigPath) }
-    if ($null -ne $Rest) {
-        foreach ($item in $Rest) {
-            if ($null -ne $item) { $tokens.Add([string]$item) }
-        }
-    }
-
-    $result = [pscustomobject]@{
-        Date = $BoundDate
-        ConfigPath = $BoundConfigPath
-        DryRun = $BoundDryRun
-    }
-
-    $looksMalformed =
-        ($tokens.Count -gt 0 -and $tokens[0] -match '^-') -or
-        ($tokens -contains '-Date') -or
-        ($tokens -contains '-RunDate') -or
-        ($tokens -contains '-ConfigPath') -or
-        ($tokens -contains '-DryRun')
-
-    if (-not $looksMalformed) {
-        return $result
-    }
-
-    $result.Date = $null
-    $result.ConfigPath = $null
-    $result.DryRun = $BoundDryRun
-
-    for ($i = 0; $i -lt $tokens.Count; $i++) {
-        $token = $tokens[$i]
-
-        if ($token -match '^-Date:(.+)$' -or $token -match '^-RunDate:(.+)$') {
-            $result.Date = $Matches[1]
-            continue
-        }
-        if ($token -match '^-ConfigPath:(.+)$') {
-            $result.ConfigPath = $Matches[1]
-            continue
-        }
-
-        switch -Regex ($token) {
-            '^-Date$|^-RunDate$' {
-                if ($i + 1 -lt $tokens.Count) {
-                    $i++
-                    $result.Date = $tokens[$i]
-                }
-                continue
-            }
-            '^-ConfigPath$' {
-                if ($i + 1 -lt $tokens.Count) {
-                    $i++
-                    $result.ConfigPath = $tokens[$i]
-                }
-                continue
-            }
-            '^-DryRun$' {
-                $result.DryRun = $true
-                continue
-            }
-            default {
-                if ($token -match '^\d{4}-\d{2}-\d{2}$' -and [string]::IsNullOrWhiteSpace($result.Date)) {
-                    $result.Date = $token
-                }
-                elseif (-not ($token -match '^-') -and [string]::IsNullOrWhiteSpace($result.ConfigPath)) {
-                    $result.ConfigPath = $token
-                }
-            }
-        }
-    }
-
-    return $result
-}
-
-$normalizedArgs = ConvertTo-RecoveryArgs -BoundDate $Date -BoundConfigPath $ConfigPath -BoundDryRun $DryRun.IsPresent -Rest $RemainingArgs
-$Date = $normalizedArgs.Date
-$ConfigPath = $normalizedArgs.ConfigPath
-$DryRun = [switch]$normalizedArgs.DryRun
 
 $notifyScript = Join-Path $PSScriptRoot "notify-desktop.ps1"
 . (Join-Path (Join-Path $PSScriptRoot "lib") "runtime-paths.ps1")
@@ -325,10 +229,10 @@ if ($status.delivery_allowed -eq $true -and $status.gate_status -eq "SENDABLE" -
 }
 
 # ============================================================
-# D. validator PASS but gate_status=PENDING or reviewer_status=PENDING
+# D. validator PASS but gate_status=PENDING
 # ============================================================
-if ($status.validator_status -eq "PASS" -and ($status.gate_status -eq "PENDING" -or $status.reviewer_status -eq "PENDING")) {
-    Write-Output "RECOVERY_MECHANICAL_CHECK: validator PASS, but gate/reviewer still PENDING."
+if ($status.validator_status -eq "PASS" -and $status.gate_status -eq "PENDING") {
+    Write-Output "RECOVERY_MECHANICAL_CHECK: validator PASS, but the content gate is still PENDING."
     Write-Output "Re-running validator only. Recovery does not perform content P0/P1 review."
 
     # Mechanical check only: verify brief exists and re-run validator.
@@ -368,7 +272,7 @@ if ($status.validator_status -eq "PASS" -and ($status.gate_status -eq "PENDING" 
         Invoke-UpdateStatus -Field "gate_status" -Value "PENDING"
         Invoke-UpdateStatus -Field "delivery_allowed" -Value $false
         Invoke-UpdateStatus -Field "delivery_reason" -Value "manual_review_required_after_mechanical_check"
-        Invoke-UpdateStatus -Field "error" -Value "Recovery mechanical check passed, but reviewer/gate is still pending"
+        Invoke-UpdateStatus -Field "error" -Value "Recovery mechanical check passed, but the content gate is still pending"
     }
 
     Write-Output "MECHANICAL_CHECK_PASS: validator passed; manual content review is still required."
@@ -455,7 +359,7 @@ if ($status.validator_status -eq "FAIL" -or $status.validator_status -eq "PENDIN
             if ($vPassed2) {
                 Write-Output "VALIDATOR_PASS_AFTER_FIX: mechanical fix worked."
 
-                $hadContentApproval = ($status.reviewer_status -eq "PASS" -or ($status.delivery_allowed -eq $true -and $status.gate_status -eq "SENDABLE"))
+                $hadContentApproval = ($status.delivery_allowed -eq $true -and $status.gate_status -eq "SENDABLE")
 
                 if (-not $hadContentApproval) {
                     if (-not $DryRun) {
@@ -536,89 +440,10 @@ if ($status.validator_status -eq "FAIL" -or $status.validator_status -eq "PENDIN
 }
 
 # ============================================================
-# F. reviewer FAIL with P0/P1 → attempt fix once
-# ============================================================
-if ($status.reviewer_status -eq "FAIL") {
-    Write-Output "REVIEWER_FAIL: reviewer reported FAIL for $Date"
-    Write-Output "Recovery does NOT bypass reviewer FAIL. Attempting one mechanical fix..."
-
-    # Only attempt fix if there's a brief file to work with
-    if (-not (Test-Path -LiteralPath $briefFile)) {
-        Write-Notify -Title "早间简报 reviewer 失败" -Message "reviewer 报告 FAIL 且无简报文件可修复。" -Level error
-        exit 1
-    }
-
-    # Re-run validator to isolate if it's currently passing
-    $vOutput = & $validatorPath -FilePath $briefFile -ExpectedDate $Date -TimeZone $config.validator_timezone_id 2>&1
-    $vPassed = ($LASTEXITCODE -eq 0)
-
-    if (-not $vPassed) {
-        Write-Notify -Title "早间简报 reviewer+validator 均失败" -Message "reviewer FAIL 且 validator 也未通过，无法自动恢复。" -Level error
-        exit 1
-    }
-
-    # If validator passes but reviewer failed, we can't automatically fix content issues
-    # Only allow send if the failure was purely mechanical (e.g., placeholder, missing link)
-    $content = Get-Content -LiteralPath $briefFile -Raw -Encoding UTF8
-    $mechanicalFailures = @(
-        ($content -match "最高 X℃"),
-        ($content -match "最低 X℃"),
-        ($content -match "\{\{weather_icon\}\}"),
-        ($content -match "<!--"),
-        ($content -match "https://example\.com/article")
-    )
-    $hasOnlyMechanicalIssues = ($mechanicalFailures -contains $true) -and
-                                ($status.reviewer_detail -notmatch "P0") -and
-                                ($status.reviewer_detail -notmatch "日期.*错误") -and
-                                ($status.reviewer_detail -notmatch "事实幻觉") -and
-                                ($status.reviewer_detail -notmatch "无法.*核验")
-
-    if ($hasOnlyMechanicalIssues) {
-        Write-Output "Reviewer FAIL appears mechanical. Attempting fix..."
-        $originalContent = $content
-        $content = $content -replace "最高 X℃", "最高 --℃"
-        $content = $content -replace "最低 X℃", "最低 --℃"
-        $content = $content -replace "\{\{weather_icon\}\}", "🌤"
-        $content = $content -replace "<!--.*?-->", ""
-
-        if (-not $DryRun) {
-            [System.IO.File]::WriteAllText($briefFile, $content, [System.Text.UTF8Encoding]::new($false))
-
-            # Re-validate
-            & $validatorPath -FilePath $briefFile -ExpectedDate $Date -TimeZone $config.validator_timezone_id -StatusRoot $statusDir 2>&1 | Out-Null
-            if ($LASTEXITCODE -eq 0) {
-                Invoke-UpdateStatus -Field "self_check_status" -Value "SKIPPED"
-                Invoke-UpdateStatus -Field "gate_status" -Value "PENDING"
-                Invoke-UpdateStatus -Field "delivery_allowed" -Value $false
-                Invoke-UpdateStatus -Field "delivery_reason" -Value "manual_review_required_after_recovery_fix"
-                Invoke-UpdateStatus -Field "error" -Value "Recovery fixed mechanical reviewer issues; manual content review required"
-            }
-            else {
-                [System.IO.File]::WriteAllText($briefFile, $originalContent, [System.Text.UTF8Encoding]::new($false))
-                Invoke-UpdateStatus -Field "self_check_status" -Value "FAIL"
-                Invoke-UpdateStatus -Field "gate_status" -Value "BLOCKED"
-                Invoke-UpdateStatus -Field "delivery_allowed" -Value $false
-                Invoke-UpdateStatus -Field "delivery_reason" -Value "blocked_reviewer_mechanical_fix_failed"
-                Invoke-UpdateStatus -Field "error" -Value "Recovery: reviewer mechanical fix failed validator; original restored"
-            }
-        }
-
-        Write-Output "Mechanical reviewer issues fixed. Would need manual content review."
-        Write-Notify -Title "早间简报 reviewer 机械问题已修复" -Message "placeholder/模板问题已修复，但内容仍需确认。请手动检查后决定是否发送。" -Level warn
-        exit 0
-    }
-
-    # Cannot safely fix
-    Write-Notify -Title "早间简报 reviewer 阻断" -Message "reviewer 报告 P0/P1 问题，无法自动恢复。请查看状态文件和故障报告。" -Level error
-    exit 1
-}
-
-# ============================================================
-# G. Fallback: unknown status
+# F. Fallback: unknown status
 # ============================================================
 Write-Output "UNKNOWN_STATE: cannot determine recovery action for status:"
 Write-Output "  validator_status=$($status.validator_status)"
-Write-Output "  reviewer_status=$($status.reviewer_status)"
 Write-Output "  gate_status=$($status.gate_status)"
 Write-Output "  delivery_allowed=$($status.delivery_allowed)"
 Write-Output "  email_sent=$($status.email_sent)"

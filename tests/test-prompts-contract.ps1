@@ -116,14 +116,26 @@ Assert-True ($researchPolicy -match 'news\.web\.nhk') "Research policy must trea
 # drift back toward the old engineering-heavy chains does. Raising a budget
 # needs a written reason in the #52 issue docs: prefer moving content to a
 # script, the stage context or an on-demand document.
+# 2026-10-30: by then the chains had grown through reviewed features (follow-up
+# query, research evidence status, source concentration review, weather
+# extras) to ~25.7 KB / ~18.0 KB, leaving no headroom. The limits were reset
+# to the same ~15-20% headroom over the measured size after a cleanup pass.
+# Bytes are counted as UTF-8 with LF line endings and no BOM, so a CRLF
+# checkout (Windows autocrlf) measures the same as the repository.
 $budgets = @(
-    @{ Stage = 'Collector'; Limit = 26000; Files = @('prompt/collector-runtime.md', 'docs/daily-research-policy.md', 'docs/daily-artifact-schema.md') },
-    @{ Stage = 'Writer'; Limit = 18000; Files = @('prompt/writer-sender-runtime.md', 'docs/brief-style-policy.md', 'templates/daily-brief.md') }
+    @{ Stage = 'Collector'; Limit = 30000; Files = @('prompt/collector-runtime.md', 'docs/daily-research-policy.md', 'docs/daily-artifact-schema.md') },
+    @{ Stage = 'Writer'; Limit = 21000; Files = @('prompt/writer-sender-runtime.md', 'docs/brief-style-policy.md', 'templates/daily-brief.md') }
 )
+$warnRatio = 0.9
 foreach ($b in $budgets) {
     $bytes = 0
-    foreach ($f in $b.Files) { $bytes += (Get-Item -LiteralPath (Join-Path $repoRoot $f)).Length }
-    Write-Output "  $($b.Stage) normal-path fixed instructions: $bytes bytes (budget $($b.Limit))"
+    foreach ($f in $b.Files) {
+        $text = [IO.File]::ReadAllText((Join-Path $repoRoot $f), [Text.UTF8Encoding]::new($false)).TrimStart([char]0xFEFF).Replace("`r`n", "`n")
+        $bytes += [Text.Encoding]::UTF8.GetByteCount($text)
+    }
+    $used = $bytes / $b.Limit
+    Write-Output ("  {0} normal-path fixed instructions: {1} / {2} bytes ({3:P1} used, {4} left)" -f $b.Stage, $bytes, $b.Limit, $used, ($b.Limit - $bytes))
+    if ($bytes -le $b.Limit -and $used -ge $warnRatio) { Write-Output "  WARN: $($b.Stage) is within $([math]::Round((1 - $warnRatio) * 100))% of its budget" }
     Assert-True ($bytes -le $b.Limit) "$($b.Stage) normal-path instructions $bytes bytes exceed the budget $($b.Limit); move content to a script, the stage context or an on-demand document"
 }
 

@@ -27,10 +27,12 @@ function Assert-True {
 try {
 
 # ================================================================
-# Case 1: PatchJson still works (backward compatibility)
+# Case 1: a new status file starts from the defaults and takes the patch
 # ================================================================
-Write-Output "=== Case 1: PatchJson backward compatibility ==="
-$output1 = & $updateScript -Date "2026-07-07" -StatusRoot $statusRoot -PatchJson '{"brief_written":true,"validator_status":"PASS"}' 2>&1
+Write-Output "=== Case 1: new status file from a patch file ==="
+$patchFile1 = Join-Path $tempRoot "patch1.json"
+[System.IO.File]::WriteAllText($patchFile1, '{"brief_written":true,"validator_status":"PASS"}', [System.Text.UTF8Encoding]::new($false))
+$output1 = & $updateScript -Date "2026-07-07" -StatusRoot $statusRoot -PatchJsonFile $patchFile1 2>&1
 Assert-True (($output1 -join "`n") -match '\[OK\]') "Case 1: must output [OK]"
 $statusFile = Join-Path $statusRoot "2026-07-07.json"
 Assert-True (Test-Path -LiteralPath $statusFile) "Case 1: status file must exist"
@@ -40,6 +42,7 @@ Assert-True ($status1.validator_status -eq "PASS") "Case 1: validator_status mus
 Assert-True ($status1.date -eq "2026-07-07") "Case 1: date must be preserved"
 Assert-True ($status1.collector_status -eq "PENDING") "Case 1: default collector_status must be PENDING"
 Assert-True ($status1.evidence_written -eq $false) "Case 1: default evidence_written must be false"
+Assert-True ($null -eq $status1.PSObject.Properties['reviewer_status']) "Case 1: the status has no reviewer fields"
 
 # ================================================================
 # Case 2: PatchJsonFile works with Chinese text
@@ -50,7 +53,7 @@ $patchContent2 = @'
 {
   "run_status": "interrupted",
   "error": "写作阶段失败：模型输出退化，write 未执行",
-  "reviewer_detail": "Agent A自救检查已转交 recovery"
+  "supervisor_action": "Agent A自救检查已转交 recovery"
 }
 '@
 [System.IO.File]::WriteAllText($patchFile2, $patchContent2, [System.Text.UTF8Encoding]::new($false))
@@ -60,7 +63,7 @@ Assert-True (($output2 -join "`n") -match '\[OK\]') "Case 2: must output [OK]"
 $status2 = Get-Content -LiteralPath $statusFile -Raw -Encoding UTF8 | ConvertFrom-Json
 Assert-True ($status2.run_status -eq "interrupted") "Case 2: run_status must be interrupted"
 Assert-True ($status2.error -eq "写作阶段失败：模型输出退化，write 未执行") "Case 2: Chinese error text must be preserved"
-Assert-True ($status2.reviewer_detail -eq "Agent A自救检查已转交 recovery") "Case 2: Chinese reviewer_detail must be preserved"
+Assert-True ($status2.supervisor_action -eq "Agent A自救检查已转交 recovery") "Case 2: Chinese supervisor_action must be preserved"
 
 # ================================================================
 # Case 3: PatchJsonFile works with Windows paths and quotes
@@ -84,27 +87,15 @@ $expectedError = 'Command failed: "A positional parameter cannot be found"'
 Assert-True ($status3.error -eq $expectedError) "Case 3: error with embedded quotes must be preserved"
 
 # ================================================================
-# Case 4: Both PatchJson and PatchJsonFile provided → fail
+# Case 5: no patch file → fail
 # ================================================================
-Write-Output "=== Case 4: Both parameters provided must fail ==="
-try {
-    $null = & $updateScript -Date "2026-07-07" -StatusRoot $statusRoot -PatchJson '{"test":1}' -PatchJsonFile $patchFile2 2>&1
-    Assert-True $false "Case 4: must throw an error"
-}
-catch {
-    Assert-True ($_.Exception.Message -match "Both -PatchJson and -PatchJsonFile") "Case 4: must mention both parameters conflict"
-}
-
-# ================================================================
-# Case 5: Neither PatchJson nor PatchJsonFile provided → fail
-# ================================================================
-Write-Output "=== Case 5: Neither parameter provided must fail ==="
+Write-Output "=== Case 5: no patch file must fail ==="
 try {
     $null = & $updateScript -Date "2026-07-07" -StatusRoot $statusRoot 2>&1
     Assert-True $false "Case 5: must throw an error"
 }
 catch {
-    Assert-True ($_.Exception.Message -match "Neither -PatchJson nor -PatchJsonFile") "Case 5: must mention neither provided"
+    Assert-True ($_.Exception.Message -match "-PatchJsonFile is required") "Case 5: must name the missing patch file"
 }
 
 # ================================================================
@@ -136,7 +127,7 @@ $patchContent7 = @'
 {
   "brief_path": "D:\\Data\\daily-brief\\2026-07\\2026-07-07-早间简报.md",
   "error": "Recovered from degraded session: \"validator PASS\"; path=D:\\Data\\status",
-  "reviewer_detail": "系统内 agent 子进程调用稳定性测试"
+  "supervisor_action": "系统内 agent 子进程调用稳定性测试"
 }
 '@
 [System.IO.File]::WriteAllText($patchFile7, $patchContent7, [System.Text.UTF8Encoding]::new($false))
@@ -147,7 +138,7 @@ $statusFile7 = Join-Path $statusRoot7 "2026-07-08.json"
 Assert-True (Test-Path -LiteralPath $statusFile7) "Case 7: status file must exist"
 $status7 = Get-Content -LiteralPath $statusFile7 -Raw -Encoding UTF8 | ConvertFrom-Json
 Assert-True ($status7.error -eq 'Recovered from degraded session: "validator PASS"; path=D:\Data\status') "Case 7: external process must preserve quotes and Windows path"
-Assert-True ($status7.reviewer_detail -eq "系统内 agent 子进程调用稳定性测试") "Case 7: external process must preserve Chinese text"
+Assert-True ($status7.supervisor_action -eq "系统内 agent 子进程调用稳定性测试") "Case 7: external process must preserve Chinese text"
 
 # ================================================================
 # Summary

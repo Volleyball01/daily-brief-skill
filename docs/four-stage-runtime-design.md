@@ -41,7 +41,7 @@ Recovery 负责：
 - 可发送但未发送时调用 `send-if-ready.ps1` 补发。
 - 小故障（标题日期、占位符、缺失栏目）尝试一次机械修复。
 - reviewer 或 gate 仍为 pending 时，只能做机械复检；validator 通过不等于内容无 P0/P1，不能自动补发。
-- 如果原状态是 validator FAIL/PENDING，recovery 机械修复后即使 validator 通过，也只能保持 `gate_status=PENDING`、`delivery_allowed=false` 并通知人工确认；只有此前已经有 `reviewer_status=PASS` 或明确的可发送门禁，才允许恢复到 SENDABLE 后调用 `send-if-ready.ps1`。
+- 如果原状态是 validator FAIL/PENDING，recovery 机械修复后即使 validator 通过，也只能保持 `gate_status=PENDING`、`delivery_allowed=false` 并通知人工确认；只有此前已经有明确的可发送门禁（`gate_status=SENDABLE` 且 `delivery_allowed=true`），才允许恢复到 SENDABLE 后调用 `send-if-ready.ps1`。
 - 如果状态文件里的 validator 状态已过期（状态为 FAIL/PENDING，但重跑 validator 已通过），recovery 只更新机械状态并保持人工门禁，不自动发送。
 - 无法解决时发桌面通知，保留状态文件供排查。
 - **Recovery 不执行内容 P0/P1 审查**。机械复检通过后，`self_check_status` 必须写为 `SKIPPED`（不是 `PASS`），`delivery_allowed` 保持 `false`。

@@ -45,7 +45,6 @@
 - deep_reading 记录去重键 = `date + url`；events 记录去重键 = `period + source_file + topic`。
 - 同一性采用精确（Ordinal）字符串比较：仅大小写不同的字符串视为不同键，不做大小写折叠或归一化；`scripts/resolve-display-area-map.ps1` 使用同一语义。
 - weather 记录的 `location` 必须为非空、非纯空白字符串；缺失或空白时追加脚本拒绝写入（fail closed）。
-- 历史数据若使用旧字段名（`weather`、`temp_high` 等），用 `scripts/migrate-knowledge-schema.ps1` 预览并迁移，见 [knowledge schema](knowledge-schema.md#历史数据迁移)。
 
 ### 示例
 

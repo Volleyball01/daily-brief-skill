@@ -124,18 +124,18 @@ try {
     $r7 = Invoke-Validate (Join-Path $tempRoot "does-not-exist")
     Assert-True ($r7.ExitCode -eq 1) "Case 7 must exit 1."
 
-    # Case 8: legacy fixture reports kind, line, and violation category
-    Write-Output "[Case 8] Legacy schema is reported line by line..."
+    # Case 8: non-canonical lines are reported with kind, line, and violation category
+    Write-Output "[Case 8] Non-canonical lines are reported line by line..."
     $r8 = Invoke-Validate $legacyFixture
     Assert-True ($r8.ExitCode -eq 1) "Case 8 must exit 1."
-    Assert-True ($r8.StdOut -match "weather\.jsonl:1: \[weather\] unknown_field temp_high.*'high_c'") "Case 8 must report legacy temp_high with its canonical name. stdout=$($r8.StdOut)"
+    Assert-True ($r8.StdOut -match "weather\.jsonl:1: \[weather\] unknown_field temp_high") "Case 8 must report the unknown field temp_high. stdout=$($r8.StdOut)"
     Assert-True ($r8.StdOut -match "weather\.jsonl:1: \[weather\] missing_field condition") "Case 8 must report missing condition. stdout=$($r8.StdOut)"
-    Assert-True ($r8.StdOut -match "weather\.jsonl:2: \[weather\] unknown_field high_temp_c") "Case 8 must report legacy high_temp_c. stdout=$($r8.StdOut)"
+    Assert-True ($r8.StdOut -match "weather\.jsonl:2: \[weather\] unknown_field high_temp_c") "Case 8 must report the unknown field high_temp_c. stdout=$($r8.StdOut)"
     Assert-True ($r8.StdOut -match "weather\.jsonl:7: \[weather\] type low_c: must not be null") "Case 8 must report null optional values. stdout=$($r8.StdOut)"
     Assert-True ($r8.StdOut -match "weather\.jsonl:3: \[weather\] provenance") "Case 8 must report missing provenance. stdout=$($r8.StdOut)"
     Assert-True ($r8.StdOut -match "weather\.jsonl:5: \[weather\] type warnings") "Case 8 must report warnings type. stdout=$($r8.StdOut)"
     Assert-True ($r8.StdOut -notmatch "weather\.jsonl:4:") "Case 8 must not report the canonical line 4. stdout=$($r8.StdOut)"
-    Assert-True ($r8.StdOut -match "deep_reading\.jsonl:1: \[deep_reading\] unknown_field reason") "Case 8 must report deep_reading legacy fields. stdout=$($r8.StdOut)"
+    Assert-True ($r8.StdOut -match "deep_reading\.jsonl:1: \[deep_reading\] unknown_field reason") "Case 8 must report deep_reading unknown fields. stdout=$($r8.StdOut)"
     Assert-True ($r8.StdOut -match "events\.jsonl:2: \[events\] Invalid JSON line: blank line") "Case 8 must report blank line. stdout=$($r8.StdOut)"
     Assert-True ($r8.StdOut -match "monthly_knowledge\.jsonl:2: \[monthly\] type span_days") "Case 8 must cover monthly_knowledge.jsonl. stdout=$($r8.StdOut)"
     Assert-True ($r8.StdOut -match "monthly_knowledge\.jsonl:3: \[monthly\] value type") "Case 8 must report monthly enum violation. stdout=$($r8.StdOut)"

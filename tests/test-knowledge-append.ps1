@@ -394,8 +394,8 @@ try {
     Assert-Rejected "c19c" "events" @((New-Event "2026-W28" "T1" -Remove @("tags"))) "missing_field tags"
     Assert-Rejected "c19d" "monthly" @((New-Monthly "2026-06" "T" -Remove @("structural_gain"))) "missing_field structural_gain"
 
-    Write-Output "[Case 20] Unknown / legacy field rejected with canonical hint..."
-    Assert-Rejected "c20" "weather" @((New-Weather "2026-07-14" -Set @{ temp_high = 32 } -Remove @("high_c"))) "unknown_field temp_high.*high_c"
+    Write-Output "[Case 20] Unknown field rejected..."
+    Assert-Rejected "c20" "weather" @((New-Weather "2026-07-14" -Set @{ temp_high = 32 } -Remove @("high_c"))) "unknown_field temp_high"
     Assert-Rejected "c20b" "deep_reading" @((New-Reading "2026-07-14" "https://example.com/a" -Set @{ reason = "x" })) "unknown_field reason"
     Assert-Rejected "c20c" "weather" @((New-Weather "2026-07-14" -Set @{ week = 28 })) "unknown_field week"
     $upperDate = [pscustomobject](New-Weather "2026-07-14" -Remove @("date"))
@@ -456,19 +456,18 @@ try {
     Assert-True ($r27.ExitCode -ne 0) "Case 27 must exit non-zero."
     Assert-True (-not (Test-Path -LiteralPath $dir27)) "Case 27 must not create anything."
 
-    # Case 28: legacy (pre-schema) history does not block a canonical append
-    Write-Output "[Case 28] Legacy history lines do not block appends but are counted..."
+    # Case 28: a history line that breaks the schema blocks the append, file untouched
+    Write-Output "[Case 28] A non-canonical history line fails closed..."
     $file28 = Join-Path $tempRoot "w28.jsonl"
     $rec28 = Join-Path $tempRoot "rec28.json"
-    $legacyLine = '{"date":"2026-07-06","location":"东京","weather":"晴","temp_high":32,"temp_low":24}'
-    [IO.File]::WriteAllText($file28, $legacyLine + "`n", $utf8NoBom)
-    Write-RecordsFile $rec28 @((New-Weather "2026-07-06" "东京"), (New-Weather "2026-07-07" "东京"))
+    $badLine = '{"date":"2026-07-06","location":"东京","weather":"晴","temp_high":32,"temp_low":24}'
+    [IO.File]::WriteAllText($file28, $badLine + "`n", $utf8NoBom)
+    $before28 = [IO.File]::ReadAllBytes($file28)
+    Write-RecordsFile $rec28 @((New-Weather "2026-07-07" "东京"))
     $r28 = Invoke-Append $file28 "weather" $rec28
-    Assert-True ($r28.ExitCode -eq 0) "Case 28 must exit 0. stderr=$($r28.StdErr)"
-    Assert-True ($r28.StdOut -match "new=1 skipped=0 legacy_key_skipped=1\b") "Case 28 must skip (not conflict on) the legacy key. stdout=$($r28.StdOut)"
-    Assert-True ($r28.StdOut -match "legacy_key_skipped: record 0/2 \(date=2026-07-06, location=东京\) matches legacy existing line 1") "Case 28 must list the skipped legacy key. stdout=$($r28.StdOut)"
-    Assert-True ($r28.StdOut -match "history_noncanonical=1\b") "Case 28 must count the legacy line. stdout=$($r28.StdOut)"
-    Assert-True ([IO.File]::ReadAllLines($file28, $utf8NoBom)[0] -ceq $legacyLine) "Case 28 must keep the legacy line byte-for-byte."
+    Assert-True ($r28.ExitCode -ne 0) "Case 28 must exit non-zero."
+    Assert-True ($r28.StdErr -match "w28\.jsonl:1: .*unknown_field temp_high") "Case 28 must name the line and the violation. stderr=$($r28.StdErr)"
+    Assert-True (([IO.File]::ReadAllBytes($file28) -join ",") -eq ($before28 -join ",")) "Case 28 must not modify the file."
 
     # Case 29: same key, different content against the file -> duplicate_key_conflict, nothing appended
     Write-Output "[Case 29] Conflicting record against existing line fails closed..."

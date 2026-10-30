@@ -8,7 +8,7 @@
   Checks (schema daily-brief/doctor@1, see scripts/lib/doctor.ps1):
     platform, execution_context, shell, runtime, data_root, config, profile
       (required: they decide "overall")
-    git, browser, legacy_runtime, email (required while automatic delivery is
+    git, browser, email (required while automatic delivery is
       on), scheduler, notification, web_search, agent_tools, skill_repo
       (optional: reported, never change "overall")
   Status: ok 正常 / attention 需要注意 / unknown 无法确认 / error 异常.
@@ -47,7 +47,6 @@ $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 $libDir = Join-Path $PSScriptRoot 'lib'
 . (Join-Path $libDir 'runtime-paths.ps1')
 . (Join-Path $libDir 'machine-context.ps1')
-. (Join-Path $libDir 'runtime-migration.ps1')
 . (Join-Path $libDir 'doctor.ps1')
 
 if ($OutFile -and (Test-Path -LiteralPath $OutFile)) {

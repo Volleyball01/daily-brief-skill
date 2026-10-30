@@ -2,33 +2,39 @@
 <#
 .SYNOPSIS
   Adds deterministic weather extras to each region of the brief's weather
-  section: sunrise/sunset, moon phase, particulate estimate, UV index and
-  humidity, fixed for the day by a snapshot.
+  section: sunrise/sunset, moon phase, US AQI, UV index and humidity, fixed
+  for the day by a snapshot.
 
 .DESCRIPTION
   Sunrise/sunset and moon phase are computed locally from the date and the
   location's latitude/longitude (config weather.locations[]). The air line,
   UV index and humidity come from the free Open-Meteo APIs, which serve model
   forecasts (CAMS for air quality), not station measurements:
-    - air: the larger of the PM2.5 and PM10 individual indexes (IAQI) of
-      China HJ 633—2026 (in force since 2026-03-01), from the forecast
-      daily means: each mean needs at least 20 valid hours of the day
-      (GB 3095—2026 table 4, applied by analogy), is rounded to an integer
-      (GB/T 8170, half to even), and the IAQI is rounded up. The other four
-      pollutants of a full AQI (SO2, NO2, O3, CO) are not included, so the
-      line says 颗粒物估算指数, never AQI. Too few valid hours: no air line,
-      the reason goes to the snapshot.
+    - air: the highest hourly us_aqi (US EPA AQI, computed by Open-Meteo
+      as the largest of the PM2.5, PM10, O3, NO2, SO2 and CO indexes) from
+      06:00 to 21:00 local time, rounded half away from zero, with the EPA
+      category of that integer. At least 12 of the 16 hours (75%, the usual
+      EPA completeness rule for averages) must have a value; with 12-15 the
+      line says how many hours it covers and that the value is the peak of
+      those hours. Missing hours are never read as 0.
     - UV: the day's highest hourly UV index; humidity: the 06–21 h range.
+  An Open-Meteo item without a value still gets a line, so the email can show
+  why: 暂不可用 (request failed or offline), 今日暂无数据 (no value at all),
+  or for air 数据不足（白天仅 N/16 小时有预测） (1-11 hours). The reason is
+  also recorded in the snapshot.
 
   The lines are written by this script, never by the writing agent:
     - 日出日落：06:17 / 17:12
     - 月相：🌔 盈凸月 · 78%
-    - 空气质量：良 · 颗粒物估算指数 84
+    - 空气质量：良好 · 美标 AQI 42（白天预测最高）
+      (12-15 hours: 良好 · 美标 AQI 42（预测仅覆盖白天 13/16 小时，为已覆盖时段最高值）)
     - 紫外线：中等 · 3
     - 湿度：45–78%
-    - 环境数据来源：Open-Meteo 模型预报（空气质量、紫外线、湿度）
-  The source line names only the Open-Meteo items present; the region's own
-  "- 来源：" line stays the source of the rest of the block.
+    - 环境数据来源：Open-Meteo 模型预报（空气质量、紫外线、湿度）；空气质量为 Copernicus CAMS 模型预报的美标 AQI，非监测站实测
+  The source line names only the Open-Meteo items that have a value (none: no
+  source line); the region's own "- 来源：" line stays the source of the rest
+  of the block. Each "### <display_area>" block of the weather section is one
+  region; a section without such blocks is left alone.
 
   Snapshot (-SnapshotPath, finalize passes <evidence root>/<date>/weather-extras.json):
   the first run records, per location (display_area + coordinates) and for
@@ -37,9 +43,10 @@
   Check and Approve write the same bytes whatever the network does. A
   location whose name or coordinates changed, or a changed time zone, is
   computed afresh; matching locations are reused. A failed or offline first
-  run is final for the day as well; an item that fails but is already in the
-  brief is kept and recorded (an air line is kept only from a brief whose
-  snapshot was not of an older schema). Without -SnapshotPath nothing is
+  run is final for the day as well; an item that fails but already has a
+  value in the brief keeps it and is recorded (an air line is kept only in
+  the current 美标 AQI wording, and never from a brief whose snapshot is of
+  an older schema). Without -SnapshotPath nothing is
   cached. With -Frozen (finalize Approve) nothing is ever computed: a region
   without a matching current snapshot entry is left exactly as reviewed.
 
@@ -78,15 +85,14 @@ $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding = $Utf8NoBom
 $Inv = [cultureinfo]::InvariantCulture
 
-# 2: HJ 633—2026 breakpoints and the 20-valid-hour rule (1 used HJ 633—2012).
-$SnapshotVersion = 2
-$AirStandard = 'HJ 633—2026'
-$Pm25Breakpoints = @(0, 35, 60, 115, 150, 250, 350, 500)   # 24-hour mean, μg/m³ (HJ 633—2026 table 3)
-$Pm10Breakpoints = @(0, 50, 120, 250, 350, 420, 500, 600)  # 24-hour mean, μg/m³
-$MinValidHours = 20                                        # GB 3095—2026 table 4, daily mean
+# 4: an item without a value gets a status line; 3 dropped it; 1 and 2 held China HJ 633 estimates.
+$SnapshotVersion = 4
+$AirFirstHour = 6; $AirLastHour = 21   # daytime window, local time, both included
+$AirMinHours = 12                      # 75% of the window
 $LineOrder = @('日出日落', '月相', '空气质量', '紫外线', '湿度')
 $OpenMeteoItems = @('空气质量', '紫外线', '湿度')
 $SourceLabel = '环境数据来源'
+$Unavailable = '暂不可用'; $NoData = '今日暂无数据'
 $ExtraLabels = $LineOrder + $SourceLabel
 $ExtraLinePattern = '^\s*[-*+]\s+(' + ($ExtraLabels -join '|') + ')：(.*)$'
 
@@ -134,48 +140,10 @@ function Get-MoonPhase {
     return "$($icons[$index]) $($names[$index]) · $lit%"
 }
 
-function Get-Iaqi {
-    # HJ 633—2026 formula (1) for an integer daily mean (μg/m³), rounded up
-    # (4.2.6) and kept within the 1–500 range of the index (4.1.1).
-    param([int]$Value, [double[]]$Breakpoints)
-    $index = @(0, 50, 100, 150, 200, 300, 400, 500)
-    $raw = 500
-    for ($i = 1; $i -lt $Breakpoints.Count; $i++) {
-        if ($Value -le $Breakpoints[$i]) {
-            $raw = ($index[$i] - $index[$i - 1]) / ($Breakpoints[$i] - $Breakpoints[$i - 1]) * ($Value - $Breakpoints[$i - 1]) + $index[$i - 1]
-            break
-        }
-    }
-    # Round to 9 places first so a value like 50.0000000001 from binary floating point is not pushed to 51.
-    return [int][math]::Min(500, [math]::Max(1, [math]::Ceiling([math]::Round($raw, 9))))
-}
-
-function Get-DailyMean {
-    # Mean of the valid hours of $Day for one pollutant: finite, not negative,
-    # one value per hour of that date. Returns @{ Mean (GB/T 8170 integer); Hours }
-    # or @{ Mean = $null; Hours; Reason } when fewer than $MinValidHours remain.
-    param($Times, $Values, [string]$Day, [string]$Name)
-    $seen = @{}
-    $times = @($Times); $values = @($Values)
-    for ($i = 0; $i -lt [math]::Min($times.Count, $values.Count); $i++) {
-        $t = [string]$times[$i]; $v = $values[$i]
-        if (-not $t.StartsWith("${Day}T") -or $null -eq $v) { continue }
-        $d = 0.0
-        if (-not [double]::TryParse([string]$v, [Globalization.NumberStyles]::Float, $Inv, [ref]$d) -or [double]::IsNaN($d) -or [double]::IsInfinity($d) -or $d -lt 0) { continue }
-        $hour = $t.Substring(11, 2)
-        if (-not $seen.ContainsKey($hour)) { $seen[$hour] = $d }
-    }
-    if ($seen.Count -lt $MinValidHours) {
-        return @{ Mean = $null; Hours = $seen.Count; Reason = "$Name $($seen.Count)/24 valid hours (need $MinValidHours)" }
-    }
-    $mean = ($seen.Values | Measure-Object -Average).Average
-    return @{ Mean = [int][math]::Round($mean, 0, [MidpointRounding]::ToEven); Hours = $seen.Count; Raw = [math]::Round($mean, 2) }
-}
-
-function Get-IaqiGrade([double]$value) {
-    # HJ 633 grade names; here they describe the particulate index only.
-    if ($value -le 50) { return '优' } elseif ($value -le 100) { return '良' } elseif ($value -le 150) { return '轻度污染' }
-    elseif ($value -le 200) { return '中度污染' } elseif ($value -le 300) { return '重度污染' } else { return '严重污染' }
+function Get-UsAqiGrade([int]$value) {
+    # US EPA AQI category names in Chinese.
+    if ($value -le 50) { return '良好' } elseif ($value -le 100) { return '中等' } elseif ($value -le 150) { return '对敏感人群不健康' }
+    elseif ($value -le 200) { return '不健康' } elseif ($value -le 300) { return '非常不健康' } else { return '危险' }
 }
 
 function Get-UvText([double]$uv) {
@@ -201,85 +169,122 @@ function Invoke-OpenMeteo {
     return Invoke-RestMethod -Uri $Url -TimeoutSec 10
 }
 
+function ConvertTo-Reading($v) {
+    # A finite, non-negative number, or $null.
+    $d = 0.0
+    if ($null -eq $v -or -not [double]::TryParse([string]$v, [Globalization.NumberStyles]::Float, $Inv, [ref]$d) -or [double]::IsNaN($d) -or [double]::IsInfinity($d) -or $d -lt 0) { return $null }
+    return $d
+}
+
+function Get-HourlyByLocalHour {
+    # Valid readings of $Day by local hour ($From..$To): @{ hour = value }.
+    # Open-Meteo writes hourly.time as wall time at one fixed utc_offset_seconds
+    # for the whole request (it ignores DST changes), so each time is turned
+    # into the location's real local time first. Unreadable times or values
+    # and other dates are skipped; a repeated hour keeps its larger value.
+    param($Times, $Values, [string]$Day, [TimeZoneInfo]$Zone, $OffsetSeconds, [int]$From = 0, [int]$To = 23)
+    $out = @{}
+    $times = @($Times); $values = @($Values); $off = 0
+    $shift = [int]::TryParse([string]$OffsetSeconds, [ref]$off)
+    for ($i = 0; $i -lt [math]::Min($times.Count, $values.Count); $i++) {
+        $t = $times[$i]
+        $s = if ($t -is [datetime]) { $t.ToString('yyyy-MM-ddTHH:mm', $Inv) } else { [string]$t }
+        $dt = [datetime]::MinValue
+        if (-not [datetime]::TryParseExact($s, 'yyyy-MM-ddTHH:mm', $Inv, [Globalization.DateTimeStyles]::None, [ref]$dt)) { continue }
+        if ($shift) { $dt = [TimeZoneInfo]::ConvertTimeFromUtc([datetime]::SpecifyKind($dt.AddSeconds(-$off), [DateTimeKind]::Utc), $Zone) }
+        if ($dt.ToString('yyyy-MM-dd', $Inv) -ne $Day -or $dt.Hour -lt $From -or $dt.Hour -gt $To) { continue }
+        $d = ConvertTo-Reading $values[$i]
+        if ($null -ne $d -and (-not $out.ContainsKey($dt.Hour) -or $d -gt $out[$dt.Hour])) { $out[$dt.Hour] = $d }
+    }
+    return $out
+}
+
+function Test-HasValue([string]$Line) {
+    # A real reading, not one of the status lines.
+    return [bool]$Line -and $Line -notmatch '^(暂不可用|今日暂无数据|数据不足)'
+}
+
 function Get-AirAndUv {
-    # Particulate estimate (HJ 633—2026 IAQI of the forecast daily mean PM2.5
-    # and PM10, the larger of the two) and the day's peak UV index. Both
-    # pollutants must pass the valid-hour rule, or there is no estimate.
-    param([double]$Lat, [double]$Lon, [string]$TimeZoneId, [string]$Day)
-    $url = [string]::Format($Inv, 'https://air-quality-api.open-meteo.com/v1/air-quality?latitude={0}&longitude={1}&hourly=pm2_5,pm10,uv_index', $Lat, $Lon) +
+    # Daytime peak of the hourly US AQI and the day's peak UV index. A problem
+    # with the air data never costs the UV index of the same response.
+    param([double]$Lat, [double]$Lon, [string]$TimeZoneId, [string]$Day, [TimeZoneInfo]$Zone)
+    $url = [string]::Format($Inv, 'https://air-quality-api.open-meteo.com/v1/air-quality?latitude={0}&longitude={1}&hourly=us_aqi,uv_index', $Lat, $Lon) +
         "&timezone=$([uri]::EscapeDataString($TimeZoneId))&start_date=$Day&end_date=$Day"
     $r = Invoke-OpenMeteo -Kind 'air-quality' -Url $url -Lat $Lat -Lon $Lon
-    $p25 = Get-DailyMean $r.hourly.time $r.hourly.pm2_5 $Day 'PM2.5'
-    $p10 = Get-DailyMean $r.hourly.time $r.hourly.pm10 $Day 'PM10'
-    $uv = @($r.hourly.uv_index | Where-Object { $null -ne $_ } | ForEach-Object { [double]$_ } | Where-Object { $_ -ge 0 })
-    $air = $null; $airMissing = $null
-    if ($null -ne $p25.Mean -and $null -ne $p10.Mean) {
-        $i25 = Get-Iaqi $p25.Mean $Pm25Breakpoints
-        $i10 = Get-Iaqi $p10.Mean $Pm10Breakpoints
-        $index = [math]::Max($i25, $i10)
-        $air = [ordered]@{
-            standard = $AirStandard
-            pm2_5_mean = $p25.Mean; pm10_mean = $p10.Mean
-            pm2_5_mean_unrounded = $p25.Raw; pm10_mean_unrounded = $p10.Raw
-            pm2_5_hours = $p25.Hours; pm10_hours = $p10.Hours
-            iaqi_pm2_5 = $i25; iaqi_pm10 = $i10
-            index = $index; grade = (Get-IaqiGrade $index)
+    $uv = @(@($r.hourly.uv_index) | ForEach-Object { ConvertTo-Reading $_ } | Where-Object { $null -ne $_ })
+    $air = $null; $airMissing = $null; $airHours = 0; $airReadable = $true
+    try {
+        $hours = Get-HourlyByLocalHour $r.hourly.time $r.hourly.us_aqi $Day $Zone $r.utc_offset_seconds $AirFirstHour $AirLastHour
+        $need = $AirLastHour - $AirFirstHour + 1
+        $airHours = $hours.Count
+        if ($hours.Count -ge $AirMinHours) {
+            # Round once, half away from zero (EPA reports whole numbers); the category follows the shown number.
+            $peak = [int][math]::Round(($hours.Values | Measure-Object -Maximum).Maximum, 0, [MidpointRounding]::AwayFromZero)
+            $air = [ordered]@{ index = 'us_aqi'; window = ('{0:D2}:00-{1:D2}:00' -f $AirFirstHour, $AirLastHour); hours = $hours.Count; of = $need; max = $peak; grade = (Get-UsAqiGrade $peak) }
         }
+        else { $airMissing = "insufficient data: us_aqi $($hours.Count)/$need daytime hours (need $AirMinHours)" }
     }
-    else { $airMissing = 'insufficient data: ' + ((@($p25.Reason, $p10.Reason) | Where-Object { $_ }) -join '; ') }
-    return [pscustomobject]@{ Air = $air; AirMissing = $airMissing; Uv = $(if ($uv.Count) { ($uv | Measure-Object -Maximum).Maximum } else { $null }) }
+    catch { $airMissing = "unreadable air data: $($_.Exception.Message)"; $airReadable = $false }
+    return [pscustomobject]@{ Air = $air; AirMissing = $airMissing; AirHours = $airHours; AirReadable = $airReadable; Uv = $(if ($uv.Count) { ($uv | Measure-Object -Maximum).Maximum } else { $null }) }
 }
 
 function Get-Humidity {
     # Daytime (06–21 h) relative humidity range from the Open-Meteo forecast, or $null.
-    param([double]$Lat, [double]$Lon, [string]$TimeZoneId, [string]$Day)
+    param([double]$Lat, [double]$Lon, [string]$TimeZoneId, [string]$Day, [TimeZoneInfo]$Zone)
     $url = [string]::Format($Inv, 'https://api.open-meteo.com/v1/forecast?latitude={0}&longitude={1}&hourly=relative_humidity_2m', $Lat, $Lon) +
         "&timezone=$([uri]::EscapeDataString($TimeZoneId))&start_date=$Day&end_date=$Day"
     $r = Invoke-OpenMeteo -Kind 'forecast' -Url $url -Lat $Lat -Lon $Lon
-    $values = @()
-    for ($i = 0; $i -lt @($r.hourly.time).Count; $i++) {
-        $hour = [int]([string]$r.hourly.time[$i]).Substring(11, 2)
-        if ($null -ne $r.hourly.relative_humidity_2m[$i] -and $hour -ge 6 -and $hour -le 21) { $values += [double]$r.hourly.relative_humidity_2m[$i] }
-    }
+    $values = @((Get-HourlyByLocalHour $r.hourly.time $r.hourly.relative_humidity_2m $Day $Zone $r.utc_offset_seconds 6 21).Values)
     if ($values.Count -eq 0) { return $null }
     $stats = $values | Measure-Object -Minimum -Maximum
     return "$([math]::Round($stats.Minimum))–$([math]::Round($stats.Maximum))%"
 }
 
 function New-LocationEntry {
-    # One location's lines for the day. Items that cannot be fetched keep the
-    # value already in the brief ($Existing), if any.
+    # One location's lines for the day. An item that cannot be fetched keeps
+    # the value already in the brief ($Existing), if any; otherwise it gets a
+    # status line.
     param($Loc, [hashtable]$Existing, [datetime]$Day, [TimeZoneInfo]$Zone, [string]$TimeZoneId)
     $lat = [double]$Loc.latitude; $lon = [double]$Loc.longitude
     $lines = [ordered]@{}; $missing = [ordered]@{}; $kept = @(); $detail = [ordered]@{}
     $sun = Get-SunTimes -Day $Day -Lat $lat -Lon $lon -Zone $Zone
     if ($sun) { $lines['日出日落'] = "$($sun.Rise) / $($sun.Set)" } else { $missing['日出日落'] = 'polar day or night' }
     $lines['月相'] = Get-MoonPhase -Day $Day -Zone $Zone
-    $fetched = @{}
-    if ($Offline) { foreach ($k in $OpenMeteoItems) { $missing[$k] = 'offline' } }
+    $fetched = @{}; $status = @{}
+    if ($Offline) { foreach ($k in $OpenMeteoItems) { $missing[$k] = 'offline'; $status[$k] = $Unavailable } }
     else {
         try {
-            $au = Get-AirAndUv -Lat $lat -Lon $lon -TimeZoneId $TimeZoneId -Day $Date
-            if ($au.Air) { $fetched['空气质量'] = "$($au.Air.grade) · 颗粒物估算指数 $($au.Air.index)"; $detail['air'] = $au.Air } else { $missing['空气质量'] = $au.AirMissing }
-            if ($null -ne $au.Uv) { $fetched['紫外线'] = Get-UvText $au.Uv; $detail['uv_max'] = $au.Uv } else { $missing['紫外线'] = 'no data' }
+            $au = Get-AirAndUv -Lat $lat -Lon $lon -TimeZoneId $TimeZoneId -Day $Date -Zone $Zone
+            if ($au.Air) {
+                $note = if ($au.Air.hours -lt $au.Air.of) { "预测仅覆盖白天 $($au.Air.hours)/$($au.Air.of) 小时，为已覆盖时段最高值" } else { '白天预测最高' }
+                $fetched['空气质量'] = "$($au.Air.grade) · 美标 AQI $($au.Air.max)（$note）"; $detail['air'] = $au.Air
+            }
+            else {
+                $missing['空气质量'] = $au.AirMissing
+                $status['空气质量'] = if (-not $au.AirReadable) { $Unavailable } elseif ($au.AirHours -gt 0) { "数据不足（白天仅 $($au.AirHours)/$($AirLastHour - $AirFirstHour + 1) 小时有预测）" } else { $NoData }
+            }
+            if ($null -ne $au.Uv) { $fetched['紫外线'] = Get-UvText $au.Uv; $detail['uv_max'] = $au.Uv } else { $missing['紫外线'] = 'no data'; $status['紫外线'] = $NoData }
         }
-        catch { $missing['空气质量'] = "network: $($_.Exception.Message)"; $missing['紫外线'] = $missing['空气质量'] }
+        catch {
+            $missing['空气质量'] = "network: $($_.Exception.Message)"; $missing['紫外线'] = $missing['空气质量']
+            $status['空气质量'] = $Unavailable; $status['紫外线'] = $Unavailable
+        }
         try {
-            $h = Get-Humidity -Lat $lat -Lon $lon -TimeZoneId $TimeZoneId -Day $Date
-            if ($h) { $fetched['湿度'] = $h } else { $missing['湿度'] = 'no data' }
+            $h = Get-Humidity -Lat $lat -Lon $lon -TimeZoneId $TimeZoneId -Day $Date -Zone $Zone
+            if ($h) { $fetched['湿度'] = $h } else { $missing['湿度'] = 'no data'; $status['湿度'] = $NoData }
         }
-        catch { $missing['湿度'] = "network: $($_.Exception.Message)" }
+        catch { $missing['湿度'] = "network: $($_.Exception.Message)"; $status['湿度'] = $Unavailable }
     }
     foreach ($k in $OpenMeteoItems) {
-        if ($fetched.ContainsKey($k)) { $lines[$k] = $fetched[$k] }
-        elseif ($Existing.ContainsKey($k)) {
+        if ($fetched.ContainsKey($k)) { $lines[$k] = $fetched[$k]; continue }
+        if ($Existing.ContainsKey($k) -and (Test-HasValue $Existing[$k])) {
             # An air line from an older calculation (an older snapshot schema,
-            # or the former "AQI" wording) is not carried over as current.
-            if ($k -eq '空气质量' -and ($script:OldSchema -or $Existing[$k] -match 'AQI')) { $missing[$k] = "$($missing[$k]); older air line in the brief not kept"; continue }
-            $lines[$k] = $Existing[$k]; $kept += $k
+            # or any wording other than the current 美标 AQI) is not carried over.
+            if ($k -eq '空气质量' -and ($script:OldSchema -or $Existing[$k] -notmatch '美标 AQI')) { $missing[$k] = "$($missing[$k]); older air line in the brief not kept" }
+            else { $lines[$k] = $Existing[$k]; $kept += $k; $missing.Remove($k); continue }
         }
+        $lines[$k] = $status[$k]
     }
-    foreach ($k in @($missing.Keys)) { if ($lines.Contains($k)) { $missing.Remove($k) } }
     $entry = [ordered]@{
         display_area = [string]$Loc.display_area; latitude = $lat; longitude = $lon
         mode = $(if ($Offline) { 'offline' } else { 'online' })
@@ -294,8 +299,11 @@ function Get-EntryLines($Entry) {
         $v = $Entry.lines.$k
         if ($v) { $out += "- ${k}：$v" }
     }
-    $om = @($OpenMeteoItems | Where-Object { $Entry.lines.$_ })
-    if ($om.Count) { $out += "- ${SourceLabel}：Open-Meteo 模型预报（$($om -join '、')）" }
+    $om = @($OpenMeteoItems | Where-Object { Test-HasValue $Entry.lines.$_ })
+    if ($om.Count) {
+        $note = if (Test-HasValue $Entry.lines.'空气质量') { '；空气质量为 Copernicus CAMS 模型预报的美标 AQI，非监测站实测' } else { '' }
+        $out += "- ${SourceLabel}：Open-Meteo 模型预报（$($om -join '、')）$note"
+    }
     return , $out
 }
 
@@ -347,7 +355,7 @@ try {
     for ($i = $weatherStart + 1; $i -lt $weatherEnd; $i++) {
         if ($lines[$i] -match '^###\s+(.+?)\s*$') { $blocks += [pscustomobject]@{ Name = $Matches[1]; Start = $i } }
     }
-    if ($blocks.Count -eq 0) { $blocks = @([pscustomobject]@{ Name = [string]$locations[0].display_area; Start = $weatherStart }) }
+    if ($blocks.Count -eq 0) { Write-Output 'WEATHER_EXTRAS: SKIPPED (no ### region block in the weather section)'; exit 0 }
 
     $read = Read-Snapshot $SnapshotPath $timeZoneId
     $snapshot = $read.Snapshot
@@ -394,7 +402,7 @@ try {
         $lines.InsertRange($insertAt, [string[]]$extra)
 
         $parts = 'sun+moon'
-        foreach ($pair in @(@('空气质量', 'air'), @('紫外线', 'uv'), @('湿度', 'humidity'))) { if ($entry.lines.($pair[0])) { $parts += "+$($pair[1])" } }
+        foreach ($pair in @(@('空气质量', 'air'), @('紫外线', 'uv'), @('湿度', 'humidity'))) { if (Test-HasValue $entry.lines.($pair[0])) { $parts += "+$($pair[1])" } }
         $miss = @($entry.missing.PSObject.Properties | ForEach-Object { "$($_.Name)=$($_.Value)" })
         $tail = "($origin)" + $(if ($miss.Count) { "; missing: $($miss -join '; ')" } else { '' }) + $(if (@($entry.kept_from_brief).Count) { "; kept from brief: $(@($entry.kept_from_brief) -join ',')" } else { '' })
         $report += "WEATHER_EXTRAS: $($blocks[$b].Name) $parts $tail"
@@ -413,7 +421,7 @@ try {
                 sources = [ordered]@{
                     '日出日落' = 'local sunrise equation from the configured coordinates'
                     '月相' = 'local mean synodic month calculation'
-                    '空气质量' = 'Open-Meteo Air Quality API (CAMS model forecast): larger of the HJ 633—2026 IAQI of the daily mean PM2.5 and PM10 (each from at least 20 valid hours of the day, GB 3095—2026 table 4 by analogy; mean rounded per GB/T 8170, IAQI rounded up); not a full AQI, not a station measurement'
+                    '空气质量' = 'Open-Meteo Air Quality API (CAMS model forecast): highest hourly us_aqi (US EPA AQI as computed by Open-Meteo, from Copernicus CAMS forecasts) from 06:00 to 21:00 local time, at least 12 of 16 hours, rounded half away from zero; EPA category; not a station measurement'
                     '紫外线' = 'Open-Meteo Air Quality API: highest hourly UV index forecast'
                     '湿度' = 'Open-Meteo Forecast API: 06-21 h relative humidity range'
                 }

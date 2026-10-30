@@ -5,16 +5,12 @@ param(
 # Environment Doctor foundation tests (Issue #37 Phase A).
 #
 # Real failure modes covered:
-#   - a fresh machine / a machine still on a pre-#37 location / a broken
-#     runtime file are told apart (not_initialized / needs_migration /
-#     invalid) with the right next step;
+#   - a fresh machine and a broken runtime file are told apart
+#     (not_initialized / invalid) with the right next step;
 #   - "this process cannot see it" (packaged process, Agent-only capability)
 #     is unknown, never error, and does not fail the exit code;
-#   - optional capabilities (git, browser, legacy copies, agent tools) never
-#     change overall;
+#   - optional capabilities (git, browser, agent tools) never change overall;
 #   - config/ inconsistency is an error the Doctor reports from validate-config;
-#   - a runtime conflict between authority and legacy is surfaced without
-#     breaking a working authority;
 #   - the report is a stable data contract (daily-brief/doctor@1) and the
 #     Doctor writes nothing.
 #
@@ -51,7 +47,6 @@ function New-Machine {
     $rf = Join-Path $root "roots.json"
     [System.IO.File]::WriteAllText($rf, ($roots | ConvertTo-Json), $utf8NoBom)
     $m | Add-Member -NotePropertyName Authority -NotePropertyValue (Join-Path (Join-Path $m.UserHome ".daily-brief") "runtime.local.json")
-    $m | Add-Member -NotePropertyName Legacy -NotePropertyValue (Join-Path (Join-Path $m.AppData "daily-brief") "runtime.local.json")
     $env:DAILY_BRIEF_TEST_ROOTS = $rf
     $env:DAILY_BRIEF_RUNTIME_CONFIG = $null
     return $m
@@ -91,7 +86,7 @@ try {
         foreach ($c in $r.Report.checks) {
             Assert-True ($c.status -in $validStatus -and $c.label -eq $r.Report.labels.($c.status) -and $c.id -and $c.title -and $null -ne $c.required) "Case 1: check '$($c.id)' must carry id/title/required/status/label"
         }
-        foreach ($id in @('platform', 'execution_context', 'shell', 'runtime', 'data_root', 'config', 'profile', 'email', 'git', 'browser', 'legacy_runtime', 'scheduler', 'notification', 'web_search', 'agent_tools', 'skill_repo')) {
+        foreach ($id in @('platform', 'execution_context', 'shell', 'runtime', 'data_root', 'config', 'profile', 'email', 'git', 'browser', 'scheduler', 'notification', 'web_search', 'agent_tools', 'skill_repo')) {
             Assert-True ($null -ne (Get-Check $r.Report $id)) "Case 1: report must contain check '$id'"
         }
         Assert-True ((Get-Check $r.Report 'runtime').status -eq 'ok' -and (Get-Check $r.Report 'runtime').facts.path -eq $m.Authority) "Case 1: runtime must be ok at the authority"
@@ -113,14 +108,6 @@ try {
     Assert-True ((Get-Check $r.Report 'data_root').status -eq 'unknown' -and (Get-Check $r.Report 'email').status -eq 'unknown') "Case 2: dependent checks must be unknown, not error"
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $m.UserHome ".daily-brief"))) "Case 2: the Doctor must not create the authority directory"
 
-    Write-Output "[Case 3] pre-#37 machine: needs_migration with the migration command"
-    $m = New-Machine "legacy"
-    Write-Runtime $m.Legacy $m.Data $m.Mail
-    $r = Invoke-Doctor
-    $rt = Get-Check $r.Report 'runtime'
-    Assert-True ($rt.status -eq 'error' -and $rt.state -eq 'needs_migration' -and $rt.next_step -match 'migrate-runtime\.ps1') "Case 3: runtime must say needs_migration"
-    Assert-True ((Get-Check $r.Report 'legacy_runtime').state -eq 'ready') "Case 3: legacy_runtime must report the migration plan state"
-
     Write-Output "[Case 4] invalid runtime file: invalid error"
     $m = New-Machine "invalid"
     New-Item -ItemType Directory -Path (Split-Path -Parent $m.Authority) -Force | Out-Null
@@ -129,9 +116,8 @@ try {
     Assert-True ((Get-Check $r.Report 'runtime').state -eq 'invalid' -and $r.ExitCode -eq 1) "Case 4: a broken runtime file must be invalid / error"
     $m = New-Machine "invalid-semantic"
     Write-Runtime $m.Authority (Join-Path $m.Root "vanished") $m.Mail
-    Write-Runtime $m.Legacy (Join-Path $m.Root "vanished") $m.Mail
     $r = Invoke-Doctor
-    Assert-True ((Get-Check $r.Report 'legacy_runtime').state -eq 'target_invalid') "Case 4: an authority that parses but does not validate must not look already_migrated to legacy_runtime"
+    Assert-True ((Get-Check $r.Report 'runtime').state -eq 'invalid' -and $r.ExitCode -eq 1) "Case 4: a runtime file whose data_root is gone must be invalid / error"
 
     Write-Output "[Case 5] packaged process that cannot see the runtime: unknown, not error"
     $m = New-Machine "packaged" -Package "ExampleAgent_1.0.0.0_x64__abcdefghijk"
@@ -169,14 +155,6 @@ try {
     Assert-True (@($tools | Where-Object { $_.id -eq 'workbuddy' -and $_.state -eq 'not_detected' }).Count -eq 1) "Case 8: a tool without evidence must be not_detected"
     Assert-True ((Get-Check $r.Report 'agent_tools').required -eq $false -and (Get-Check $r.Report 'agent_tools').status -eq 'ok') "Case 8: agent tools are optional facts"
 
-    Write-Output "[Case 9] authority + conflicting legacy copy: surfaced as attention, runtime still ok"
-    $m = New-Machine "conflict"
-    Write-Runtime $m.Authority $m.Data $m.Mail -MachineId "new"
-    Write-Runtime $m.Legacy $m.Data $m.Mail -MachineId "old"
-    $r = Invoke-Doctor
-    Assert-True ((Get-Check $r.Report 'legacy_runtime').state -eq 'conflict' -and (Get-Check $r.Report 'legacy_runtime').status -eq 'attention') "Case 9: the conflict must be attention"
-    Assert-True ((Get-Check $r.Report 'runtime').status -eq 'ok' -and $r.Report.overall -ne 'error') "Case 9: a working authority stays ok"
-
     Write-Output "[Case 10] config/ inconsistency: config error from validate-config"
     $m = New-Machine "badconfig"
     Write-Runtime $m.Authority $m.Data $m.Mail
@@ -190,21 +168,6 @@ try {
     $r = Invoke-Doctor @("-ConfigRoot", $cfg)
     Assert-True ((Get-Check $r.Report 'config').status -eq 'error' -and $r.ExitCode -eq 1) "Case 10: drifted config must be error"
     Assert-True (((Get-Check $r.Report 'config').facts.issues -join ' ') -match 'canonical-snapshot-drift') "Case 10: the validator rule id must be in the facts"
-
-    Write-Output "[Case 12] redirected AppData view is reported from evidence, not package identity"
-    $m = New-Machine "view"
-    Write-Runtime $m.Authority $m.Data $m.Mail
-    $private = [System.IO.Path]::Combine($m.LocalAppData, "Packages", "ExampleAgent_1.0.0.0_x64__abcdefghijk", "LocalCache", "Roaming", "daily-brief", "runtime.local.json")
-    Write-Runtime $private $m.Data $m.Mail
-    New-Item -ItemType Directory -Path (Split-Path -Parent $m.Legacy) -Force | Out-Null
-    Copy-Item -LiteralPath $private -Destination $m.Legacy
-    $roots = Get-Content -LiteralPath $env:DAILY_BRIEF_TEST_ROOTS -Raw | ConvertFrom-Json
-    $roots | Add-Member -NotePropertyName redirects -NotePropertyValue ([pscustomobject]@{ $m.Legacy = $private })
-    [System.IO.File]::WriteAllText($env:DAILY_BRIEF_TEST_ROOTS, ($roots | ConvertTo-Json -Depth 4), $utf8NoBom)
-    $r = Invoke-Doctor
-    $ec = Get-Check $r.Report 'execution_context'
-    Assert-True ($ec.state -eq 'redirected_appdata_view' -and $ec.status -eq 'attention' -and $r.Report.context.packaged -eq 'unpackaged') "Case 12: an unpackaged process with a redirected AppData view must be flagged from evidence"
-    Assert-True ((Get-Check $r.Report 'runtime').status -eq 'ok' -and $r.ExitCode -eq 0) "Case 12: the home authority stays ok"
 
     Write-Output "[Case 11] -OutFile writes the report and refuses to overwrite"
     $m = New-Machine "outfile"

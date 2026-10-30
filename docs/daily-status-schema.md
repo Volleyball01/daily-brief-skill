@@ -16,8 +16,6 @@ Evidence 文件形状见 [daily artifact schema](daily-artifact-schema.md)。
   "brief_written": false,
   "brief_path": "",
   "validator_status": "PENDING",
-  "reviewer_status": "PENDING",
-  "reviewer_detail": "",
   "self_check_status": "SKIPPED",
   "gate_status": "PENDING",
   "delivery_allowed": false,
@@ -49,7 +47,6 @@ Field semantics:
 - `brief_written`: file exists and is non-empty (independent of validator).
 - `brief_path`: absolute path of the formal brief. `send-if-ready.ps1` sends only this file, so every patch that sets `gate_status=SENDABLE` must carry it; `update-daily-brief-status.ps1` rejects a SENDABLE patch whose `brief_path` is missing or not an existing non-empty file.
 - `validator_status`: `PASS` / `FAIL` / `PENDING`.
-- `reviewer_status`: `SELF_CHECK` / `SKIPPED` / `PASS` / `FIX` / `FAIL` / `UNAVAILABLE` / `PENDING`. Routine daily runs should use `SKIPPED`; the older reviewer values remain for compatibility and future fallback only.
 - `self_check_status`: `PASS` / `FAIL` / `SKIPPED`.
 - `gate_status`: `PENDING` / `SENDABLE` / `BLOCKED`.
 - `delivery_allowed`: final gate decision. `true` only when all content gates pass. It expresses **content approval only** — never a guarantee that SMTP / shell / tool execution will succeed. Once `true` with `gate_status=SENDABLE`, a transport or tool failure must not reset it to `false`; keep `email_sent=false` and record `error` so a later stage can resend (see `docs/daily-content-policy.md`).

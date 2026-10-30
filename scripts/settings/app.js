@@ -1463,8 +1463,7 @@ function renderEng() {
       ? "写作阶段按配置依次调用写作子 Agent，都失败时由运行这个阶段的 Agent 自己写。"
       : "写作阶段由运行它的 Agent 直接写成简报，不另外启动写作子 Agent。");
     const selfCheck = E.getPath(rt, ["self_check", "required"]) !== false;
-    const reviewer = E.getPath(br, ["reviewer", "required"]) === true;
-    info("info", "发送门禁", "格式校验（validator）通过" + (selfCheck ? "、运行的 Agent 完成发送前自检" : "") + "，才会发送邮件。" + (reviewer ? "另需审稿 Agent 通过。" : "日常不使用阻塞式审稿。"));
+    info("info", "发送门禁", "格式校验（validator）通过" + (selfCheck ? "、运行的 Agent 完成发送前自检" : "") + "，才会发送邮件。");
   }
   if (h && !h.error) {
     const b = h.backups;

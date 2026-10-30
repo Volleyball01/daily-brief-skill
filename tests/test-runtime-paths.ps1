@@ -10,9 +10,7 @@ param(
 #
 # Every case runs in a child pwsh with DAILY_BRIEF_RUNTIME_CONFIG pointing at
 # a temp file and DAILY_BRIEF_TEST_ROOTS replacing the user home / AppData,
-# so the real user-level runtime.local.json (and any legacy copy on this
-# machine) is never read or touched. Legacy locations and migration are
-# covered by tests/test-runtime-migration.ps1.
+# so the real user-level runtime.local.json is never read or touched.
 
 $ErrorActionPreference = "Stop"
 

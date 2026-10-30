@@ -105,7 +105,7 @@ try {
     $date = "2026-06-05"
     $briefPath = Join-Path $month "$date-早间简报.md"
     [IO.File]::WriteAllText($briefPath, "# placeholder", $utf8NoBom)
-    $status = [ordered]@{ date = $date; run_started = $true; brief_written = $true; brief_path = $briefPath; validator_status = "PASS"; reviewer_status = "SKIPPED"; self_check_status = "PASS"; gate_status = "SENDABLE"; delivery_allowed = $true; delivery_reason = "validator_pass_controller_self_check_pass"; email_sent = $false; sent_at = $null; error = $null; manual_review_required = $false }
+    $status = [ordered]@{ date = $date; run_started = $true; brief_written = $true; brief_path = $briefPath; validator_status = "PASS"; self_check_status = "PASS"; gate_status = "SENDABLE"; delivery_allowed = $true; delivery_reason = "validator_pass_controller_self_check_pass"; email_sent = $false; sent_at = $null; error = $null; manual_review_required = $false }
     $statusFile = Join-Path $statusDir "$date.json"
     [IO.File]::WriteAllText($statusFile, ($status | ConvertTo-Json), $utf8NoBom)
     $before = (Get-FileHash -LiteralPath $statusFile).Hash

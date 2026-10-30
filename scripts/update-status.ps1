@@ -21,12 +21,6 @@
 .PARAMETER ValidatorStatus
   Validator result: PASS, FAIL, PENDING, or "".
 
-.PARAMETER ReviewerStatus
-  Reviewer result: PASS, FIX, FAIL, UNAVAILABLE, SKIPPED, or PENDING.
-
-.PARAMETER ReviewerDetail
-  Reviewer detail text.
-
 .PARAMETER SelfCheckStatus
   Self-check result: PASS, FAIL, SKIPPED.
 
@@ -72,12 +66,6 @@ param(
     [string]$ValidatorStatus,
 
     [Parameter(Mandatory = $false)]
-    [string]$ReviewerStatus,
-
-    [Parameter(Mandatory = $false)]
-    [string]$ReviewerDetail,
-
-    [Parameter(Mandatory = $false)]
     [string]$SelfCheckStatus,
 
     [Parameter(Mandatory = $false)]
@@ -120,8 +108,6 @@ else {
         brief_written = $false
         brief_path = ""
         validator_status = "PENDING"
-        reviewer_status = "PENDING"
-        reviewer_detail = ""
         self_check_status = "SKIPPED"
         gate_status = "PENDING"
         delivery_allowed = $false
@@ -143,8 +129,6 @@ else {
 $paramMap = @{
     "BriefPath"         = "brief_path"
     "ValidatorStatus"   = "validator_status"
-    "ReviewerStatus"    = "reviewer_status"
-    "ReviewerDetail"    = "reviewer_detail"
     "SelfCheckStatus"   = "self_check_status"
     "GateStatus"        = "gate_status"
     "DeliveryReason"    = "delivery_reason"

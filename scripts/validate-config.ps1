@@ -544,7 +544,7 @@ else {
     if (-not (Test-Path -LiteralPath $ConfigRoot -PathType Container)) { Write-Output "USAGE_ERROR: config root not found: $ConfigRoot"; exit 2 }
     $profilesRoot = Join-Path $ConfigRoot "profiles"
     if (Test-Path -LiteralPath (Join-Path $ConfigRoot 'daily-runtime.config.json')) {
-        Add-Issue 'config/daily-runtime.config.json' 'error' 'independent-runtime' @() 'Independent runtime authority is forbidden; use explicit migrate-config.ps1 first.'
+        Add-Issue 'config/daily-runtime.config.json' 'error' 'independent-runtime' @() 'Independent runtime authority is forbidden; every setting lives in daily-brief.config.json, so remove this file.'
     }
     $profileIds = @()
     if (Test-Path -LiteralPath $profilesRoot -PathType Container) {

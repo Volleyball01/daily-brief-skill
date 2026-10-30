@@ -62,7 +62,6 @@ function Write-Stage2Patch {
         brief_path        = $BriefPath
         validator_status  = "PASS"
         self_check_status = "PASS"
-        reviewer_status   = "SKIPPED"
         gate_status       = "SENDABLE"
         delivery_allowed  = $true
         delivery_reason   = "validator_pass_controller_self_check_pass"
@@ -79,7 +78,9 @@ try {
 # Case 1: updater initial object carries the new status fields
 # ================================================================
 Write-Output "=== Case 1: new status fields in initial object ==="
-$output1 = & $updateScript -Date "2026-08-04" -StatusRoot $statusRoot -PatchJson '{"writer_status":"PENDING"}' 2>&1
+$patch1 = Join-Path $statusRoot "patch-case1.json"
+Write-PatchFile $patch1 '{"writer_status":"PENDING"}'
+$output1 = & $updateScript -Date "2026-08-04" -StatusRoot $statusRoot -PatchJsonFile $patch1 2>&1
 Assert-True (($output1 -join "`n") -match '\[OK\]') "Case 1: must output [OK]"
 $statusFile = Join-Path $statusRoot "2026-08-04.json"
 $status1 = Get-StatusObject $statusFile
@@ -222,7 +223,6 @@ $status4 = [PSCustomObject]@{
     brief_path             = Join-Path $tempRoot "dummy-brief.md"
     validator_status       = "PASS"
     self_check_status      = "PASS"
-    reviewer_status        = "SKIPPED"
     gate_status            = "SENDABLE"
     delivery_allowed       = $true
     delivery_reason        = "validator_pass_controller_self_check_pass"
@@ -266,7 +266,6 @@ $status6 = [PSCustomObject]@{
     brief_path             = Join-Path $tempRoot "dummy-brief.md"
     validator_status       = "FAIL"
     self_check_status      = "FAIL"
-    reviewer_status        = "SKIPPED"
     gate_status            = "BLOCKED"
     delivery_allowed       = $false
     delivery_reason        = "p1_missing_specific_source_links"
@@ -288,7 +287,6 @@ $patch6Json = @'
   "writer_status": "PASS",
   "validator_status": "PASS",
   "self_check_status": "PASS",
-  "reviewer_status": "SKIPPED",
   "gate_status": "SENDABLE",
   "delivery_allowed": true,
   "delivery_reason": "validator_pass_controller_self_check_pass",

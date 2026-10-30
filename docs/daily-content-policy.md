@@ -59,7 +59,6 @@ Only P0/P1 issues block delivery. P2/P3 issues alone do not block and must not t
 
 ```text
 self_check_status=PASS
-reviewer_status=SKIPPED
 gate_status=SENDABLE
 delivery_allowed=true
 delivery_reason=validator_pass_controller_self_check_pass
@@ -69,7 +68,6 @@ delivery_reason=validator_pass_controller_self_check_pass
 
 ```text
 self_check_status=FAIL
-reviewer_status=SKIPPED
 gate_status=BLOCKED
 delivery_allowed=false
 delivery_reason=blocked_controller_self_check_p0_p1
@@ -90,7 +88,7 @@ delivery_reason=blocked_controller_self_check_p0_p1
 - Validator is the **hard gate**. Validator failure: repair and rerun once; if unresolved, do not deliver.
 - Controller P0/P1 self-check is required after validator `PASS` and Mandatory Chinese Polish Pass completes. If no P0/P1 is found, send; if any P0/P1 is found, do not send.
 - Save failure: do not deliver.
-- When the hard gate blocks formal delivery (unresolved validator failure or self-check P0/P1 failure), create `YYYY-MM-DD-早间简报-故障报告.md` containing date, weather collection status, news collection status, validator status, self-check status, compatible reviewer status, and the reason formal delivery was skipped.
+- When the hard gate blocks formal delivery (unresolved validator failure or self-check P0/P1 failure), create `YYYY-MM-DD-早间简报-故障报告.md` containing date, weather collection status, news collection status, validator status, self-check status, and the reason formal delivery was skipped.
 - If saving the failure report itself fails, do not attempt formal delivery; report through the calling task/system log only.
 - If a draft is temporarily needed during the process, use a `.tmp-` prefix (e.g. `.tmp-YYYY-MM-DD-早间简报-draft.md`). On success, rename or write it to the formal filename. On failure, delete the temporary draft. Do not delete, archive, rename, or modify briefs or reports from other dates.
 - A failure email is the documented direct-email exception; the formal brief itself never bypasses `send-if-ready`. A failure email is allowed. Its subject should follow `[故障] 早间简报未发送 - YYYY-MM-DD`. Use the failure report md as the body-file. The failure email body must contain: `正式简报未通过自动发送门禁（validator / 审查门禁），因此未发送。`
@@ -98,4 +96,4 @@ delivery_reason=blocked_controller_self_check_p0_p1
 - Write status file after every run, regardless of success or failure.
 
 
-Routine daily reviewer: none. `reviewer_status=SKIPPED` is retained as status compatibility.
+Routine daily reviewer: none.

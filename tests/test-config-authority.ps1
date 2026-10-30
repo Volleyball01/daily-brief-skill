@@ -241,7 +241,7 @@ try {
     Assert-True ($LASTEXITCODE -ne 0) "validator must reject 'Deep Reading disabled' together with a recommendation"
 
     function New-Sendable {
-        $s = [ordered]@{ date = $date; run_started = $true; brief_written = $true; brief_path = $briefPath; validator_status = "PASS"; reviewer_status = "SKIPPED"; reviewer_detail = ""; self_check_status = "PASS"; gate_status = "SENDABLE"; delivery_allowed = $true; delivery_reason = "validator_pass_controller_self_check_pass"; email_sent = $false; sent_at = $null; error = $null; updated_at = ""; manual_review_required = $false }
+        $s = [ordered]@{ date = $date; run_started = $true; brief_written = $true; brief_path = $briefPath; validator_status = "PASS"; self_check_status = "PASS"; gate_status = "SENDABLE"; delivery_allowed = $true; delivery_reason = "validator_pass_controller_self_check_pass"; email_sent = $false; sent_at = $null; error = $null; updated_at = ""; manual_review_required = $false }
         [IO.File]::WriteAllText((Join-Path $statusDir "$date.json"), ($s | ConvertTo-Json), $utf8NoBom)
     }
     function New-ScratchBriefConfig {

@@ -46,9 +46,8 @@ pwsh -NoProfile -File "<skill_root>/scripts/init-runtime.ps1" -DataRoot "<data_r
 邮件凭据由外部工具管理，不写进仓库、Profile 或 runtime。
 
 默认 authority 是 `~/.daily-brief/runtime.local.json`；显式绝对路径环境变量
-`DAILY_BRIEF_RUNTIME_CONFIG` 优先且没有 fallback。不要把旧 AppData 位置重新设为
-authority。已有文件一致时报告 UNCHANGED；更改已有配置需显式 `-Update` 并保留
-备份。发现旧 runtime 时先走下方迁移流程，不用 `-IgnoreLegacy` 绕过冲突。
+`DAILY_BRIEF_RUNTIME_CONFIG` 优先且没有 fallback。已有文件一致时报告 UNCHANGED；
+更改已有配置需显式 `-Update` 并保留备份。
 日常任务只 resolve，不反复 init。详情见 [runtime 架构](portable-runtime-and-deployment.md)。
 
 ## 4. 选择或创建 Location Profile
@@ -91,8 +90,8 @@ pwsh -NoProfile -File "<skill_root>/scripts/resolve-runtime.ps1" -Stage writer
 pwsh -NoProfile -File "<skill_root>/scripts/doctor.ps1"
 ```
 
-config validator 应 PASS；resolver 应退出 0，data_root 应在 repo 外、config.runtime
-应与 config.brief 指向同一 canonical。退出 2 / RUNTIME_CONFIG_ERROR 必须停止修复，
+config validator 应 PASS；resolver 应退出 0，data_root 应在 repo 外、config.brief
+指向仓库内的 canonical config。退出 2 / RUNTIME_CONFIG_ERROR 必须停止修复，
 不能猜路径或创建替代目录。Doctor 的 attention/unknown 需读具体项；overall 不证明
 邮件送达、网页搜索或外部任务就绪。
 
@@ -178,47 +177,13 @@ pwsh -NoProfile -File "<skill_root>/tests/test-config-v2.ps1"
 sender，reminder 先 resolve reminder。真实测试邮件可选择，但不是初始化必需步骤。
 首次实际运行后检查证据、状态、输出与平台日志，不仅看 config。到此才完成启用。
 
-## 换机器、重装、换 Agent 与旧配置迁移
+## 换机器、重装与换 Agent
 
 源码/config/Profile 可携带；机器级 runtime 必须重新核对数据目录和工具，数据
 迁移应另行备份并由用户批准，不能从新机器复制旧绝对路径盲用。换 Agent 但不换
 机器通常保留 runtime，重新检查权限、搜索/脚本/邮件能力及 scheduler actual state。
-外部任务可能仍在旧平台启用，先检查以避免重复运行。
-
-旧 runtime：先只读预览，确认来源一致、目标缺失且有效后才 apply：
-
-```powershell
-pwsh -NoProfile -File "<skill_root>/scripts/migrate-runtime.ps1"
-pwsh -NoProfile -File "<skill_root>/scripts/migrate-runtime.ps1" -Apply
-```
-
-该工具保留旧文件，不覆盖已存在的 authority，冲突 fail closed。预览不是授权；
-不要自动删除旧副本。迁移后重跑 resolver 和 Doctor。
-
-旧仓库 config：先备份，在孤立 config 副本验证：
-
-```powershell
-pwsh -NoProfile -File "<skill_root>/scripts/migrate-config.ps1" -ConfigRoot "<scratch_config>"
-pwsh -NoProfile -File "<skill_root>/scripts/migrate-config.ps1" -ConfigRoot "<scratch_config>" -Apply
-pwsh -NoProfile -File "<skill_root>/scripts/validate-config.ps1" -ConfigRoot "<scratch_config>"
-```
-
-当前仓库已经完成正式 config migration，不需重复执行生产迁移。旧安装迁移保留
-preview、backup、rollback、idempotency；未知 runtime-only 字段必须人工处理。
-详见 [config migration](config-settings-v2.md#explicit-migration)。机器 runtime 与
-仓库 config 是两个独立迁移，不把兼容 alias 当第二 authority。
-
-旧 knowledge 数据（schema gate 之前写入的历史字段名）：先在数据副本上预览，
-处理到 unresolved=0 后再由用户决定是否 apply（有 unresolved 时 `-Apply` 默认拒绝、不改任何文件）：
-
-```powershell
-pwsh -NoProfile -File "<skill_root>/scripts/migrate-knowledge-schema.ps1" -Dir "<knowledge_copy>"
-pwsh -NoProfile -File "<skill_root>/scripts/migrate-knowledge-schema.ps1" -Dir "<knowledge_copy>" -Apply
-pwsh -NoProfile -File "<skill_root>/scripts/validate-knowledge.ps1" -Dir "<knowledge_copy>"
-```
-
-迁移只做确定性的字段改名与类型规范化，不猜来源，不解释或修改 unresolved 记录；详见
-[knowledge schema](knowledge-schema.md)。
+外部任务可能仍在旧平台启用，先检查以避免重复运行。新机器用
+`init-runtime.ps1` 初始化 runtime，不复制别的机器的 runtime.local.json。
 
 问题入口：runtime → [Doctor/runtime](portable-runtime-and-deployment.md)；
 config → [Settings/validator](config-settings-v2.md)；scheduler →

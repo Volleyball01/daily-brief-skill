@@ -98,7 +98,8 @@ foreach ($m in [regex]::Matches($getting, '(?m)^pwsh -NoProfile -File "<skill_ro
     }
     $commands++
 }
-if ($commands -lt 15 -or -not $getting.Contains('resolve-runtime.ps1" -Stage reminder')) { $problems.Add('Getting Started commands/reminder readiness incomplete') }
+# 12: the core setup / verification commands (the one-off migration commands were retired).
+if ($commands -lt 12 -or -not $getting.Contains('resolve-runtime.ps1" -Stage reminder')) { $problems.Add('Getting Started commands/reminder readiness incomplete') }
 
 # Scan removed/moved source paths everywhere. A historical record may mention a
 # retired path as history; migration/tests may mention the retired config to

@@ -9,8 +9,8 @@ Collector 每次运行完整读取本文件。运行状态（status JSON）字�
 
 ### weather.json
 
-Unified single/multi-location schema. One entry per location in config
-`weather.locations[]` (same structure regardless of location count):
+Unified single/multi-location schema: one entry per location in config
+`weather.locations[]`, in that order (same structure regardless of location count):
 
 ```json
 {
@@ -31,24 +31,6 @@ Unified single/multi-location schema. One entry per location in config
           "name": "中国天气网",
           "url": "https://www.weather.com.cn/...",
           "supporting_fact": "17日 最高35.0℃/最低27.0℃"
-        }
-      ]
-    },
-    {
-      "location": "示例城市B",
-      "display_area": "示例地区B",
-      "role": "other",
-      "weather": "多云",
-      "high_temp": 33.0,
-      "low_temp": 26.0,
-      "precipitation": "午后 30%",
-      "warning": "无发布中的气象预警",
-      "umbrella_advice": "无需带伞",
-      "sources": [
-        {
-          "name": "中国天气网",
-          "url": "https://www.weather.com.cn/...",
-          "supporting_fact": "17日 最高33.0℃/最低26.0℃"
         }
       ]
     }
@@ -161,9 +143,3 @@ Stage 3 completeness gate and audits):
 - `deep_reading_attempted`: whether Deep Reading search was actually attempted.
 - `stop_reason`: e.g. `count_target_reached` / `insufficient_reliable_sources`
   / `rate_limit_degraded` / `candidate_exhausted` / `deep_reading_not_attempted`.
-
----
-
----
-
-运行状态字段（`collector_status`、`evidence_written` 等）见 [daily status schema](daily-status-schema.md)。

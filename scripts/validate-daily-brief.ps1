@@ -245,22 +245,10 @@ $weatherBlocks = [regex]::Matches(
 )
 
 $weatherSourcePattern = "(?m)^-\s+来源：\s*\[[^\]]+\]\(https?://[^)]+\)(?:\s*·\s*\[[^\]]+\]\(https?://[^)]+\))*\s*$"
-$legacyWeatherSourcePattern = "(?ms)^## 🔍 自检.*?天气来源.*?\[[^\]]+\]\(https?://[^)]+\)"
-$hasLegacyWeatherSource = $contentNormalized -match $legacyWeatherSourcePattern
 
-# Legacy format is identified independently: the WHOLE brief uses the old
-# single-location layout (no ### weather block anywhere). A document that
-# contains any ### weather block is new format and is never downgraded by the
-# self-check appendix: every block must carry its own named Markdown source.
-$isLegacyWeatherFormat = $weatherBlocks.Count -eq 0
-
-if ($isLegacyWeatherFormat) {
-    if ($hasLegacyWeatherSource) {
-        Add-Warning "已识别为历史旧版单地点天气格式（无 ### 地点 block），靠自检栏目天气来源通过；新简报请使用 ### 地点 block 格式。"
-    }
-    else {
-        Add-Error "今日天气栏目缺少天气来源：新格式要求每个 ### 地点 block 自带命名 Markdown 来源链接（- 来源：[来源名](URL)）；历史旧格式要求自检栏目含天气来源链接。"
-    }
+# Every location is a "### <display_area>" block with its own named source.
+if ($weatherBlocks.Count -eq 0) {
+    Add-Error "今日天气栏目缺少地点 block：每个地点写成「### 地点名」，并带命名 Markdown 来源链接（- 来源：[来源名](URL)）。"
 }
 
 foreach ($block in $weatherBlocks) {
@@ -578,8 +566,6 @@ if (-not [string]::IsNullOrWhiteSpace($StatusRoot)) {
             brief_written = $false
             brief_path = ""
             validator_status = "PENDING"
-            reviewer_status = "PENDING"
-            reviewer_detail = ""
             self_check_status = "SKIPPED"
             gate_status = "PENDING"
             delivery_allowed = $false

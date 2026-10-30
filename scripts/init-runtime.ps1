@@ -16,10 +16,7 @@
   - An existing file is only rewritten with -Update (a backup
     runtime.local.json.<timestamp>.bak is kept next to it); a new file is
     created without ever overwriting one that appears meanwhile.
-  - Never guesses paths and never falls back to historical locations. When
-    the authority file is missing but a pre-Issue-#37 copy exists, init stops
-    and points to scripts/migrate-runtime.ps1 (use -IgnoreLegacy to start
-    fresh instead).
+  - Never guesses paths and never falls back to other locations.
   - Result is verified, not assumed: the file is read back, its real location
     is checked (a packaged app must not have redirected it into private
     storage) and the full runtime is resolved. A packaged process is refused
@@ -54,10 +51,6 @@
   parameters or prompts, unknown keys dropped). Without it init refuses to
   change an existing file and lists what would change.
 
-.PARAMETER IgnoreLegacy
-  Create a fresh file even though a pre-Issue-#37 runtime.local.json exists
-  (otherwise init stops and asks for scripts/migrate-runtime.ps1).
-
 .EXAMPLE
   pwsh -File .\scripts\init-runtime.ps1
 .EXAMPLE
@@ -71,8 +64,7 @@ param(
     [string]$MachineId,
     [switch]$CreateDataRoot,
     [switch]$NonInteractive,
-    [switch]$Update,
-    [switch]$IgnoreLegacy
+    [switch]$Update
 )
 
 $ErrorActionPreference = 'Stop'
@@ -80,7 +72,6 @@ $ErrorActionPreference = 'Stop'
 $libDir = Join-Path $PSScriptRoot 'lib'
 . (Join-Path $libDir 'runtime-paths.ps1')
 . (Join-Path $libDir 'machine-context.ps1')
-. (Join-Path $libDir 'runtime-migration.ps1')
 
 function Fail-Init {
     param([string]$Message)
@@ -122,14 +113,6 @@ Write-Output "  execution context:            $($context.Packaged)$(if ($context
 $guard = Test-DailyBriefWriteTarget -Path $configPath -Roots $roots -Context $context
 if (-not $guard.Allowed) {
     Fail-Init "refusing to write: $($guard.Reason)"
-}
-
-if (-not $location.Overridden -and -not (Test-Path -LiteralPath $configPath) -and -not $IgnoreLegacy.IsPresent) {
-    $legacy = @(Find-DailyBriefLegacyRuntimeConfigs -Roots $roots)
-    if ($legacy.Count -gt 0) {
-        foreach ($l in $legacy) { Write-Output "  legacy runtime.local.json found: $(Format-DailyBriefLegacyEntry $l)" }
-        Fail-Init "LEGACY_RUNTIME_FOUND: this machine already has a runtime config from before Issue #37. Run: pwsh -File `"$(Join-Path $PSScriptRoot 'migrate-runtime.ps1')`" (dry run), then -Apply. To start fresh instead, re-run init with -IgnoreLegacy."
-    }
 }
 
 # --- Load existing file (kept values must be valid) -------------------------
@@ -405,7 +388,7 @@ if ($null -ne $runtime) {
         }
     }
 
-    foreach ($cfgFile in @($runtime.config.brief, $runtime.config.runtime)) {
+    foreach ($cfgFile in @($runtime.config.brief)) {
         try {
             $cfg = Get-Content -LiteralPath $cfgFile -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
             Add-Check "config: $(Split-Path -Leaf $cfgFile)" 'PASS' "profile=$($cfg.profile.id) timezone=$($cfg.timezone)"
