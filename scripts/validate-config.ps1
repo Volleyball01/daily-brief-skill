@@ -61,7 +61,9 @@ param(
 
 $ErrorActionPreference = "Stop"
 $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
-[Console]::OutputEncoding = $Utf8NoBom
+# Best effort: also runs in-process (scripts/lib/config-validation.ps1), where
+# the host may have no console to set.
+try { [Console]::OutputEncoding = $Utf8NoBom } catch { }
 $OutputEncoding = $Utf8NoBom
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
@@ -90,29 +92,56 @@ $ProfilePaths = @($Rules.profile_paths | ForEach-Object { , @($_ -split '\.') })
 # ---------------------------------------------------------------
 # JSON loading with exact types (System.Text.Json; no date coercion)
 # ---------------------------------------------------------------
+# Performance (Issue #58): PowerShell function calls cost microseconds each and
+# dominate this script's run time, so the hot paths below inline scalar cases
+# and avoid per-node helper calls. Behaviour must stay identical to the panel
+# engine; tests/test-config-panel.ps1 and tests/test-config-v2.ps1 pin it.
+$JkObject = [System.Text.Json.JsonValueKind]::Object
+$JkArray = [System.Text.Json.JsonValueKind]::Array
+$JkString = [System.Text.Json.JsonValueKind]::String
+$JkNumber = [System.Text.Json.JsonValueKind]::Number
+$JkTrue = [System.Text.Json.JsonValueKind]::True
+$JkFalse = [System.Text.Json.JsonValueKind]::False
+
 function ConvertFrom-JsonElement {
     param([System.Text.Json.JsonElement]$Element)
-    switch ($Element.ValueKind) {
-        'Object' {
-            $d = [System.Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal)
-            foreach ($p in $Element.EnumerateObject()) { $d[$p.Name] = ConvertFrom-JsonElement $p.Value }
-            return , $d
+    $kind = $Element.ValueKind
+    if ($kind -eq $JkObject) {
+        $d = [System.Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal)
+        foreach ($p in $Element.EnumerateObject()) {
+            $e = $p.Value
+            $k = $e.ValueKind
+            if ($k -eq $JkString) { $d[$p.Name] = $e.GetString() }
+            elseif ($k -eq $JkNumber) { [long]$asLong = 0; $d[$p.Name] = if ($e.TryGetInt64([ref]$asLong)) { $asLong } else { $e.GetDouble() } }
+            elseif ($k -eq $JkTrue) { $d[$p.Name] = $true }
+            elseif ($k -eq $JkFalse) { $d[$p.Name] = $false }
+            elseif ($k -eq $JkObject -or $k -eq $JkArray) { $d[$p.Name] = ConvertFrom-JsonElement $e }
+            else { $d[$p.Name] = $null }
         }
-        'Array' {
-            $l = [System.Collections.Generic.List[object]]::new()
-            foreach ($i in $Element.EnumerateArray()) { $l.Add((ConvertFrom-JsonElement $i)) }
-            return , $l
-        }
-        'String' { return $Element.GetString() }
-        'Number' {
-            [long]$asLong = 0
-            if ($Element.TryGetInt64([ref]$asLong)) { return $asLong }
-            return $Element.GetDouble()
-        }
-        'True' { return $true }
-        'False' { return $false }
-        default { return $null }
+        return , $d
     }
+    if ($kind -eq $JkArray) {
+        $l = [System.Collections.Generic.List[object]]::new()
+        foreach ($e in $Element.EnumerateArray()) {
+            $k = $e.ValueKind
+            if ($k -eq $JkString) { $l.Add($e.GetString()) }
+            elseif ($k -eq $JkNumber) { [long]$asLong = 0; if ($e.TryGetInt64([ref]$asLong)) { $l.Add($asLong) } else { $l.Add($e.GetDouble()) } }
+            elseif ($k -eq $JkTrue) { $l.Add($true) }
+            elseif ($k -eq $JkFalse) { $l.Add($false) }
+            elseif ($k -eq $JkObject -or $k -eq $JkArray) { $l.Add((ConvertFrom-JsonElement $e)) }
+            else { $l.Add($null) }
+        }
+        return , $l
+    }
+    if ($kind -eq $JkString) { return $Element.GetString() }
+    if ($kind -eq $JkNumber) {
+        [long]$asLong = 0
+        if ($Element.TryGetInt64([ref]$asLong)) { return $asLong }
+        return $Element.GetDouble()
+    }
+    if ($kind -eq $JkTrue) { return $true }
+    if ($kind -eq $JkFalse) { return $false }
+    return $null
 }
 
 function Read-ConfigFile {
@@ -146,8 +175,8 @@ function Get-JType {
         if (-not [double]::IsInfinity($v) -and [math]::Floor($v) -eq $v) { return "integer" }
         return "number"
     }
-    if (Test-IsObject $v) { return "object" }
-    if (Test-IsArray $v) { return "array" }
+    if ($v -is [System.Collections.Specialized.OrderedDictionary]) { return "object" }
+    if ($v -is [System.Collections.Generic.List[object]]) { return "array" }
     return "unknown"
 }
 
@@ -167,53 +196,91 @@ function Format-Path {
 
 function Format-Value {
     param($v)
-    $s = Format-Canonical $v @() $null
+    $s = Format-Canonical $v $null
     if ($s.Length -gt 60) { return $s.Substring(0, 57) + "…" }
     return $s
 }
 
-function Split-RulePath {
+# Rule paths are fixed by the rules file, so each is tokenized once.
+# Value: @{ Tokens = object[] (shared; never mutate); Simple = no [] / * token }.
+# (A case-sensitive Hashtable indexer: much cheaper from PowerShell than
+# Dictionary.TryGetValue with [ref].)
+$RulePathCache = [hashtable]::new()
+function Get-RulePathInfo {
     param([string]$PathStr)
+    $hit = $RulePathCache[$PathStr]
+    if ($null -ne $hit) { return $hit }
     $tokens = [System.Collections.Generic.List[object]]::new()
+    $simple = $true
     foreach ($part in ($PathStr -split '\.')) {
         $m = [regex]::Match($part, '^([^\[]*)((?:\[\d*\])*)$')
-        if ($m.Groups[1].Value) { $tokens.Add($m.Groups[1].Value) }
+        if ($m.Groups[1].Value) { $tokens.Add($m.Groups[1].Value); if ($m.Groups[1].Value -eq "*") { $simple = $false } }
         foreach ($b in [regex]::Matches($m.Groups[2].Value, '\[\d*\]')) {
-            if ($b.Value -eq "[]") { $tokens.Add("[]") } else { $tokens.Add([int]$b.Value.Trim('[', ']')) }
+            if ($b.Value -eq "[]") { $tokens.Add("[]"); $simple = $false } else { $tokens.Add([int]$b.Value.Trim('[', ']')) }
         }
     }
-    return , $tokens
+    $info = [PSCustomObject]@{ Tokens = $tokens.ToArray(); Simple = $simple }
+    $RulePathCache[$PathStr] = $info
+    return $info
 }
 
-function New-Match { param([object[]]$Path, $Value, [bool]$Exists) return [PSCustomObject]@{ Path = $Path; Value = $Value; Exists = $Exists } }
+function Split-RulePath {
+    param([string]$PathStr)
+    return , (Get-RulePathInfo $PathStr).Tokens
+}
 
 function Resolve-RulePath {
     param($Root, [string]$PathStr)
+    $info = $RulePathCache[$PathStr]
+    if ($null -eq $info) { $info = Get-RulePathInfo $PathStr }
     $cur = [System.Collections.Generic.List[object]]::new()
-    $cur.Add((New-Match @() $Root $true))
-    foreach ($t in (Split-RulePath $PathStr)) {
+    if ($info.Simple) {
+        # No wildcard: at most one match. Same outcomes as the general walk
+        # below: a missing parent yields no match, a missing leaf (or a leaf
+        # under null) yields one non-existing match.
+        $v = $Root; $exists = $true
+        $path = [System.Collections.Generic.List[object]]::new()
+        foreach ($t in $info.Tokens) {
+            if (-not $exists) { return , $cur }
+            if ($t -is [int]) {
+                if ($v -isnot [System.Collections.Generic.List[object]]) { return , $cur }
+                $path.Add($t)
+                if ($t -lt $v.Count) { $v = $v[$t] } else { $v = $null; $exists = $false }
+            }
+            elseif ($v -is [System.Collections.Specialized.OrderedDictionary]) {
+                $path.Add($t)
+                if ($v.Contains($t)) { $v = $v[$t] } else { $v = $null; $exists = $false }
+            }
+            elseif ($null -eq $v) { $path.Add($t); $exists = $false }
+            else { return , $cur }
+        }
+        $cur.Add([PSCustomObject]@{ Path = $path.ToArray(); Value = $v; Exists = $exists })
+        return , $cur
+    }
+    $cur.Add([PSCustomObject]@{ Path = @(); Value = $Root; Exists = $true })
+    foreach ($t in $info.Tokens) {
         $next = [System.Collections.Generic.List[object]]::new()
         foreach ($m in $cur) {
             if (-not $m.Exists) { continue }
             $v = $m.Value
             if ($t -is [string] -and $t -eq "[]") {
-                if (Test-IsArray $v) { for ($n = 0; $n -lt $v.Count; $n++) { $next.Add((New-Match ($m.Path + @($n)) $v[$n] $true)) } }
+                if ($v -is [System.Collections.Generic.List[object]]) { for ($n = 0; $n -lt $v.Count; $n++) { $next.Add([PSCustomObject]@{ Path = ($m.Path + @($n)); Value = $v[$n]; Exists = $true }) } }
             }
             elseif ($t -is [string] -and $t -eq "*") {
-                if (Test-IsObject $v) { foreach ($k in @($v.Keys)) { $next.Add((New-Match ($m.Path + @($k)) $v[$k] $true)) } }
+                if ($v -is [System.Collections.Specialized.OrderedDictionary]) { foreach ($k in @($v.Keys)) { $next.Add([PSCustomObject]@{ Path = ($m.Path + @($k)); Value = $v[$k]; Exists = $true }) } }
             }
             elseif ($t -is [int]) {
-                if (Test-IsArray $v) {
-                    if ($t -lt $v.Count) { $next.Add((New-Match ($m.Path + @($t)) $v[$t] $true)) }
-                    else { $next.Add((New-Match ($m.Path + @($t)) $null $false)) }
+                if ($v -is [System.Collections.Generic.List[object]]) {
+                    if ($t -lt $v.Count) { $next.Add([PSCustomObject]@{ Path = ($m.Path + @($t)); Value = $v[$t]; Exists = $true }) }
+                    else { $next.Add([PSCustomObject]@{ Path = ($m.Path + @($t)); Value = $null; Exists = $false }) }
                 }
             }
-            elseif (Test-IsObject $v) {
-                if ($v.Contains($t)) { $next.Add((New-Match ($m.Path + @($t)) $v[$t] $true)) }
-                else { $next.Add((New-Match ($m.Path + @($t)) $null $false)) }
+            elseif ($v -is [System.Collections.Specialized.OrderedDictionary]) {
+                if ($v.Contains($t)) { $next.Add([PSCustomObject]@{ Path = ($m.Path + @($t)); Value = $v[$t]; Exists = $true }) }
+                else { $next.Add([PSCustomObject]@{ Path = ($m.Path + @($t)); Value = $null; Exists = $false }) }
             }
             elseif ($null -eq $v) {
-                $next.Add((New-Match ($m.Path + @($t)) $null $false))
+                $next.Add([PSCustomObject]@{ Path = ($m.Path + @($t)); Value = $null; Exists = $false })
             }
         }
         $cur = $next
@@ -221,13 +288,16 @@ function Resolve-RulePath {
     return , $cur
 }
 
-function Test-TypeOk {
-    param($v, [string]$Type)
-    $actual = Get-JType $v
-    foreach ($t in ($Type -split '\|')) {
-        if ($t -eq $actual -or ($t -eq "number" -and $actual -eq "integer")) { return $true }
-    }
-    return $false
+# Types a rule's "type" ("string|null") accepts, cached per type string: each
+# alternative (compared case-insensitively, like -eq) plus "integer" when
+# "number" is listed.
+$TypeSetCache = @{}
+function Get-TypeSet {
+    param([string]$Type)
+    $set = @{}
+    foreach ($t in ($Type -split '\|')) { $set[$t] = $true; if ($t -eq "number") { $set["integer"] = $true } }
+    $TypeSetCache[$Type] = $set
+    return $set
 }
 
 function Get-ExprValue {
@@ -286,8 +356,10 @@ function Test-TimeZoneId {
     try { $null = [System.TimeZoneInfo]::FindSystemTimeZoneById($Id); return $true } catch { return $false }
 }
 
+$JsonEscapeNeeded = [regex]::new('[\x00-\x1f"\\]')
 function ConvertTo-JsonString {
     param([string]$s)
+    if (-not $JsonEscapeNeeded.IsMatch($s)) { return '"' + $s + '"' }
     $sb = [System.Text.StringBuilder]::new('"')
     foreach ($c in $s.ToCharArray()) {
         switch ($c) {
@@ -302,46 +374,108 @@ function ConvertTo-JsonString {
 }
 
 # Compact canonical JSON, optionally skipping the profile-specific paths.
-function Format-Canonical {
-    param($v, [object[]]$Path, $SkipPaths)
-    if ($null -ne $SkipPaths) {
-        foreach ($sp in $SkipPaths) {
-            if ($sp.Count -eq $Path.Count) {
-                $same = $true
-                for ($n = 0; $n -lt $sp.Count; $n++) { if ([string]$sp[$n] -cne [string]$Path[$n]) { $same = $false; break } }
-                if ($same) { return $null }
-            }
+# Skip paths as a trie: segment -> child trie, $true = skip this subtree.
+function New-SkipTrie {
+    param($SkipPaths)
+    $root = [System.Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal)
+    foreach ($sp in $SkipPaths) {
+        $node = $root
+        for ($n = 0; $n -lt $sp.Count; $n++) {
+            $seg = [string]$sp[$n]
+            if ($n -eq $sp.Count - 1) { $node[$seg] = $true; break }
+            $child = $null
+            if (-not $node.TryGetValue($seg, [ref]$child)) { $child = [System.Collections.Generic.Dictionary[string, object]]::new([StringComparer]::Ordinal); $node[$seg] = $child }
+            elseif ($child -is [bool]) { break }
+            $node = $child
         }
     }
+    return , $root
+}
+
+function Format-Canonical {
+    param($v, $Trie)
     if ($null -eq $v) { return "null" }
     if ($v -is [string]) { return (ConvertTo-JsonString $v) }
     if ($v -is [bool]) { if ($v) { return "true" } else { return "false" } }
     if ($v -is [long]) { return $v.ToString([Globalization.CultureInfo]::InvariantCulture) }
     if ($v -is [double]) { return (Format-Number $v) }
-    if (Test-IsArray $v) {
-        $parts = for ($n = 0; $n -lt $v.Count; $n++) { Format-Canonical $v[$n] ($Path + @($n)) $SkipPaths }
+    if ($v -is [System.Collections.Generic.List[object]]) {
+        $parts = for ($n = 0; $n -lt $v.Count; $n++) {
+            $sub = $null
+            if ($null -ne $Trie -and $Trie.TryGetValue([string]$n, [ref]$sub)) { if ($sub -is [bool]) { $null; continue } }
+            $x = $v[$n]
+            if ($x -is [string]) { if ($JsonEscapeNeeded.IsMatch($x)) { ConvertTo-JsonString $x } else { '"' + $x + '"' } }
+            elseif ($x -is [long]) { $x.ToString([Globalization.CultureInfo]::InvariantCulture) }
+            elseif ($x -is [bool]) { if ($x) { "true" } else { "false" } }
+            elseif ($null -eq $x) { "null" }
+            else { Format-Canonical $x $sub }
+        }
         return "[" + (@($parts) -join ",") + "]"
     }
-    if (Test-IsObject $v) {
+    if ($v -is [System.Collections.Specialized.OrderedDictionary]) {
         $parts = foreach ($k in @($v.Keys)) {
-            $inner = Format-Canonical $v[$k] ($Path + @($k)) $SkipPaths
-            if ($null -ne $inner) { (ConvertTo-JsonString ([string]$k)) + ":" + $inner }
+            $sub = $null
+            if ($null -ne $Trie -and $Trie.TryGetValue([string]$k, [ref]$sub)) { if ($sub -is [bool]) { continue } }
+            $x = $v[$k]
+            $inner = if ($x -is [string]) { if ($JsonEscapeNeeded.IsMatch($x)) { ConvertTo-JsonString $x } else { '"' + $x + '"' } }
+                elseif ($x -is [long]) { $x.ToString([Globalization.CultureInfo]::InvariantCulture) }
+                elseif ($x -is [bool]) { if ($x) { "true" } else { "false" } }
+                elseif ($null -eq $x) { "null" }
+                else { Format-Canonical $x $sub }
+            $key = [string]$k
+            $(if ($JsonEscapeNeeded.IsMatch($key)) { ConvertTo-JsonString $key } else { '"' + $key + '"' }) + ":" + $inner
         }
         return "{" + (@($parts) -join ",") + "}"
     }
     return (ConvertTo-JsonString ([string]$v))
 }
 
-function Get-AllStrings {
-    param($v, [object[]]$Path, [System.Collections.Generic.List[object]]$Out)
-    if ($v -is [string]) { $Out.Add([PSCustomObject]@{ Path = $Path; Text = $v; IsKey = $false }) }
-    elseif (Test-IsArray $v) { for ($n = 0; $n -lt $v.Count; $n++) { Get-AllStrings $v[$n] ($Path + @($n)) $Out } }
-    elseif (Test-IsObject $v) {
-        foreach ($k in @($v.Keys)) {
-            $Out.Add([PSCustomObject]@{ Path = ($Path + @($k)); Text = [string]$k; IsKey = $true })
-            Get-AllStrings $v[$k] ($Path + @($k)) $Out
+# One walk per document serves both noMachinePaths (string values) and
+# noSecretKeys (member names), in document order; a hit's path is copied from
+# the walk's stack only when reported.
+$StringRulePatterns = $null
+function Get-StringRulePatterns {
+    if ($null -eq $script:StringRulePatterns) {
+        $script:StringRulePatterns = [PSCustomObject]@{
+            Machine = @($Rules.machine_path_patterns | ForEach-Object { [PSCustomObject]@{ Re = (New-RegexFromSpec $_); Label = $_.label } })
+            SecretKey = (New-RegexFromSpec $Rules.forbidden_key_pattern)
         }
     }
+    return $script:StringRulePatterns
+}
+
+function Find-StringRuleHits {
+    param($v, [System.Collections.Generic.List[object]]$Stack, $Pats, $Hits)
+    if ($v -is [System.Collections.Specialized.OrderedDictionary]) {
+        foreach ($k in @($v.Keys)) {
+            $Stack.Add($k)
+            if ($Pats.SecretKey.IsMatch([string]$k)) { $Hits.SecretKeys.Add($Stack.ToArray()) }
+            $x = $v[$k]
+            if ($x -is [string]) {
+                foreach ($p in $Pats.Machine) { if ($p.Re.IsMatch($x)) { $Hits.MachinePaths.Add([PSCustomObject]@{ Path = $Stack.ToArray(); Text = $x; Label = $p.Label }); break } }
+            }
+            elseif ($x -is [System.Collections.Specialized.OrderedDictionary] -or $x -is [System.Collections.Generic.List[object]]) { Find-StringRuleHits $x $Stack $Pats $Hits }
+            $Stack.RemoveAt($Stack.Count - 1)
+        }
+    }
+    elseif ($v -is [System.Collections.Generic.List[object]]) {
+        for ($n = 0; $n -lt $v.Count; $n++) {
+            $Stack.Add($n)
+            $x = $v[$n]
+            if ($x -is [string]) {
+                foreach ($p in $Pats.Machine) { if ($p.Re.IsMatch($x)) { $Hits.MachinePaths.Add([PSCustomObject]@{ Path = $Stack.ToArray(); Text = $x; Label = $p.Label }); break } }
+            }
+            elseif ($x -is [System.Collections.Specialized.OrderedDictionary] -or $x -is [System.Collections.Generic.List[object]]) { Find-StringRuleHits $x $Stack $Pats $Hits }
+            $Stack.RemoveAt($Stack.Count - 1)
+        }
+    }
+}
+
+function Get-StringRuleHits {
+    param($Root)
+    $hits = [PSCustomObject]@{ MachinePaths = [System.Collections.Generic.List[object]]::new(); SecretKeys = [System.Collections.Generic.List[object]]::new() }
+    Find-StringRuleHits $Root ([System.Collections.Generic.List[object]]::new()) (Get-StringRulePatterns) $hits
+    return $hits
 }
 
 # ---------------------------------------------------------------
@@ -358,30 +492,33 @@ function Invoke-ConfigRules {
     param($Root, [string]$FileName, [string]$Label)
     if (-not (Test-IsObject $Root)) { Add-Issue $Label "error" "root-object" @() "配置文件顶层必须是 JSON 对象。"; return }
     if (-not $Rules.files.Contains($FileName)) { Add-Issue $Label "error" "unknown-file" @() "未知的配置文件名：$FileName"; return }
+    $stringHits = $null
     foreach ($setName in $Rules.files[$FileName].rule_sets) {
         foreach ($rule in $Rules.rule_sets[$setName]) {
             $sev = if ($rule.Contains("severity")) { [string]$rule.severity } else { "error" }
             switch ($rule.kind) {
                 "type" {
                     foreach ($m in (Resolve-RulePath $Root $rule.path)) {
-                        $where = Format-Path $m.Path
+                        $where = $m.Path   # formatted on first use below (only when an issue is reported)
                         if (-not $m.Exists) {
-                            if (-not $rule.optional) { Add-Issue $Label $sev $rule.id $m.Path "缺少必填字段 $where。" }
+                            if (-not $rule.optional) { Add-Issue $Label $sev $rule.id $m.Path "缺少必填字段 $(Format-Path $where)。" }
                             continue
                         }
                         $v = $m.Value
-                        if (-not (Test-TypeOk $v $rule.type)) {
+                        $jt = Get-JType $v
+                        $allowedTypes = $TypeSetCache[[string]$rule.type]
+                        if ($null -eq $allowedTypes) { $allowedTypes = Get-TypeSet $rule.type }
+                        if (-not $allowedTypes.ContainsKey($jt)) {
                             $want = (@(($rule.type -split '\|') | ForEach-Object { $TypeLabel[$_] }) -join " 或 ")
-                            Add-Issue $Label $sev $rule.id $m.Path "$where 必须是$want（当前是$($TypeLabel[(Get-JType $v)]) $(Format-Value $v)）。"
+                            Add-Issue $Label $sev $rule.id $m.Path "$(Format-Path $where) 必须是$want（当前是$($TypeLabel[(Get-JType $v)]) $(Format-Value $v)）。"
                             continue
                         }
                         if ($v -is [string]) {
-                            if ($rule.nonBlank -and [string]::IsNullOrWhiteSpace($v)) { Add-Issue $Label $sev $rule.id $m.Path "$where 不能为空或只含空白。" }
-                            elseif ($rule.Contains("enum") -and -not (@($rule.enum) -ccontains $v)) { Add-Issue $Label $sev $rule.id $m.Path "$where 只能是 $(@($rule.enum) -join ' / ')（当前 $(Format-Value $v)）。" }
-                            elseif ($rule.Contains("pattern") -and -not [regex]::IsMatch($v, [string]$rule.pattern)) { Add-Issue $Label $sev $rule.id $m.Path "$where 格式不正确（当前 $(Format-Value $v)，要求匹配 $($rule.pattern)）。" }
-                            elseif ($rule.Contains("timezone") -and -not (Test-TimeZoneId $v)) { Add-Issue $Label $sev $rule.id $m.Path "$where 不是本机可识别的时区 ID：$(Format-Value $v)。" }
+                            if ($rule.nonBlank -and [string]::IsNullOrWhiteSpace($v)) { Add-Issue $Label $sev $rule.id $m.Path "$(Format-Path $where) 不能为空或只含空白。" }
+                            elseif ($rule.Contains("enum") -and -not (@($rule.enum) -ccontains $v)) { Add-Issue $Label $sev $rule.id $m.Path "$(Format-Path $where) 只能是 $(@($rule.enum) -join ' / ')（当前 $(Format-Value $v)）。" }
+                            elseif ($rule.Contains("pattern") -and -not [regex]::IsMatch($v, [string]$rule.pattern)) { Add-Issue $Label $sev $rule.id $m.Path "$(Format-Path $where) 格式不正确（当前 $(Format-Value $v)，要求匹配 $($rule.pattern)）。" }
+                            elseif ($rule.Contains("timezone") -and -not (Test-TimeZoneId $v)) { Add-Issue $Label $sev $rule.id $m.Path "$(Format-Path $where) 不是本机可识别的时区 ID：$(Format-Value $v)。" }
                         }
-                        $jt = Get-JType $v
                         if ($jt -eq "integer" -or $jt -eq "number") {
                             $x = [double]$v
                             if ($rule.Contains("min")) {
@@ -389,14 +526,14 @@ function Invoke-ConfigRules {
                                 $bad = if ($rule.exclusiveMin) { $x -le $min } else { $x -lt $min }
                                 if ($bad) {
                                     $cmp = if ($rule.exclusiveMin) { "大于 " } else { "≥ " }
-                                    Add-Issue $Label $sev $rule.id $m.Path "$where 必须$cmp$(Format-Number $min)（当前 $(Format-Number $x)）。"
+                                    Add-Issue $Label $sev $rule.id $m.Path "$(Format-Path $where) 必须$cmp$(Format-Number $min)（当前 $(Format-Number $x)）。"
                                 }
                             }
-                            if ($rule.Contains("max") -and $x -gt [double]$rule.max) { Add-Issue $Label $sev $rule.id $m.Path "$where 必须 ≤ $(Format-Number ([double]$rule.max))（当前 $(Format-Number $x)）。" }
+                            if ($rule.Contains("max") -and $x -gt [double]$rule.max) { Add-Issue $Label $sev $rule.id $m.Path "$(Format-Path $where) 必须 ≤ $(Format-Number ([double]$rule.max))（当前 $(Format-Number $x)）。" }
                         }
-                        if (Test-IsArray $v) {
-                            if ($rule.Contains("minItems") -and $v.Count -lt [int]$rule.minItems) { Add-Issue $Label $sev $rule.id $m.Path "$where 至少需要 $($rule.minItems) 项（当前 $($v.Count) 项）。" }
-                            if ($rule.Contains("maxItems") -and $v.Count -gt [int]$rule.maxItems) { Add-Issue $Label $sev $rule.id $m.Path "$where 最多 $($rule.maxItems) 项（当前 $($v.Count) 项）。" }
+                        if ($v -is [System.Collections.Generic.List[object]]) {
+                            if ($rule.Contains("minItems") -and $v.Count -lt [int]$rule.minItems) { Add-Issue $Label $sev $rule.id $m.Path "$(Format-Path $where) 至少需要 $($rule.minItems) 项（当前 $($v.Count) 项）。" }
+                            if ($rule.Contains("maxItems") -and $v.Count -gt [int]$rule.maxItems) { Add-Issue $Label $sev $rule.id $m.Path "$(Format-Path $where) 最多 $($rule.maxItems) 项（当前 $($v.Count) 项）。" }
                         }
                     }
                 }
@@ -480,25 +617,15 @@ function Invoke-ConfigRules {
                     }
                 }
                 "noMachinePaths" {
-                    $pats = @($Rules.machine_path_patterns | ForEach-Object { [PSCustomObject]@{ Re = (New-RegexFromSpec $_); Label = $_.label } })
-                    $strings = [System.Collections.Generic.List[object]]::new()
-                    Get-AllStrings $Root @() $strings
-                    foreach ($s in $strings) {
-                        if ($s.IsKey) { continue }
-                        foreach ($p in $pats) {
-                            if ($p.Re.IsMatch($s.Text)) {
-                                Add-Issue $Label $sev $rule.id $s.Path "$(Format-Path $s.Path) 含有$($p.Label)（$(Format-Value $s.Text)）。共享配置不得包含机器路径；机器路径只属于 runtime.local.json（scripts/init-runtime.ps1）。"
-                                break
-                            }
-                        }
+                    if ($null -eq $stringHits) { $stringHits = Get-StringRuleHits $Root }
+                    foreach ($h in $stringHits.MachinePaths) {
+                        Add-Issue $Label $sev $rule.id $h.Path "$(Format-Path $h.Path) 含有$($h.Label)（$(Format-Value $h.Text)）。共享配置不得包含机器路径；机器路径只属于 runtime.local.json（scripts/init-runtime.ps1）。"
                     }
                 }
                 "noSecretKeys" {
-                    $re = New-RegexFromSpec $Rules.forbidden_key_pattern
-                    $strings = [System.Collections.Generic.List[object]]::new()
-                    Get-AllStrings $Root @() $strings
-                    foreach ($s in $strings) {
-                        if ($s.IsKey -and $re.IsMatch($s.Text)) { Add-Issue $Label $sev $rule.id $s.Path "字段名 $(Format-Path $s.Path) 看起来像密钥 / 凭据。配置文件不得保存 secret；请使用环境变量或凭据管理器。" }
+                    if ($null -eq $stringHits) { $stringHits = Get-StringRuleHits $Root }
+                    foreach ($hp in $stringHits.SecretKeys) {
+                        Add-Issue $Label $sev $rule.id $hp "字段名 $(Format-Path $hp) 看起来像密钥 / 凭据。配置文件不得保存 secret；请使用环境变量或凭据管理器。"
                     }
                 }
                 default { Add-Issue $Label "error" "unknown-rule-kind" @() "未知规则类型 '$($rule.kind)'（rule $($rule.id)）。" }
@@ -560,6 +687,7 @@ else {
         }
     }
 
+    $ProfileTrie = New-SkipTrie $ProfilePaths
     $canonicals = @{}
     foreach ($name in $CanonicalNames) {
         $label = "config/$name"
@@ -567,7 +695,12 @@ else {
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { Add-Issue $label "error" "missing-file" @() "缺少 canonical 配置文件。"; continue }
         try { $canonicals[$name] = Read-ConfigFile $path }
         catch { Add-Issue $label "error" "json-parse" @() "不是合法 JSON / UTF-8：$($_.Exception.Message)"; continue }
+        $issueStart = $Issues.Count
         Invoke-ConfigRules $canonicals[$name].Value $name $label
+        # Rule results depend only on the file's bytes, so a snapshot that is
+        # byte-identical to the canonical reuses them under its own label.
+        $canonIssues = @($Issues.GetRange($issueStart, $Issues.Count - $issueStart))
+        $sameAsCanon = @{}
 
         $snapshots = @{}
         foreach ($id in $profileIds) {
@@ -576,7 +709,11 @@ else {
             if (-not (Test-Path -LiteralPath $spath -PathType Leaf)) { continue }
             try { $snapshots[$id] = Read-ConfigFile $spath }
             catch { Add-Issue $slabel "error" "json-parse" @() "不是合法 JSON / UTF-8：$($_.Exception.Message)"; continue }
-            Invoke-ConfigRules $snapshots[$id].Value $name $slabel
+            if (Test-BytesEqual $canonicals[$name].Bytes $snapshots[$id].Bytes) {
+                $sameAsCanon[$id] = $true
+                foreach ($ci in $canonIssues) { $Issues.Add([PSCustomObject]@{ File = $slabel; Severity = $ci.Severity; Rule = $ci.Rule; Path = $ci.Path; Message = $ci.Message }) }
+            }
+            else { Invoke-ConfigRules $snapshots[$id].Value $name $slabel }
             $sid = Get-ValueAtPath $snapshots[$id].Value @("profile", "id")
             if (-not $sid.Exists -or [string]$sid.Value -cne $id) { Add-Issue $slabel "error" "snapshot-profile-id" @("profile", "id") "快照的 profile.id 必须等于目录名 '$id'。" }
         }
@@ -590,9 +727,10 @@ else {
             elseif (-not (Test-BytesEqual $canonicals[$name].Bytes $snapshots[$activeId].Bytes)) {
                 Add-Issue $label "error" "canonical-snapshot-drift" @() "与 config/profiles/$activeId/$name 不是逐字节一致（SKILL.md：切换后 canonical 与快照一致）。"
             }
-            $base = Format-Canonical $canonicals[$name].Value @() $ProfilePaths
+            $base = Format-Canonical $canonicals[$name].Value $ProfileTrie
             foreach ($id in $snapshots.Keys | Sort-Object) {
-                if ((Format-Canonical $snapshots[$id].Value @() $ProfilePaths) -cne $base) {
+                if ($sameAsCanon.ContainsKey($id)) { continue }
+                if ((Format-Canonical $snapshots[$id].Value $ProfileTrie) -cne $base) {
                     Add-Issue "config/profiles/$id/$name" "error" "profile-shared-drift" @() "共享字段与 canonical 不一致（Profile 之间只允许 $($Rules.profile_paths -join '、') 不同）。"
                 }
             }
@@ -613,7 +751,7 @@ else {
                     # A registered default (Issue #45 recap triggers) means the key may be absent.
                     if (-not $v.Exists -and $item.Contains("default")) { continue }
                     if (-not $v.Exists) { Add-Issue "config/$name" "error" "preference-missing" $segs "偏好 $($item.id)（$($item.label)）必须写在 $name 中：运行流程从这里读取。"; continue }
-                    $text = Format-Canonical $v.Value @() $null
+                    $text = Format-Canonical $v.Value $null
                     if ($null -eq $first) { $first = $text; $firstName = $name }
                     elseif ($text -cne $first) { Add-Issue "config/$name" "error" "preference-cross-file" $segs "偏好 $($item.id)（$($item.label)）在 $firstName 与 $name 中不一致（$first vs $text）。同一偏好只能有一个值。" }
                 }

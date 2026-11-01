@@ -5,8 +5,9 @@
 
 .DESCRIPTION
   Dot-source after runtime-paths.ps1 and machine-context.ps1, then call
-  Invoke-DailyBriefDoctor. scripts/doctor.ps1
-  is the CLI; the settings server exposes the same report at /api/doctor.
+  Invoke-DailyBriefDoctor (this file loads config-validation.ps1 itself).
+  scripts/doctor.ps1 is the CLI; the settings server runs the same function
+  in its own process for /api/doctor.
 
   Result schema daily-brief/doctor@1 (docs/portable-runtime-and-deployment.md):
     overall    worst status among required checks
@@ -23,6 +24,8 @@
 
   Nothing is written: no files, no settings, no network calls.
 #>
+
+. (Join-Path $PSScriptRoot 'config-validation.ps1')
 
 $script:DailyBriefDoctorRank = @{ ok = 0; attention = 1; unknown = 2; error = 3 }
 $script:DailyBriefDoctorLabels = [ordered]@{ ok = '正常'; attention = '需要注意'; unknown = '无法确认'; error = '异常' }
@@ -167,8 +170,11 @@ function Invoke-DailyBriefDoctor {
 
     # ---- config + profiles ---------------------------------------------------------
     $validator = Join-Path $scripts 'validate-config.ps1'
-    $vout = @(& pwsh -NoProfile -File $validator -ConfigRoot $ConfigRoot 2>&1 | ForEach-Object { [string]$_ })
-    $vcode = $LASTEXITCODE
+    # In this process (lib/config-validation.ps1): same output and exit code
+    # as `pwsh -File validate-config.ps1`, without a second pwsh start.
+    $vresult = Invoke-DailyBriefConfigValidation -ConfigRoot $ConfigRoot
+    $vout = @($vresult.Lines)
+    $vcode = $vresult.ExitCode
     $issues = @($vout | Where-Object { $_ -match '^(ERROR|WARN) ' })
     $vsum = [string]@($vout | Where-Object { $_ -match '^CONFIG_VALIDATION|^USAGE_ERROR' } | Select-Object -Last 1)
     $cfgFacts = [ordered]@{ config_root = $ConfigRoot; exit_code = $vcode; summary = $vsum; issues = $issues }

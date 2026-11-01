@@ -24,7 +24,9 @@
 
   Nothing outside config/ is written. output/, status/, evidence/,
   knowledge/ and runtime.local.json are never touched (the health check only
-  runs scripts/resolve-runtime.ps1, which is read-only).
+  resolves the runtime like scripts/resolve-runtime.ps1, which is read-only).
+  Validation (scripts/validate-config.ps1), runtime resolution and the Doctor
+  run inside this process; see scripts/lib/config-validation.ps1.
 
 .PARAMETER ConfigRoot
   Config folder to manage. Default: <skill_root>/config.
@@ -84,12 +86,14 @@ $Utf8Strict = [System.Text.UTF8Encoding]::new($false, $true)
 $SettingsDir = $PSScriptRoot
 $ScriptsDir = Split-Path -Parent $SettingsDir
 $RepoRoot = Split-Path -Parent $ScriptsDir
-$Validator = Join-Path $ScriptsDir "validate-config.ps1"
 $Switcher = Join-Path $ScriptsDir "switch-profile.ps1"
-$Resolver = Join-Path $ScriptsDir "resolve-runtime.ps1"
-$Doctor = Join-Path $ScriptsDir "doctor.ps1"
 . (Join-Path (Join-Path $ScriptsDir "lib") "runtime-paths.ps1")
 . (Join-Path (Join-Path $ScriptsDir "lib") "machine-context.ps1")
+# Validation, runtime resolution and the Doctor run in this process
+# (Issue #58): same scripts and contracts as their CLIs, without a pwsh start
+# per call, and validation results are reused while config/ is unchanged
+# (lib/config-validation.ps1).
+. (Join-Path (Join-Path $ScriptsDir "lib") "doctor.ps1")
 
 $StaticFiles = @{
     "/"                  = @("index.html", "text/html; charset=utf-8")
@@ -210,8 +214,9 @@ function Get-RunWindow {
 
 function Invoke-Validator {
     param([string]$Root)
-    $out = @(& pwsh -NoProfile -File $Validator -ConfigRoot $Root 2>&1 | ForEach-Object { [string]$_ })
-    $code = $LASTEXITCODE
+    $v = Invoke-DailyBriefConfigValidation -ConfigRoot $Root
+    $out = @($v.Lines)
+    $code = $v.ExitCode
     $issues = @($out | Where-Object { $_ -match '^(ERROR|WARN) ' })
     $summary = @($out | Where-Object { $_ -match '^CONFIG_VALIDATION|^USAGE_ERROR' } | Select-Object -Last 1)
     return [ordered]@{ ok = ($code -eq 0); exitCode = $code; issues = $issues; summary = ($summary -join "") }
@@ -272,8 +277,15 @@ function Get-Health {
     #             email tool, only a pre-#37 copy that still needs migrating ...)
     $runtime = [ordered]@{}
     foreach ($stage in @("core", "sender")) {
-        $out = @(& pwsh -NoProfile -File $Resolver -Stage $stage 2>&1 | ForEach-Object { [string]$_ })
-        $code = $LASTEXITCODE
+        # What scripts/resolve-runtime.ps1 -Stage <stage> does, in this
+        # process: exit 0, or exit 2 with a RUNTIME_CONFIG_ERROR line.
+        $out = @(); $code = 0
+        try { $null = Resolve-DailyBriefRuntime -Stage $stage }
+        catch {
+            $m = $_.Exception.Message
+            if ($m -notmatch '^RUNTIME_CONFIG_ERROR') { $m = "RUNTIME_CONFIG_ERROR: $m" }
+            $out = @($m); $code = 2
+        }
         $message = if ($code -eq 0) { "" } else { [string](@($out | Where-Object { $_ -match 'RUNTIME_CONFIG_ERROR' }) + $out + "")[0] }
         $status = if ($code -eq 0) { "ok" }
             elseif ($stage -eq "sender" -and $runtime.core.status -ne "ok") { "unknown" }
@@ -303,19 +315,17 @@ function Get-Health {
 # daily-brief/doctor@1). Read-only; the 工程状态 page renders it through
 # doctor-view.js. It never gates saving (that is Get-Health's config check).
 function Get-Doctor {
-    # Through a UTF-8 file, not stdout: a child's console output is decoded
-    # with the console code page, which garbles the Chinese report when the
-    # server runs from the launcher (verified on Windows).
-    $file = Join-Path ([IO.Path]::GetTempPath()) ("daily-brief-doctor-" + [guid]::NewGuid().ToString("N") + ".json")
+    # Invoke-DailyBriefDoctor in this process (scripts/doctor.ps1 is its CLI);
+    # its config check reuses this server's validation results. The JSON round
+    # trip keeps the report exactly as scripts/doctor.ps1 -OutFile writes it.
     try {
-        $out = @(& pwsh -NoProfile -File $Doctor -OutFile $file -ConfigRoot $ConfigRoot 2>&1 | ForEach-Object { [string]$_ })
-        try { $report = [IO.File]::ReadAllText($file, $Utf8NoBom) | ConvertFrom-Json -AsHashtable -ErrorAction Stop }
-        catch { return (New-Result 500 ([ordered]@{ ok = $false; code = "doctor_failed"; message = "环境检查没有完成：$(($out | Select-Object -Last 1))" })) }
-        return (New-Result 200 ([ordered]@{ ok = $true; report = $report }))
+        $report = Invoke-DailyBriefDoctor -ConfigRoot $ConfigRoot | ConvertTo-Json -Depth 8 | ConvertFrom-Json -AsHashtable
     }
-    finally {
-        Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+    catch {
+        # Same message as before: the CLI's last line was "DOCTOR_FAILED: <reason>".
+        return (New-Result 500 ([ordered]@{ ok = $false; code = "doctor_failed"; message = "环境检查没有完成：DOCTOR_FAILED: $($_.Exception.Message)" }))
     }
+    return (New-Result 200 ([ordered]@{ ok = $true; report = $report }))
 }
 
 function Invoke-Save {
@@ -561,7 +571,14 @@ if (-not $NoBrowser) { [IO.File]::WriteAllText($InstanceFile, $info, $Utf8NoBom)
 if ($ReadyFile) { [IO.File]::WriteAllText($ReadyFile, $info, $Utf8NoBom) }
 
 Write-Host "Daily Brief 设置正在运行（仅本机 127.0.0.1:$Port）。关闭设置窗口后会自动退出。"
-if (-not $NoBrowser) { Open-AppWindow $Url }
+if (-not $NoBrowser) {
+    Open-AppWindow $Url
+    # While the window starts: run the validator once so it is compiled and
+    # config/'s result is cached; the window's first health check is then
+    # immediate. A failure here only means that first check runs the
+    # validator itself.
+    try { $null = Invoke-Validator $ConfigRoot } catch { }
+}
 
 # Open windows: client id -> last request time. A window registers with any
 # API call carrying X-Settings-Client and leaves with /api/bye.

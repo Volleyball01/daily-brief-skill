@@ -191,6 +191,40 @@ try {
     Edit-Canonical $ws $brief '"count_target": 4,' '"count_target": 4,,'
     Assert-Fails "invalid JSON" $ws "json-parse"
 
+    # Issue #58: the active snapshot is byte-identical to the canonical, so
+    # the validator reuses the canonical's rule results; each must still be
+    # reported under its own file.
+    $ws = New-Workspace "snapshot-label"
+    Edit-Canonical $ws $brief '"count_target": 4,' '"count_target": "4",'
+    $r = Invoke-Validator @("-ConfigRoot", $ws)
+    $act = Get-ActiveProfile $ws
+    Assert-True ($r.Output -match [regex]::Escape("[news-count-target] config/${brief}:") -and $r.Output -match [regex]::Escape("[news-count-target] config/profiles/$act/${brief}:")) "a rule error must be reported for the canonical and for its byte-identical snapshot. Output:`n$($r.Output)"
+    Write-Output "PASS: byte-identical snapshot reports under its own file"
+
+    $ws = New-Workspace "secret-nested"
+    Edit-Canonical $ws $brief '"send_markdown": true,' '"send_markdown": true, "extra": [{ "ok": 1 }, { "db_password": 1 }],'
+    $r = Invoke-Validator @("-ConfigRoot", $ws)
+    Assert-True ($r.ExitCode -eq 1 -and $r.Output -match '\[no-secret-keys\][^\n]*extra\[1\]\.db_password') "a secret-like key inside an array must be reported with its path. Output:`n$($r.Output)"
+    Write-Output "PASS: nested secret-like key path"
+
+    # Shared values are compared after JSON decoding: the same text written
+    # with different escapes is equal, a different character is drift.
+    $ws = New-Workspace "escapes"
+    $files = @(Join-Path $ws $brief) + @(Get-ChildItem -LiteralPath (Join-Path $ws "profiles") -Directory | ForEach-Object { Join-Path $_.FullName $brief })
+    # Built from [char]92 so this file holds the JSON escapes literally:
+    # v1 = a\"b\n\t + u00e9 escape; v2 = the same text written with u0022 / u000a / u0009 escapes and a raw é.
+    $bs = [string][char]92
+    $v1 = '"x_note": "a' + $bs + '"b' + $bs + 'n' + $bs + 't' + $bs + 'u00e9",'
+    $v2 = '"x_note": "a' + $bs + 'u0022b' + $bs + 'u000a' + $bs + 'u0009' + [char]0xE9 + '",'
+    $v3 = $v2.Replace($bs + 'u000a', $bs + 'u000d')
+    foreach ($f in $files) { Edit-Text $f '"send_markdown": true,' ('"send_markdown": true, ' + $v1) }
+    $other = @(Get-ChildItem -LiteralPath (Join-Path $ws "profiles") -Directory | Where-Object { $_.Name -ne (Get-ActiveProfile $ws) })[0].Name
+    Edit-Text (Join-Path $ws "profiles/$other/$brief") $v1 $v2
+    $r = Invoke-Validator @("-ConfigRoot", $ws)
+    Assert-True ($r.ExitCode -eq 0) "the same shared string with different JSON escapes must pass. Output:`n$($r.Output)"
+    Edit-Text (Join-Path $ws "profiles/$other/$brief") $v2 $v3
+    Assert-Fails "shared string differs only in a control character" $ws "profile-shared-drift"
+
     # ---------------------------------------------------------------
     # Workspace / profile consistency
     # ---------------------------------------------------------------

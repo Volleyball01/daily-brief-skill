@@ -25,6 +25,7 @@
         @{ Name = "test-config-authority"; Tier = "Integration"; Covers = @("config/*", "prompt/*", "docs/*") }
         @{ Name = "test-config-panel"; Tier = "Slow"; Covers = @("config/*", "scripts/settings/*") }
         @{ Name = "test-config-v2"; Tier = "Slow"; Covers = @("config/*", "prompt/*") }
+        @{ Name = "test-config-validation"; Tier = "Integration"; Covers = @("scripts/settings/config-rules.json") }
         @{ Name = "test-daily-brief-optimization"; Tier = "Slow"; Covers = @("SKILL.md", "config/*", "prompt/*", "templates/*", "examples/*", "docs/*") }
         @{ Name = "test-doctor"; Tier = "Slow"; Covers = @("scripts/lib/*") }
         @{ Name = "test-documentation"; Tier = "Fast"; Covers = @("README.md", "SKILL.md", "docs/*", "prompt/*") }

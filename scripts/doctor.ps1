@@ -47,7 +47,7 @@ $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 $libDir = Join-Path $PSScriptRoot 'lib'
 . (Join-Path $libDir 'runtime-paths.ps1')
 . (Join-Path $libDir 'machine-context.ps1')
-. (Join-Path $libDir 'doctor.ps1')
+. (Join-Path $libDir 'doctor.ps1')   # also loads config-validation.ps1
 
 if ($OutFile -and (Test-Path -LiteralPath $OutFile)) {
     Write-Output "DOCTOR_FAILED: -OutFile already exists: '$OutFile'."

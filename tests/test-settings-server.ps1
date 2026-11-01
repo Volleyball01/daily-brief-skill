@@ -14,6 +14,8 @@ $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $server = Join-Path $repoRoot "scripts/settings/settings-server.ps1"
 $validator = Join-Path $repoRoot "scripts/validate-config.ps1"
+$resolver = Join-Path $repoRoot "scripts/resolve-runtime.ps1"
+$doctor = Join-Path $repoRoot "scripts/doctor.ps1"
 $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ("daily-brief-settings-server-" + [guid]::NewGuid().ToString("N"))
 $ws = Join-Path $tempRoot "config"
@@ -120,6 +122,31 @@ function Start-TestServer {
 }
 
 function Use-Server { param($S) $script:base = $S.Base; $script:token = $S.Token }
+
+# The server resolves the runtime and runs the Doctor in its own process
+# (Issue #58); under the same runtime override its answers must match
+# resolve-runtime.ps1 / doctor.ps1 run from the command line.
+function Assert-SameAsCli {
+    param([string]$Case, $Health, $DoctorReport, [string]$RuntimeConfig, [string]$Root)
+    $saved = $env:DAILY_BRIEF_RUNTIME_CONFIG
+    $env:DAILY_BRIEF_RUNTIME_CONFIG = $RuntimeConfig
+    try {
+        foreach ($stage in @("core", "sender")) {
+            $out = @(& pwsh -NoProfile -File $resolver -Stage $stage 2>&1 | ForEach-Object { [string]$_ })
+            $code = $LASTEXITCODE
+            $expected = if ($code -eq 0) { "" } else { [string](@($out | Where-Object { $_ -match 'RUNTIME_CONFIG_ERROR' }) + $out + "")[0] }
+            Assert-True ($Health.runtime.$stage.ok -eq ($code -eq 0) -and $Health.runtime.$stage.message -ceq $expected) "${Case}: health runtime.$stage must match resolve-runtime.ps1 (exit $code, '$expected'). $($Health.runtime.$stage | ConvertTo-Json -Compress)"
+        }
+        if ($DoctorReport) {
+            $file = Join-Path $tempRoot ([guid]::NewGuid().ToString("N") + ".doctor.json")
+            $null = & pwsh -NoProfile -File $doctor -OutFile $file -ConfigRoot $Root 2>&1
+            $cli = [IO.File]::ReadAllText($file, $utf8NoBom) | ConvertFrom-Json -AsHashtable
+            $shape = { param($rep) "$($rep.schema) $($rep.overall) " + (@($rep.checks | ForEach-Object { "$($_.id)=$($_.status)" }) -join ",") }
+            Assert-True ((& $shape $DoctorReport) -ceq (& $shape $cli)) "${Case}: /api/doctor must match doctor.ps1.`nserver: $(& $shape $DoctorReport)`ncli:    $(& $shape $cli)"
+        }
+    }
+    finally { $env:DAILY_BRIEF_RUNTIME_CONFIG = $saved }
+}
 
 function New-Workspace {
     param([string]$Name)
@@ -304,9 +331,11 @@ try {
     Assert-True ($r.Status -eq 200 -and $r.Json.ok -and $r.Json.config.status -eq "error" -and $r.Json.backups.count -ge 1) "health must report the drift as error and list backups. $($r.Content)"
 
     $healthWs = New-Workspace "health-ws"
-    $missing = Start-TestServer $healthWs @("-IdleSeconds", "60") @{ DAILY_BRIEF_RUNTIME_CONFIG = (Join-Path $tempRoot "nowhere/runtime.local.json") }
+    $missingRuntime = Join-Path $tempRoot "nowhere/runtime.local.json"
+    $missing = Start-TestServer $healthWs @("-IdleSeconds", "60") @{ DAILY_BRIEF_RUNTIME_CONFIG = $missingRuntime }
     Use-Server $missing
     $r = Invoke-Api GET "/api/health"
+    $health = $r.Json
     Assert-True ($r.Json.config.status -eq "ok") "clean config must be ok. $($r.Content)"
     Assert-True ($r.Json.runtime.core.status -eq "unknown" -and $r.Json.runtime.sender.status -eq "unknown") "invisible runtime.local.json must be 'unknown' for core and sender, not an error. $($r.Content)"
     # The structured Doctor report is served for the Phase C environment page.
@@ -315,6 +344,7 @@ try {
     $cfgCheck = @($r.Json.report.checks | Where-Object { $_.id -eq "config" })[0]
     Assert-True ($r.Status -eq 200 -and $r.Json.report.schema -eq "daily-brief/doctor@1") "GET /api/doctor must return the doctor@1 report. $($r.Content)"
     Assert-True ($rtCheck.state -eq "override_missing" -and $cfgCheck.status -eq "ok" -and $cfgCheck.facts.config_root -eq $healthWs) "/api/doctor must check this window's config/ and the process' runtime override. $($r.Content)"
+    Assert-SameAsCli "missing runtime" $health $r.Json.report $missingRuntime $healthWs
     $missing.Proc.Kill()
 
     $badRuntime = Join-Path $tempRoot "bad-runtime.local.json"
@@ -323,6 +353,7 @@ try {
     Use-Server $invalid
     $r = Invoke-Api GET "/api/health"
     Assert-True ($r.Json.runtime.core.status -eq "attention" -and $r.Json.runtime.sender.status -eq "unknown") "unreadable runtime content must be 'attention' (core) / 'unknown' (sender). $($r.Content)"
+    Assert-SameAsCli "unreadable runtime" $r.Json $null $badRuntime $healthWs
     $invalid.Proc.Kill()
     Use-Server $main
     Write-Output "PASS: health levels (error / unknown / attention)"
