@@ -30,6 +30,12 @@ remain exclusively in `runtime.local.json`.
   Each location retains at least one query. Preferred source, warning source
   and source priority are displayed; changing source/location structure goes
   through an Agent request.
+- Fixed weather sources (optional, per location): `forecast_sources[]`
+  (`tenki_forecast` with `url`, `open_meteo` using the location's
+  latitude/longitude) and `warning_sources[]` (`jma_warning` with `office` and
+  7-digit `area`, `tenki_warning` with `url`), each list in order.
+  `scripts/fetch-weather.ps1` fetches them for the Collector; locations
+  without fixed sources keep the search flow.
 
 ## Recap, knowledge and archive
 

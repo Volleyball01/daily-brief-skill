@@ -266,7 +266,7 @@ All of them read the same registered keys; none states a value of its own.
 | runtime location roots | `GetFolderPath(UserProfile / ApplicationData / LocalApplicationData)` | same calls (.NET) |
 | packaged-app checks | `GetCurrentPackageFullName`, `GetFinalPathNameByHandle` | `not-applicable` |
 | launcher | `Daily Brief 设置.cmd` | to be adapted |
-| browser | Chrome / Edge app window (`Find-DailyBriefAppBrowser`), else default browser | to be adapted |
+| browser | Edge (default) or Chrome app window, chosen in the settings window (`Find-DailyBriefAppBrowser -Prefer`, prefs in `~/.daily-brief/settings-window.json`), else default browser | to be adapted |
 | desktop notification | `notify-desktop.ps1` (toast, balloon fallback) | to be adapted |
 | scheduler | external Agent platforms; Task Scheduler available | external |
 

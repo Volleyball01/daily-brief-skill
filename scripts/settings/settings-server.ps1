@@ -22,7 +22,10 @@
   validate / backup / replace / verify / rollback), after a pre-check that
   the canonicals still match their snapshot so a switch cannot drop edits.
 
-  Nothing outside config/ is written. output/, status/, evidence/,
+  Nothing outside config/ is written, except the window's own machine-local
+  preferences (browser, where it opens, last position) in
+  <user home>/.daily-brief/settings-window.json (scripts/lib/settings-window.ps1);
+  they never go through the config safety chain. output/, status/, evidence/,
   knowledge/ and runtime.local.json are never touched (the health check only
   resolves the runtime like scripts/resolve-runtime.ps1, which is read-only).
   Validation (scripts/validate-config.ps1), runtime resolution and the Doctor
@@ -49,6 +52,10 @@
   killed without saying goodbye). Windows ping every 15 s; browsers may slow
   timers in hidden windows to about once a minute. Default 180.
 
+.PARAMETER WindowPrefsFile
+  Window preferences file. Default: <user home>/.daily-brief/settings-window.json
+  (tests point it into a temp folder).
+
 .PARAMETER SkipRunWindowCheck
   Tests only: allow writes inside the daily run window
   (schedule.collector through schedule.recovery).
@@ -72,6 +79,7 @@ param(
     [int]$Port = 0,
     [switch]$NoBrowser,
     [string]$ReadyFile = "",
+    [string]$WindowPrefsFile = "",
     [int]$IdleSeconds = 180,
     [int]$ClientTimeoutSeconds = 180,
     [switch]$SkipRunWindowCheck,
@@ -89,6 +97,7 @@ $RepoRoot = Split-Path -Parent $ScriptsDir
 $Switcher = Join-Path $ScriptsDir "switch-profile.ps1"
 . (Join-Path (Join-Path $ScriptsDir "lib") "runtime-paths.ps1")
 . (Join-Path (Join-Path $ScriptsDir "lib") "machine-context.ps1")
+. (Join-Path (Join-Path $ScriptsDir "lib") "settings-window.ps1")
 # Validation, runtime resolution and the Doctor run in this process
 # (Issue #58): same scripts and contracts as their CLIs, without a pwsh start
 # per call, and validation results are reused while config/ is unchanged
@@ -521,13 +530,43 @@ function Send-Json {
 $instanceKey = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($Utf8NoBom.GetBytes($ConfigRoot.ToLowerInvariant()))).Substring(0, 16).ToLowerInvariant()
 $InstanceFile = Join-Path ([IO.Path]::GetTempPath()) "daily-brief-settings-$instanceKey.json"
 
+function Get-WindowPrefsPath {
+    try { return (Get-SettingsWindowPrefsPath $WindowPrefsFile) } catch { return $null }
+}
+
+function Get-WindowPrefs {
+    $path = Get-WindowPrefsPath
+    if (-not $path) { return (Read-SettingsWindowPrefs '') }
+    return (Read-SettingsWindowPrefs $path)
+}
+
+# POST /api/window: partial update of browser / open_mode / aspect / scale / last.
+function Invoke-WindowPrefs {
+    param($Body)
+    if ($Body -isnot [System.Collections.IDictionary] -or $Body.Count -eq 0) { return (New-Result 400 @{ ok = $false; message = "请求缺少窗口设置。" }) }
+    $check = Test-SettingsWindowUpdate $Body
+    if (-not $check.ok) { return (New-Result 400 @{ ok = $false; message = $check.message }) }
+    $path = Get-WindowPrefsPath
+    if (-not $path) { return (New-Result 500 @{ ok = $false; message = "找不到用户目录，无法保存窗口设置。" }) }
+    $prefs = Read-SettingsWindowPrefs $path
+    foreach ($k in $check.prefs.Keys) { $prefs[$k] = $check.prefs[$k] }
+    Write-SettingsWindowPrefs $path $prefs
+    return (New-Result 200 ([ordered]@{ ok = $true; prefs = $prefs }))
+}
+
 function Open-AppWindow {
     param([string]$Url)
     # Browser discovery is OS glue shared with the Doctor
     # (scripts/lib/machine-context.ps1); fall back to the system default.
-    $browser = Find-DailyBriefAppBrowser
+    $prefs = Get-WindowPrefs
+    $browser = if ($prefs.browser -ne 'default') { Find-DailyBriefAppBrowser -Prefer $prefs.browser } else { $null }
+    if ($browser -and $browser.Name -eq 'firefox') {
+        # No app mode in Firefox: a normal window, placed by Firefox itself.
+        Start-Process -FilePath $browser.Path -ArgumentList @('-new-window', $Url)
+        return
+    }
     if ($browser) {
-        Start-Process -FilePath $browser.Path -ArgumentList @("--app=$Url", "--window-size=1160,880")
+        Start-Process -FilePath $browser.Path -ArgumentList (@("--app=$Url") + (Get-SettingsWindowLaunchArgs $prefs))
         return
     }
     Start-Process $Url
@@ -636,6 +675,8 @@ try {
                         "GET /api/doctor" { Get-Doctor }
                         "POST /api/save" { Invoke-Save $body }
                         "POST /api/switch-profile" { Invoke-Switch $body }
+                        "GET /api/window" { New-Result 200 ([ordered]@{ ok = $true; prefs = (Get-WindowPrefs) }) }
+                        "POST /api/window" { Invoke-WindowPrefs $body }
                         "POST /api/ping" { New-Result 200 @{ ok = $true } }
                         "POST /api/bye" { if ($clientId) { $Clients.Remove($clientId) }; New-Result 200 ([ordered]@{ ok = $true; openWindows = $Clients.Count }) }
                         default { New-Result 404 @{ ok = $false; message = "not found" } }

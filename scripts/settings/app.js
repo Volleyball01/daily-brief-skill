@@ -30,7 +30,8 @@ const S = {
   files: {}, canonical: [], ws: null, orig: {}, draft: {},
   workspace: "", runWindow: null, activeId: "", profiles: [],
   health: null, doctor: null, loadError: "", staleExternal: false, busy: false, gone: false,
-  tab: "daily", subjectModel: null, uiErrors: {}, scheduleBefore: null, editorText: {}, open: {}
+  tab: "daily", subjectModel: null, uiErrors: {}, scheduleBefore: null, editorText: {}, open: {},
+  win: null
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -595,7 +596,14 @@ function renderDaily() {
   const E = S.engine, rt = S.draft[BRIEF], br = S.draft[BRIEF];
   const defs = defMap();
 
-  const envs = el("div", { class: "envs" }, S.profiles.map(pr => {
+  // Column count follows the number of environments (1 / 2 / 3 / 4 across,
+  // see .envs.n* in app.css); from 5 on, the current one plus two others show
+  // and the rest open from "更多环境".
+  const total = S.profiles.length;
+  const many = total > 4;
+  const ordered = [...S.profiles].sort((a, b) => (b.id === S.activeId) - (a.id === S.activeId));
+  const shown = many && !S.open.allEnvs ? ordered.slice(0, 3) : ordered;
+  const envs = el("div", { class: "envs n" + (many ? (S.open.allEnvs ? "all" : 3) : total) }, shown.map(pr => {
     const current = pr.id === S.activeId;
     const tz = tzInfo(pr.timezone);
     return el("div", { class: "env" + (current ? " current" : "") },
@@ -657,7 +665,9 @@ function renderDaily() {
         el("button", { class: "linkbtn", type: "button", onclick: openAgentRequest }, "让 Agent 帮我调整"))));
 
   p.append(
-    section("当前环境", "简报按这里的地点取天气、按这里的时区算日期。每个环境的设置都会各自保留。", envs),
+    section("当前环境", "简报按这里的地点取天气、按这里的时区算日期。每个环境的设置都会各自保留。", envs,
+      many ? el("button", { class: "linkbtn envs-more", type: "button", onclick: () => { S.open.allEnvs = !S.open.allEnvs; renderDaily(); } },
+        S.open.allEnvs ? "收起" : "更多环境（" + (total - 3) + "）") : null),
     section("每天早上你会收到", "当前环境下，简报的内容和发送方式。改动在底部保存后生效，所有环境通用。", digest));
 }
 
@@ -1221,7 +1231,136 @@ function renderPrefs() {
     section("深度阅读", null, deepCard),
     section("邮件", null, mailCard),
     section("运行时间", null, scheduleCard),
-    section("天气", null, weatherCard));
+    section("天气", null, weatherCard),
+    section("设置窗口", "这个窗口用什么浏览器、在哪里打开。只存在这台电脑上，点选后立即保存，不需要底部的保存按钮。", windowCard()));
+}
+
+// ---------------------------------------------------------------
+// Settings window: browser, where it opens, last position
+// (machine-local, /api/window; see scripts/lib/settings-window.ps1)
+// ---------------------------------------------------------------
+
+const WIN_BROWSER = { chrome: "Chrome", edge: "Edge", firefox: "Firefox", default: "系统默认浏览器" };
+const WIN_APP_BROWSERS = ["chrome", "edge"];  // app windows: the page can move and resize itself
+const WIN_MODE = { centered: "居中", maximized: "最大化", remember: "记住上次的位置和大小" };
+const WIN_ASPECT = { "16:10": "16:10", "16:9": "16:9" };
+const WIN_SCALE = { 70: "70%", 80: "80%", 90: "90%", 100: "100%" };
+
+function winArea() {
+  return { x: screen.availLeft || 0, y: screen.availTop || 0, w: screen.availWidth, h: screen.availHeight };
+}
+// Same formula as Get-SettingsWindowCentered in settings-window.ps1.
+function winCentered(prefs) {
+  const a = winArea(), ratio = prefs.aspect === "16:9" ? 16 / 9 : 16 / 10;
+  let w = a.w * prefs.scale / 100, h = w / ratio;
+  const maxH = a.h * prefs.scale / 100;
+  if (h > maxH) { h = maxH; w = h * ratio; }
+  w = Math.round(w); h = Math.round(h);
+  return { x: a.x + Math.floor((a.w - w) / 2), y: a.y + Math.floor((a.h - h) / 2), w, h };
+}
+function winIsMaximized() {
+  const a = winArea();
+  return window.outerWidth >= a.w - 2 && window.outerHeight >= a.h - 2;
+}
+function winTarget(prefs) {
+  const last = prefs.last;
+  if (prefs.open_mode === "maximized" || (prefs.open_mode === "remember" && last && last.maximized)) return "max";
+  if (prefs.open_mode === "remember" && last) {
+    const a = winArea();
+    const visible = last.x < a.x + a.w - 80 && last.x + last.w > a.x + 80 && last.y >= a.y - 20 && last.y < a.y + a.h - 80;
+    if (visible) return { x: last.x, y: last.y, w: Math.min(last.w, a.w), h: Math.min(last.h, a.h) };
+  }
+  return winCentered(prefs);
+}
+// moveTo/resizeTo work in Chrome/Edge app windows even when the browser was
+// already running (when the launch flags are ignored); a normal tab ignores them.
+function placeWindow(prefs) {
+  const t = winTarget(prefs);
+  try {
+    if (t === "max") {
+      if (winIsMaximized()) return;
+      const a = winArea();
+      window.moveTo(a.x, a.y); window.resizeTo(a.w, a.h);
+    } else {
+      // Resize first: a browser keeps a big window on screen, so moving it
+      // down before it shrinks gets clamped. Move again once the size settled.
+      window.resizeTo(t.w, t.h); window.moveTo(t.x, t.y);
+      setTimeout(() => { try { window.moveTo(t.x, t.y); } catch (e) { /* ignore */ } }, 150);
+    }
+  } catch (e) { /* not allowed here: leave the window as it is */ }
+}
+
+async function loadWindowPrefs() {
+  let r;
+  try { r = await api("GET", "/api/window"); } catch (e) { return; }
+  if (!r.ok) return;
+  S.win = r.data.prefs;
+  let placed = false;
+  try { placed = sessionStorage.getItem("daily-brief-window-placed") === "1"; } catch (e) { /* ignore */ }
+  if (!placed) {
+    placeWindow(S.win);
+    try { sessionStorage.setItem("daily-brief-window-placed", "1"); } catch (e) { /* ignore */ }
+  }
+  trackWindow();
+  if (S.tab === "prefs") renderPrefs();
+}
+
+// Report the window's position and size (moves fire no event, so poll),
+// once it has stayed put for a moment.
+function trackWindow() {
+  const read = () => winIsMaximized()
+    ? { x: screen.availLeft || 0, y: screen.availTop || 0, w: winArea().w, h: winArea().h, maximized: true }
+    : { x: window.screenX, y: window.screenY, w: window.outerWidth, h: window.outerHeight, maximized: false };
+  const same = (a, b) => a && b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h && a.maximized === b.maximized;
+  let seen = read(), sent = S.win && S.win.last;
+  const send = (b, keepalive) => {
+    if (b.w < 400 || b.h < 300 || same(b, sent)) return;
+    sent = b;
+    if (S.win) S.win.last = b;
+    if (keepalive) {
+      try { fetch("/api/window", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json", "X-Settings-Token": S.token || "", "X-Settings-Client": S.clientId }, body: JSON.stringify({ last: b }) }); } catch (e) { /* ignore */ }
+    } else api("POST", "/api/window", { last: b }).catch(() => {});
+  };
+  setInterval(() => {
+    if (S.gone) return;
+    const now = read();
+    if (same(now, seen)) send(now, false); else seen = now;
+  }, 1500);
+  window.addEventListener("pagehide", () => send(read(), true));
+}
+
+async function saveWindowPrefs(update) {
+  let r;
+  try { r = await api("POST", "/api/window", update); } catch (e) { return; }
+  if (!r.ok) { toast(r.data.message || "窗口设置没有保存。"); return; }
+  S.win = r.data.prefs;
+  renderPrefs();
+  toast("已保存，下次打开设置窗口时生效。");
+}
+
+function windowCard() {
+  const w = S.win;
+  if (!w) return el("div", { class: "card" }, el("div", { class: "pref" }, el("p", { class: "pref-desc" }, "正在读取窗口设置…读取失败时，窗口按默认方式（Chrome、居中 16:10、占屏幕 80%）打开。")));
+  const seg = (key, text, label) => el("div", { class: "segmented", role: "group", "aria-label": label }, Object.keys(text).map(v =>
+    el("button", { type: "button", "aria-pressed": String(String(w[key]) === v), onclick: () => { if (String(w[key]) !== v) saveWindowPrefs({ [key]: key === "scale" ? Number(v) : v }); } }, text[v])));
+  const app = WIN_APP_BROWSERS.includes(w.browser);
+  const centered = w.open_mode === "centered" || (w.open_mode === "remember" && !w.last);
+  const browserHint = app ? "以独立的应用窗口打开；找不到所选浏览器时依次换用 Chrome、Edge。"
+    : w.browser === "firefox" ? "Firefox 没有应用窗口模式，以普通窗口打开；网页不能移动或缩放普通窗口，所以下面的位置和大小不起作用。没装 Firefox 时换用 Chrome、Edge。"
+    : "用系统默认浏览器打开普通窗口，下面的位置和大小不起作用。";
+  const rows = [
+    ["浏览器", seg("browser", WIN_BROWSER, "用哪个浏览器打开"), browserHint]
+  ];
+  if (app) rows.push(["打开方式", seg("open_mode", WIN_MODE, "窗口打开方式"), w.open_mode === "remember" ? (w.last ? "按上次关闭时的位置和大小打开。" : "还没有记录，先按居中打开。") : null]);
+  if (app && centered) {
+    rows.push(["比例", seg("aspect", WIN_ASPECT, "窗口比例")]);
+    rows.push(["大小", seg("scale", WIN_SCALE, "窗口占屏幕的比例"), "占屏幕可用区域的比例。"]);
+  }
+  return el("div", { class: "card" },
+    el("div", { class: "pref" }, fields(...rows),
+      !app ? null : el("div", { class: "callout" },
+        el("span", null, "想先看看效果，可以让这个窗口现在就按上面的设置摆放。"),
+        el("button", { class: "btn small", type: "button", onclick: () => placeWindow(S.win) }, "现在摆放"))));
 }
 
 // Reorderable list. With opt.editable: names can be renamed in place
@@ -1713,6 +1852,7 @@ async function main() {
   selectTab(TABS.includes(saved) ? saved : "daily");
 
   if (!S.token) { serverGone(); return; }
+  loadWindowPrefs().catch(() => {});
   for (const id of ["panel-daily", "panel-prefs", "panel-deploy"]) $("#" + id).replaceChildren(el("div", { class: "skeleton" }));
   try {
     const rules = await (await fetch("config-rules.json", { cache: "no-store" })).json();

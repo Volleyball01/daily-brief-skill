@@ -155,7 +155,7 @@ try {
     Write-ProfileConfig -ProfileDir (Join-Path $case4Profiles "china-home") -ProfileId "china-home" -Locations @(
         [PSCustomObject]@{ id = "shanghai-pudong"; role = "self"; location = "上海市浦东新区"; display_area = "上海·浦东" }
     )
-    Write-ProfileConfig -ProfileDir (Join-Path $case4Profiles "china-suzhou") -ProfileId "china-suzhou" -Locations @(
+    Write-ProfileConfig -ProfileDir (Join-Path $case4Profiles "china-other") -ProfileId "china-other" -Locations @(
         [PSCustomObject]@{ id = "shanghai-pudong"; role = "self"; location = "上海市浦东新区"; display_area = "上海·浦东" }
     )
     $r4 = Invoke-Resolver -ProfilesRoot $case4Profiles

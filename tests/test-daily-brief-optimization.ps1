@@ -909,6 +909,8 @@ try {
     New-Item -ItemType Directory -Path (Join-Path $recoveryIntegrationOutput "2026-06") -Force | Out-Null
     New-Item -ItemType Directory -Path $recoveryIntegrationStatus -Force | Out-Null
     $tempConfig = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    # These cases exercise recovery itself, whatever the user's recovery switch says.
+    $tempConfig.recovery.enabled = $true
     [System.IO.File]::WriteAllText($recoveryIntegrationConfig, ($tempConfig | ConvertTo-Json -Depth 20), [System.Text.UTF8Encoding]::new($false))
     $tempRuntime = [ordered]@{ schema_version = 1; machine_id = "test-recovery-integration"; data_root = $recoveryIntegrationOutput; tools = [ordered]@{ email_command = $null } }
     [System.IO.File]::WriteAllText($recoveryIntegrationRuntime, ($tempRuntime | ConvertTo-Json -Depth 5), [System.Text.UTF8Encoding]::new($false))
@@ -1029,6 +1031,9 @@ try {
     Assert-True ($collectorContent -match '条件补充搜索|supplement_queries') "collector-runtime must define conditional supplement queries."
     Assert-True ($collectorContent -match '最多执行 `news\.supplement_queries\.max_queries` 条') "collector-runtime must cap supplement queries by the configured key."
     Assert-True ($collectorContent -match '预算安全') "collector-runtime must define budget safety check."
+    # JMA warnings: current r8 data, the frozen data/warning/ path retired
+    Assert-True ($collectorContent -match 'bosai/warning/data/r8/') "collector-runtime must point JMA warnings at the r8 data."
+    Assert-True ($collectorContent -match 'bosai/warning/data/warning/`[^\n]*停更') "collector-runtime must retire the frozen data/warning/ path."
     # New: Pre-verification rough sort
     Assert-True ($collectorContent -match '核验前粗排|pre.verification') "collector-runtime must define pre-verification rough sort."
     Assert-True ($collectorContent -match '核验前禁止|禁止.*搜索摘要') "collector-runtime must forbid treating snippets as facts."

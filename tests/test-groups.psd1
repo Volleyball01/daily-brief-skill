@@ -46,6 +46,7 @@
         @{ Name = "test-status-update-contract"; Tier = "Fast" }
         @{ Name = "test-validator-expression-guard"; Tier = "Integration" }
         @{ Name = "test-weather-extras"; Tier = "Slow"; Covers = @("tests/lib/*") }
+        @{ Name = "test-weather-fetch"; Tier = "Integration"; Covers = @("tests/fixtures/weather-sources/*") }
         @{ Name = "test-weekly-mixed-profile"; Tier = "Integration"; Covers = @("config/profiles/*", "prompt/weekly-runtime.md") }
         @{ Name = "test-weekly-paths"; Tier = "Integration" }
     )

@@ -581,6 +581,19 @@ function Invoke-ConfigRules {
                         Add-Issue $Label $sev $rule.id $ms[0].Path "$msg（当前 $(Format-Value $key)，可选：$(@($obj.Keys) -join ' / ')）"
                     }
                 }
+                "requiredWhen" {
+                    # Objects whose `when.key` equals `when.equals` must carry
+                    # every `require` field as a nonblank value.
+                    foreach ($m in (Resolve-RulePath $Root $rule.path)) {
+                        if (-not $m.Exists -or -not (Test-IsObject $m.Value)) { continue }
+                        $o = $m.Value
+                        if (-not $o.Contains([string]$rule.when.key) -or $o[[string]$rule.when.key] -cne [string]$rule.when.equals) { continue }
+                        foreach ($req in @($rule.require)) {
+                            $missing = -not $o.Contains([string]$req) -or $null -eq $o[[string]$req] -or ($o[[string]$req] -is [string] -and [string]::IsNullOrWhiteSpace($o[[string]$req]))
+                            if ($missing) { Add-Issue $Label $sev $rule.id (@($m.Path) + [string]$req) "$(Format-Path $m.Path) 的 $($rule.when.key)=$($rule.when.equals) 时必须填写 $req。" }
+                        }
+                    }
+                }
                 "recapOrder" {
                     # Issue #45: the derived deadline exists only when both tasks are
                     # enabled and run automatically (trigger absent = "scheduled").

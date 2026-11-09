@@ -249,7 +249,12 @@ try {
     $env:DAILY_BRIEF_RUNTIME_CONFIG = Join-Path $tempRoot "missing\runtime.local.json"
     $r = Invoke-Child $sendIfReady @("-Date", "2026-06-05")
     Assert-True ($r.ExitCode -eq 2 -and $r.Text -match 'RUNTIME_CONFIG_ERROR') "Case 11: send-if-ready must exit 2 with RUNTIME_CONFIG_ERROR"
-    $r = Invoke-Child $recoverScript @("-Date", "2026-06-05", "-DryRun")
+    # Recovery must be on in the config it reads, whatever the user's switch says.
+    $recoverCfg = Join-Path $tempRoot "recover-config.json"
+    $rc = Get-Content -LiteralPath (Join-Path (Split-Path -Parent $scriptsDir) "config/daily-brief.config.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+    $rc.recovery.enabled = $true
+    [System.IO.File]::WriteAllText($recoverCfg, ($rc | ConvertTo-Json -Depth 20), $utf8NoBom)
+    $r = Invoke-Child $recoverScript @("-Date", "2026-06-05", "-DryRun", "-ConfigPath", $recoverCfg)
     Assert-True ($r.ExitCode -eq 2 -and $r.Text -match 'RUNTIME_CONFIG_ERROR') "Case 11: recover must exit 2 with RUNTIME_CONFIG_ERROR"
 
     Write-Output "[Case 12] send-if-ready: gate checks run without email; send step requires it"

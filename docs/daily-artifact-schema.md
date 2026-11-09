@@ -38,6 +38,46 @@ Unified single/multi-location schema: one entry per location in config
 }
 ```
 
+### weather-fetch.json（脚本结果，非 Collector 产物）
+
+`scripts/fetch-weather.ps1` 在 Collector 开头写入，`weather.json` 仍只由 Collector 写。
+每个地点一项；`scripted=false` 表示没有配置固定来源，按搜索流程采集。
+
+```json
+{
+  "schema": "daily-brief/weather-fetch@1",
+  "date": "2026-11-09",
+  "locations": [
+    {
+      "id": "yao", "display_area": "大阪·八尾", "scripted": true,
+      "forecast": {
+        "weather": { "value": "曇時々雨", "source": "tenki_forecast:https://tenki.jp/...", "language": "ja" },
+        "high_temp": { "value": 16.0, "source": "...", "language": "ja" },
+        "low_temp": { "value": 11.0, "source": "...", "language": "ja" },
+        "precipitation": { "value": { "slots": [{ "period": "06-12", "pop": 60 }], "text": "06-12 60%" }, "source": "...", "language": "ja" },
+        "complete": true, "missing": []
+      },
+      "warning": {
+        "status": "active | none | unconfirmed | not_configured",
+        "items": [{ "name": "乾燥注意報", "level": "注意報", "status": "発表", "verified": true }],
+        "lifted_today": [], "source": "jma_warning:270000/2721200", "data_time": "2026-11-09T09:01:00+09:00",
+        "cross_check": { "with": "tenki_warning:...", "agree": true, "detail": "一致" },
+        "note": null,
+        "text": "乾燥注意報 发布中"
+      },
+      "sources": [{ "name": "tenki.jp", "url": "https://tenki.jp/...", "supporting_fact": "..." }],
+      "attempts": [{ "source": "...", "request": "ok", "parse": "ok", "valid": "ok", "timely": "ok", "state": "ok", "detail": "", "data_time": "..." }]
+    }
+  ]
+}
+```
+
+`attempts[]` 对每次请求分开记录请求、解析、数据有效、时效四项和总体状态
+（`ok` / `attention` / `failed` / `unconfirmed`）。JMA r8 每类警报只保留最新一份报告，
+报告日期旧不算过期（`timely=n/a`）；部分报告结构不完整时（`coverage=partial`）没找到警报只能算 `unconfirmed`。
+代码表里没有的 JMA 代码保留为 `verified=false`，不单独作为结论：有 tenki 时用 tenki，否则为 `unconfirmed`。
+`unconfirmed` 的警报不能写成"无"。同一来源连续两次 `failed` 才降级 24 小时。
+
 ### news.json
 
 ```json

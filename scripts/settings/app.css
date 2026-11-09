@@ -116,6 +116,14 @@ button:disabled { cursor: not-allowed; opacity: .5; }
 
 /* Environments */
 .envs { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+/* Columns follow the number of environments; "nall" is the expanded list of 5+. */
+.envs.n1 { grid-template-columns: 1fr; }
+.envs.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.envs.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.envs.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 900px) { .envs.n3, .envs.n4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .envs.n2, .envs.n3, .envs.n4, .envs.nall { grid-template-columns: 1fr; } }
+.envs-more { margin-top: 10px; }
 .env {
   position: relative; display: flex; flex-direction: column; gap: 10px; padding: 18px 18px 16px;
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);

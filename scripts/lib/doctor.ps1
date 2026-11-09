@@ -116,7 +116,7 @@ function Invoke-DailyBriefDoctor {
     # ---- browser (optional) ----------------------------------------------------
     $browser = Find-DailyBriefAppBrowser
     if ($browser) {
-        & $add (New-DailyBriefDoctorCheck 'browser' 'capability' '浏览器' $false 'ok' 'detected' "设置窗口会用 $($browser.Name) 的应用窗口打开。" ([ordered]@{ name = $browser.Name; path = $browser.Path }))
+        & $add (New-DailyBriefDoctorCheck 'browser' 'capability' '浏览器' $false 'ok' 'detected' "找到可用的浏览器（$($browser.Name)）。设置窗口用哪个浏览器、怎么打开，在「偏好设置 → 设置窗口」里选。" ([ordered]@{ name = $browser.Name; path = $browser.Path }))
     }
     elseif ($IsWindows) {
         & $add (New-DailyBriefDoctorCheck 'browser' 'capability' '浏览器' $false 'attention' 'not_detected' '没有找到 Chrome / Edge，设置窗口会用系统默认浏览器打开。' ([ordered]@{}))

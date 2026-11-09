@@ -43,7 +43,7 @@ foreach ($phrase in @('Monthly Recap','Monthly Archive','至少 5 篇日报','�
 }
 $canonical = [regex]::Match($deployment, '(?ms)^```text\r?\n(执行 Daily Brief <任务名>。.*?)^```').Groups[1].Value
 Require ($canonical.Length -gt 0 -and $canonical -notmatch 'monthly-maintenance|至少 5|Monthly Archive|collector_status|resolve-runtime') 'Scheduler template must stay minimal'
-foreach ($path in @('config/daily-brief.config.json','config/profiles/china-home/daily-brief.config.json','config/profiles/china-suzhou/daily-brief.config.json','config/profiles/japan-osaka/daily-brief.config.json')) {
+foreach ($path in @('config/daily-brief.config.json','config/profiles/china-home/daily-brief.config.json','config/profiles/japan-osaka/daily-brief.config.json')) {
     $config = Get-Content -LiteralPath (Join-Path $repo $path) -Raw | ConvertFrom-Json
     Require (-not ($config.recap.PSObject.Properties.Name -contains 'monthly_maintenance')) 'No combined reminder config schema'
 }

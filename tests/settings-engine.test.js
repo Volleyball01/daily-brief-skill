@@ -157,6 +157,7 @@ pass("repository config passes browser rules");
 const cases = [
   { id: "type", file: BRIEF, mutate: v => { v.news.count_target = "4"; }, rule: "news-count-target" },
   { id: "budget", file: BRIEF, mutate: v => { v.news.query_limit = 6; }, rule: "news-query-budget-safety" },
+  { id: "jma-codes", file: BRIEF, mutate: v => { v.weather.locations[0].warning_sources = [{ type: "jma_warning", area: "2721200" }]; }, rule: "weather-location-jma-warning-codes-required" },
   { id: "priority", file: BRIEF, mutate: v => { v.deep_reading.selection_priority.unshift("不存在的主题"); }, rule: "deep-selection-priority-in-topics" },
   { id: "region-empty", file: RUNTIME, mutate: v => { v.news.region_order = []; }, rule: "news-region-order" },
   { id: "region-dup", file: RUNTIME, mutate: v => { v.news.region_order.push("日本"); }, rule: "news-region-order-unique" },

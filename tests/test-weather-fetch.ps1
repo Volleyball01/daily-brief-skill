@@ -1,0 +1,225 @@
+param()
+
+# Weather fetch (scripts/fetch-weather.ps1, scripts/lib/weather-sources.ps1):
+# adapters with their four separate judgements, field-by-field forecast
+# filling, warning cross-check, "unconfirmed" never reported as "none", and
+# the 24-hour demotion memory. No network: fixtures under
+# tests/fixtures/weather-sources and the DAILY_BRIEF_TEST_WEATHER_SOURCES seam.
+
+$ErrorActionPreference = "Stop"
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$fx = Join-Path $PSScriptRoot "fixtures/weather-sources"
+$script = Join-Path $repoRoot "scripts/fetch-weather.ps1"
+$u8 = [System.Text.UTF8Encoding]::new($false)
+$tempRoot = Join-Path ([IO.Path]::GetTempPath()) ("daily-brief-weather-fetch-" + [guid]::NewGuid().ToString("N"))
+. (Join-Path $repoRoot "scripts/lib/weather-sources.ps1")
+
+function Assert-True {
+    param([bool]$Condition, [string]$Message)
+    if (-not $Condition) { throw "FAIL: $Message" }
+}
+function Read-Fixture([string]$Name) { return [IO.File]::ReadAllText((Join-Path $fx $Name), $u8) }
+# ConvertFrom-Json turns ISO strings into DateTime.
+function Get-Utc($v) { if ($null -eq $v) { return $null }; if ($v -is [datetime]) { return $v.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ") }; return [string]$v }
+
+$date = "2026-11-09"
+try {
+    New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
+
+    # ------------------------------------------------------------ tenki forecast
+    $html = Read-Fixture "tenki_forecast.html"
+    $r = ConvertFrom-TenkiForecast $html $date
+    Assert-True ($r.state -eq "ok" -and $r.data.weather -eq "曇時々雨" -and $r.data.high_temp -eq 16 -and $r.data.low_temp -eq 11) "tenki forecast parses weather and temperatures. $($r | ConvertTo-Json -Compress -Depth 5)"
+    Assert-True ($r.data.precipitation.text -eq "06-12 60% · 12-18 60% · 18-24 40%" -and $null -eq $r.data.precipitation.slots[0].pop) "past periods ('---') stay empty, the rest are read."
+    $r = ConvertFrom-TenkiForecast $html "2026-11-10"
+    Assert-True ($r.timely -eq "stale" -and $r.state -eq "attention") "yesterday's page is stale for today."
+    $r = ConvertFrom-TenkiForecast ($html -replace 'rain-probability', 'renamed-row') $date
+    Assert-True ($r.valid -eq "fail" -and $r.state -eq "attention" -and $null -eq $r.data.precipitation -and $r.data.high_temp -eq 16) "a missing field keeps the others and is reported."
+    $r = ConvertFrom-TenkiForecast "<html>redesigned</html>" $date
+    Assert-True ($r.parse -eq "fail" -and $r.state -eq "failed") "a changed page structure is 'failed'."
+    Write-Output "PASS: tenki forecast adapter"
+
+    # ------------------------------------------------------------ JMA r8
+    $jma = Read-Fixture "jma_r8_270000.json"
+    $r = ConvertFrom-JmaWarningR8 $jma "2721200" $date
+    Assert-True ($r.state -eq "ok" -and $r.timely -eq "n/a" -and $r.data.status -eq "none") "r8: nothing active for Yao; old reports are not stale."
+    Assert-True (@($r.data.lifted_today).Count -eq 1 -and $r.data.lifted_today[0].name -eq "乾燥注意報") "r8: today's lift is reported."
+    $reports = $jma | ConvertFrom-Json
+    foreach ($rep in $reports) { foreach ($it in $rep.warning.class20Items) { if ($it.areaCode -eq "2721200" -and $rep.dataTypeCode -eq "VPWW61") { $it.kinds = @([pscustomobject]@{ code = "21"; status = "継続" }, [pscustomobject]@{ code = "43"; status = "発表" }) } } }
+    $r = ConvertFrom-JmaWarningR8 (ConvertTo-Json $reports -Depth 20) "2721200" $date
+    $names = @($r.data.items | ForEach-Object { $_.name })
+    Assert-True ($r.data.status -eq "active" -and $names -contains "乾燥注意報" -and $names -contains "大雨危険警報（レベル4）") "r8: active kinds get their official names and levels. got: $($names -join ', ')"
+    foreach ($rep in $reports) { foreach ($it in $rep.warning.class20Items) { if ($it.areaCode -eq "2721200" -and $rep.dataTypeCode -eq "VPWW61") { $it.kinds = @([pscustomobject]@{ code = "99"; status = "発表" }) } } }
+    $r = ConvertFrom-JmaWarningR8 (ConvertTo-Json $reports -Depth 20) "2721200" $date
+    Assert-True ($r.state -eq "attention" -and $r.data.items[0].name -eq "未知代码 99" -and $r.data.items[0].verified -eq $false -and @($r.data.unverified_codes) -contains "99") "r8: an unknown code is kept but marked unverified, not dropped."
+    $broken = $jma | ConvertFrom-Json
+    $broken[0].PSObject.Properties.Remove("warning")
+    $r = ConvertFrom-JmaWarningR8 (ConvertTo-Json $broken -Depth 20) "2721200" $date
+    Assert-True ($r.state -eq "attention" -and $r.data.coverage -eq "partial" -and $r.data.status -eq "unconfirmed") "r8: with some reports unreadable, nothing found is 'unconfirmed', not 'none'."
+    foreach ($rep in $broken) { foreach ($it in @($rep.warning.class20Items)) { if ($it.areaCode -eq "2721200" -and $rep.dataTypeCode -eq "VPWW61") { $it.kinds = @([pscustomobject]@{ code = "21"; status = "発表" }) } } }
+    $r = ConvertFrom-JmaWarningR8 (ConvertTo-Json $broken -Depth 20) "2721200" $date
+    Assert-True ($r.data.coverage -eq "partial" -and $r.data.status -eq "active") "r8: a warning found in the readable reports is still reported."
+    $r = ConvertFrom-JmaWarningR8 $jma "2799999" $date
+    Assert-True ($r.state -eq "failed" -and $r.valid -eq "fail") "r8: an area code that is not in the data is 'failed' (config error)."
+    $r = ConvertFrom-JmaWarningR8 '{"not":"r8"}' "2721200" $date
+    Assert-True ($r.state -eq "failed" -and $r.parse -eq "fail") "r8: an unexpected structure is 'failed'."
+    Write-Output "PASS: JMA r8 adapter (names, levels, lifts, unknown codes, wrong area)"
+
+    # ------------------------------------------------------------ tenki warnings + cross-check
+    $none = ConvertFrom-TenkiWarning (Read-Fixture "tenki_warning_none.html") $date
+    $active = ConvertFrom-TenkiWarning (Read-Fixture "tenki_warning_active.html") $date
+    Assert-True ($none.state -eq "ok" -and $none.data.status -eq "none") "tenki: 'not announced' is none."
+    Assert-True ($active.data.status -eq "active" -and $active.data.items[0].name -eq "乾燥注意報" -and $active.data.items[0].level -eq "注意報") "tenki: active warnings keep name and level."
+    $r = ConvertFrom-TenkiWarning "<html></html>" $date
+    Assert-True ($r.state -eq "failed") "tenki: a page without the status block is 'failed'."
+    $jmaDry = [ordered]@{ items = @([ordered]@{ name = "乾燥注意報" }) }
+    Assert-True ((Compare-WarningResults $jmaDry $active.data).agree) "cross-check: same warnings agree."
+    $c = Compare-WarningResults $jmaDry $none.data
+    Assert-True (-not $c.agree -and $c.detail -match "不一致") "cross-check: different warnings are reported."
+    $lv = [ordered]@{ items = @([ordered]@{ name = "大雨注意報（レベル2）" }) }
+    Assert-True ((Compare-WarningResults $lv ([ordered]@{ items = @([ordered]@{ name = "大雨注意報" }) })).agree) "cross-check ignores the （レベルN） tail."
+    Write-Output "PASS: tenki warning adapter and cross-check"
+
+    # ------------------------------------------------------------ Open-Meteo
+    $r = ConvertFrom-OpenMeteoForecast (Read-Fixture "open_meteo.json") $date
+    Assert-True ($r.state -eq "ok" -and $r.data.language -eq "zh" -and $null -ne $r.data.high_temp -and $r.data.precipitation.slots.Count -eq 4) "Open-Meteo parses today."
+    $r = ConvertFrom-OpenMeteoForecast (Read-Fixture "open_meteo.json") "2026-12-01"
+    Assert-True ($r.timely -eq "stale") "Open-Meteo without today is stale."
+    Write-Output "PASS: Open-Meteo adapter"
+
+    # ------------------------------------------------------------ script end to end (seam)
+    $cfgPath = Join-Path $tempRoot "config.json"
+    $cfg = [ordered]@{
+        timezone = "Asia/Tokyo"
+        weather  = [ordered]@{
+            locations  = @(
+                [ordered]@{ id = "yao"; display_area = "大阪·八尾"; latitude = 34.63; longitude = 135.61
+                    forecast_sources = @([ordered]@{ type = "tenki_forecast"; url = "https://tenki.jp/forecast/6/30/6200/27212/" }, [ordered]@{ type = "open_meteo" })
+                    warning_sources  = @([ordered]@{ type = "jma_warning"; office = "270000"; area = "2721200" }, [ordered]@{ type = "tenki_warning"; url = "https://tenki.jp/bousai/warn/6/30/2721200/" })
+                },
+                [ordered]@{ id = "home"; display_area = "上海·浦东" }
+            )
+        }
+    }
+    [IO.File]::WriteAllText($cfgPath, (ConvertTo-Json $cfg -Depth 10), $u8)
+    $seam = Join-Path $tempRoot "net"; New-Item -ItemType Directory -Path $seam | Out-Null
+    $health = Join-Path $tempRoot "source-health.json"
+    function Set-Net([hashtable]$Bodies, [hashtable]$Statuses = @{}) {
+        Get-ChildItem -LiteralPath $seam -File | Remove-Item -Force
+        foreach ($k in $Bodies.Keys) { [IO.File]::WriteAllText((Join-Path $seam "$k.body"), $Bodies[$k], $u8) }
+        foreach ($k in $Statuses.Keys) { [IO.File]::WriteAllText((Join-Path $seam "$k.status"), [string]$Statuses[$k], $u8) }
+    }
+    function Invoke-Fetch([string]$Now) {
+        $out = Join-Path $tempRoot ([guid]::NewGuid().ToString("N") + ".json")
+        $env:DAILY_BRIEF_TEST_WEATHER_SOURCES = $seam
+        Remove-Item -LiteralPath (Join-Path $seam "requests.log") -ErrorAction SilentlyContinue
+        try { $log = & pwsh -NoProfile -File $script -Date $date -ConfigPath $cfgPath -OutFile $out -HealthPath $health -Now $Now 2>&1 }
+        finally { Remove-Item Env:DAILY_BRIEF_TEST_WEATHER_SOURCES }
+        Assert-True ($LASTEXITCODE -eq 0) "fetch-weather must exit 0: $log"
+        return [pscustomobject]@{ Result = ([IO.File]::ReadAllText($out, $u8) | ConvertFrom-Json); Requests = @(Get-Content -LiteralPath (Join-Path $seam "requests.log")) }
+    }
+    $all = @{ tenki_forecast = (Read-Fixture "tenki_forecast.html"); open_meteo = (Read-Fixture "open_meteo.json"); jma_warning = $jma; tenki_warning = (Read-Fixture "tenki_warning_none.html") }
+
+    # 1. everything works: tenki fills all fields, Open-Meteo is not requested
+    Set-Net $all
+    $x = Invoke-Fetch "2026-11-09T00:00:00Z"
+    $ib = $x.Result.locations[0]
+    Assert-True ($ib.scripted -and $ib.forecast.complete -and $ib.forecast.weather.value -eq "曇時々雨") "all sources fine: forecast complete from tenki."
+    Assert-True (-not ($x.Requests -match '^open_meteo')) "Open-Meteo is not requested when tenki is complete."
+    Assert-True ($ib.warning.status -eq "none" -and $ib.warning.source -like "jma_warning:*" -and $ib.warning.cross_check.agree) "warnings from JMA, cross-checked with tenki."
+    Assert-True (-not $x.Result.locations[1].scripted) "a location without fixed sources stays with the search flow."
+    Assert-True (@($ib.sources).Count -eq 3 -and $ib.sources[0].url -like "https://tenki.jp/forecast/*") "evidence-shaped sources are listed."
+
+    # 2. tenki forecast 404: Open-Meteo fills in, tenki demoted for 24 h
+    Set-Net $all @{ tenki_forecast = 404 }
+    $null = Invoke-Fetch "2026-11-09T00:05:00Z"
+    $h = Get-Content -LiteralPath $health -Raw | ConvertFrom-Json -AsHashtable
+    Assert-True ($null -eq $h["tenki_forecast:https://tenki.jp/forecast/6/30/6200/27212/"].degraded_until -and $h["tenki_forecast:https://tenki.jp/forecast/6/30/6200/27212/"].failed_count -eq 1) "one failure alone does not demote a source."
+    $x = Invoke-Fetch "2026-11-09T00:10:00Z"
+    $ib = $x.Result.locations[0]
+    Assert-True ($ib.forecast.complete -and $ib.forecast.weather.source -like "open_meteo:*") "tenki 404: Open-Meteo fills the forecast."
+    $tk = @($ib.attempts | Where-Object { $_.type -eq "tenki_forecast" })[0]
+    Assert-True ($tk.request -eq "fail" -and $tk.state -eq "failed") "404 is 'failed'."
+    $h = Get-Content -LiteralPath $health -Raw | ConvertFrom-Json -AsHashtable
+    Assert-True ((Get-Utc $h["tenki_forecast:https://tenki.jp/forecast/6/30/6200/27212/"].degraded_until) -eq "2026-11-10T00:10:00Z") "a source failing twice in a row is demoted for 24 hours."
+
+    # 3. within 24 h the demoted source goes last (not requested when Open-Meteo is complete)
+    Set-Net $all
+    $x = Invoke-Fetch "2026-11-09T06:00:00Z"
+    Assert-True (-not ($x.Requests -match '^tenki_forecast') -and $x.Result.locations[0].forecast.weather.source -like "open_meteo:*") "a demoted source is tried after the others."
+
+    # 4. after 24 h it is tried first again; one success clears the demotion
+    $x = Invoke-Fetch "2026-11-10T01:00:00Z"
+    Assert-True ($x.Requests[0] -match '^tenki_forecast' -and $x.Result.locations[0].forecast.weather.source -like "tenki_forecast:*") "after 24 hours the source is first again."
+    $h = Get-Content -LiteralPath $health -Raw | ConvertFrom-Json -AsHashtable
+    Assert-True ($null -eq $h["tenki_forecast:https://tenki.jp/forecast/6/30/6200/27212/"].degraded_until) "one success clears the demotion."
+
+    # 5. timeouts are 'unconfirmed' and never demote; JMA down -> tenki answers
+    $noJma = $all.Clone(); $noJma.Remove("jma_warning")
+    Set-Net $noJma
+    $x = Invoke-Fetch "2026-11-09T00:20:00Z"
+    $ib = $x.Result.locations[0]
+    $ja = @($ib.attempts | Where-Object { $_.type -eq "jma_warning" })[0]
+    Assert-True ($ja.state -eq "unconfirmed" -and $ib.warning.status -eq "none" -and $ib.warning.source -like "tenki_warning:*") "JMA unreachable: tenki answers, JMA is 'unconfirmed'."
+    $h = Get-Content -LiteralPath $health -Raw | ConvertFrom-Json -AsHashtable
+    Assert-True ($null -eq $h["jma_warning:270000/2721200"].degraded_until) "'unconfirmed' never demotes a source."
+
+    # 6. no warning source usable -> unconfirmed, never none
+    $noWarn = $all.Clone(); $noWarn.Remove("jma_warning"); $noWarn.Remove("tenki_warning")
+    Set-Net $noWarn
+    $x = Invoke-Fetch "2026-11-09T00:30:00Z"
+    Assert-True ($x.Result.locations[0].warning.status -eq "unconfirmed" -and $x.Result.locations[0].warning.text -match "未能确认") "no usable warning source: 'unconfirmed', never 'none'."
+
+    # 7. a demoted warning source is still tried
+    Set-Net $all @{ jma_warning = 410 }
+    $null = Invoke-Fetch "2026-11-09T00:40:00Z"
+    $null = Invoke-Fetch "2026-11-09T00:45:00Z"
+    Set-Net $all
+    $x = Invoke-Fetch "2026-11-09T01:00:00Z"
+    Assert-True ($x.Requests -match '^jma_warning' -and $x.Result.locations[0].warning.source -like "jma_warning:*") "a demoted warning source is still tried and, when it works, answers."
+
+    # 8. disagreement between JMA and tenki is reported
+    $dis = $all.Clone(); $dis.tenki_warning = Read-Fixture "tenki_warning_active.html"
+    Set-Net $dis
+    $x = Invoke-Fetch "2026-11-09T01:10:00Z"
+    Assert-True (-not $x.Result.locations[0].warning.cross_check.agree -and $x.Result.locations[0].warning.status -eq "none") "a JMA/tenki disagreement is recorded; JMA stays the answer."
+
+    # 9. JMA with an unknown code: tenki answers; without tenki the state is unconfirmed
+    $unk = $jma | ConvertFrom-Json
+    foreach ($rep in $unk) { foreach ($it in $rep.warning.class20Items) { if ($it.areaCode -eq "2721200" -and $rep.dataTypeCode -eq "VPWW61") { $it.kinds = @([pscustomobject]@{ code = "99"; status = "発表" }) } } }
+    $withUnknown = $all.Clone(); $withUnknown.jma_warning = (ConvertTo-Json $unk -Depth 20); $withUnknown.tenki_warning = Read-Fixture "tenki_warning_active.html"
+    Set-Net $withUnknown
+    $w = (Invoke-Fetch "2026-11-09T01:20:00Z").Result.locations[0].warning
+    Assert-True ($w.status -eq "active" -and $w.source -like "tenki_warning:*" -and $w.items[0].name -eq "乾燥注意報" -and $w.note -match "99") "an unverified JMA code never answers: tenki does, and the note says why."
+    $withUnknown.Remove("tenki_warning"); Set-Net $withUnknown
+    $w = (Invoke-Fetch "2026-11-09T01:30:00Z").Result.locations[0].warning
+    Assert-True ($w.status -eq "unconfirmed" -and $w.items[0].verified -eq $false -and $w.text -match "未能确认") "an unverified JMA code alone is 'unconfirmed' (left to the Collector), items kept."
+    # 10. JMA with some reports unreadable never answers as complete
+    $part = $jma | ConvertFrom-Json
+    $part[0].PSObject.Properties.Remove("warning")
+    foreach ($rep in $part) { foreach ($it in @($rep.warning.class20Items)) { if ($it.areaCode -eq "2721200" -and $rep.dataTypeCode -eq "VPWW61") { $it.kinds = @([pscustomobject]@{ code = "21"; status = "発表" }) } } }
+    $partial = $all.Clone(); $partial.jma_warning = (ConvertTo-Json $part -Depth 20); $partial.tenki_warning = Read-Fixture "tenki_warning_active.html"
+    Set-Net $partial
+    $ib = (Invoke-Fetch "2026-11-09T01:40:00Z").Result.locations[0]
+    Assert-True ($ib.warning.status -eq "active" -and $ib.warning.source -like "tenki_warning:*" -and $ib.warning.note -match "覆盖不全") "partial JMA + tenki: tenki answers, the note says JMA was incomplete."
+    $jf = @($ib.sources | Where-Object { $_.name -like "気象庁*" })[0].supporting_fact
+    Assert-True ($jf -match "乾燥注意報" -and $jf -match "可能不完整" -and $jf -notmatch "なし") "partial JMA evidence says what it found and that it may be incomplete. got: $jf"
+    $partial.Remove("tenki_warning"); Set-Net $partial
+    $ib = (Invoke-Fetch "2026-11-09T01:50:00Z").Result.locations[0]
+    Assert-True ($ib.warning.status -eq "unconfirmed" -and $ib.warning.items[0].name -eq "乾燥注意報" -and $ib.warning.text -match "未能确认") "partial JMA alone is 'unconfirmed'; the warning it found is kept for the Collector."
+    $empty = $jma | ConvertFrom-Json
+    $empty[0].PSObject.Properties.Remove("warning")
+    $noneFound = $all.Clone(); $noneFound.Remove("tenki_warning"); $noneFound.jma_warning = (ConvertTo-Json $empty -Depth 20)
+    Set-Net $noneFound
+    $ib = (Invoke-Fetch "2026-11-09T02:00:00Z").Result.locations[0]
+    $jf = @($ib.sources | Where-Object { $_.name -like "気象庁*" })[0].supporting_fact
+    Assert-True ($ib.warning.status -eq "unconfirmed" -and $jf -match "未能确认" -and $jf -notmatch "なし") "an 'unconfirmed' source is never cited as 'なし'. got: $jf"
+
+    Write-Output "PASS: fetch-weather end to end (fill order, demotion and recovery, unconfirmed, cross-check, unknown codes)"
+
+    Write-Output ""
+    Write-Output "All weather-fetch tests PASS."
+}
+finally {
+    if (Test-Path -LiteralPath $tempRoot) { Remove-Item -LiteralPath $tempRoot -Recurse -Force }
+}

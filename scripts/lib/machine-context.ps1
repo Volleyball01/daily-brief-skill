@@ -164,13 +164,19 @@ function Get-DailyBriefRedirectInfo {
 
 function Find-DailyBriefAppBrowser {
     <#
-      Browser for the settings window's app mode: Chrome first (everyday
-      browser), Edge as the always-present Windows fallback. Returns
-      { Name, Path } or $null (callers then use the system default). Windows
-      paths only; other platforms return $null until adapted.
+      Browser for the settings window. -Prefer picks which one is tried first
+      (default Chrome); if it is missing the fallback is Chrome, then Edge
+      (present on every Windows). Chrome and Edge open an app window; Firefox
+      has no app mode and opens a normal window. Returns { Name, Path } or
+      $null (callers then use the system default). Windows paths only; other
+      platforms return $null until adapted.
     #>
+    param([ValidateSet('chrome', 'edge', 'firefox')][string]$Prefer = 'chrome')
     if (-not $IsWindows) { return $null }
     $candidates = @(
+        @{ Name = 'firefox'; Path = "$env:ProgramFiles\Mozilla Firefox\firefox.exe" },
+        @{ Name = 'firefox'; Path = "${env:ProgramFiles(x86)}\Mozilla Firefox\firefox.exe" },
+        @{ Name = 'firefox'; Path = "$env:LOCALAPPDATA\Mozilla Firefox\firefox.exe" },
         @{ Name = 'chrome'; Path = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" },
         @{ Name = 'chrome'; Path = "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe" },
         @{ Name = 'chrome'; Path = "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe" },
@@ -178,6 +184,8 @@ function Find-DailyBriefAppBrowser {
         @{ Name = 'edge'; Path = "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe" },
         @{ Name = 'edge'; Path = "$env:LOCALAPPDATA\Microsoft\Edge\Application\msedge.exe" }
     )
+    $order = @($Prefer) + @('chrome', 'edge' | Where-Object { $_ -ne $Prefer })
+    $candidates = foreach ($name in $order) { $candidates | Where-Object { $_.Name -eq $name } }
     foreach ($c in $candidates) {
         if ($c.Path -and -not $c.Path.StartsWith('\') -and (Test-Path -LiteralPath $c.Path -PathType Leaf)) { return [pscustomobject]$c }
     }

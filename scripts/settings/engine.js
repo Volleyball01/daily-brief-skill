@@ -297,6 +297,16 @@ function createConfigEngine(RULES) {
         const target = objs[0].value[ms[0].value];
         if (!Object.prototype.hasOwnProperty.call(objs[0].value, ms[0].value) || (rule.requireTrue && !(isObj(target) && target[rule.requireTrue] === true)))
           add(rule, ms[0].path, (rule.message || pathLabel(ms[0].path) + " 必须是 " + rule.object + " 的键。") + "（当前 " + fmtVal(ms[0].value) + "，可选：" + Object.keys(objs[0].value).join(" / ") + "）");
+      } else if (rule.kind === "requiredWhen") {
+        // Objects whose when.key equals when.equals must carry every require field (nonblank).
+        for (const m of resolve(root, rule.path)) {
+          if (!m.exists || !isObj(m.value) || m.value[rule.when.key] !== rule.when.equals) continue;
+          for (const req of rule.require) {
+            const v = m.value[req];
+            if (v === undefined || v === null || (typeof v === "string" && v.trim() === ""))
+              add(rule, m.path.concat([req]), pathLabel(m.path) + " 的 " + rule.when.key + "=" + rule.when.equals + " 时必须填写 " + req + "。");
+          }
+        }
       } else if (rule.kind === "recapOrder") {
         const c = root.recap;
         const mins = s => /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(s) ? Number(s.slice(0,2))*60+Number(s.slice(3)) : undefined;

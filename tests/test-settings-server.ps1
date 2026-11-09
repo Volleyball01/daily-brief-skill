@@ -167,7 +167,8 @@ try {
     Copy-Item -Path (Join-Path $repoRoot "config") -Destination $tempRoot -Recurse
     if (Test-Path -LiteralPath (Join-Path $ws ".backup")) { Remove-Item -LiteralPath (Join-Path $ws ".backup") -Recurse -Force }
 
-    $main = Start-TestServer $ws @("-IdleSeconds", "120", "-SkipRunWindowCheck")
+    $winPrefs = Join-Path $tempRoot "window\settings-window.json"
+    $main = Start-TestServer $ws @("-IdleSeconds", "120", "-SkipRunWindowCheck", "-WindowPrefsFile", $winPrefs)
     $proc = $main.Proc
     $info = [pscustomobject]@{ port = ([uri]$main.Base).Port }
     Use-Server $main
@@ -190,11 +191,31 @@ try {
     Write-Output "PASS: access control"
 
     # ---------------------------------------------------------------
+    # Window preferences: machine-local, outside config/
+    # ---------------------------------------------------------------
+    $cfgBefore = Get-Hashes
+    $r = Invoke-Api GET "/api/window"
+    Assert-True ($r.Status -eq 200 -and $r.Json.prefs.browser -eq "chrome" -and $r.Json.prefs.open_mode -eq "centered" -and $r.Json.prefs.aspect -eq "16:10" -and $r.Json.prefs.scale -eq 80 -and $null -eq $r.Json.prefs.last) "window prefs default to Chrome, centered 16:10 at 80%. $($r.Content)"
+    Assert-True (-not (Test-Path -LiteralPath $winPrefs)) "reading defaults must not create the prefs file."
+    $r = Invoke-Api POST "/api/window" @{ browser = "edge"; open_mode = "remember"; aspect = "16:9"; scale = 90 }
+    Assert-True ($r.Status -eq 200 -and $r.Json.prefs.browser -eq "edge" -and $r.Json.prefs.scale -eq 90) "a valid window update must save. $($r.Content)"
+    $r = Invoke-Api POST "/api/window" @{ last = @{ x = 120; y = 80; w = 1400; h = 875; maximized = $false } }
+    Assert-True ($r.Status -eq 200 -and $r.Json.prefs.last.w -eq 1400 -and $r.Json.prefs.open_mode -eq "remember") "last bounds must merge into the saved prefs. $($r.Content)"
+    foreach ($bad in @(@{ browser = "safari" }, @{ scale = 30 }, @{ open_mode = "fullscreen" }, @{ last = @{ x = 0; y = 0; w = 100; h = 100 } }, @{ surprise = 1 })) {
+        $r = Invoke-Api POST "/api/window" $bad
+        Assert-True ($r.Status -eq 400) "invalid window update must be 400: $(ConvertTo-Json $bad -Compress) -> $($r.Status)"
+    }
+    $saved = [IO.File]::ReadAllText($winPrefs, $utf8NoBom) | ConvertFrom-Json -AsHashtable
+    Assert-True ($saved.browser -eq "edge" -and $saved.aspect -eq "16:9" -and $saved.last.h -eq 875) "invalid updates must leave the saved prefs unchanged."
+    Assert-True (Test-SameHashes $cfgBefore (Get-Hashes)) "window prefs must never touch config/."
+    Write-Output "PASS: window preferences"
+
+    # ---------------------------------------------------------------
     # State
     # ---------------------------------------------------------------
     $state = Get-State
     $rels = @($state.files.Keys)
-    Assert-True ($rels.Count -eq 4) "state must list 1 canonical + 3 Profile snapshots, got $($rels.Count)."
+    Assert-True ($rels.Count -eq 3) "state must list 1 canonical + 2 Profile snapshots, got $($rels.Count)."
     $disk = Get-Hashes
     foreach ($rel in $rels) { Assert-True ($state.files[$rel].sha -eq $disk[$rel]) "state sha for $rel must match disk." }
     Write-Output "PASS: state"
@@ -216,7 +237,7 @@ try {
     $dirs = Get-BackupDirs
     Assert-True ($dirs.Count -eq 1) "exactly one backup folder expected."
     $baks = @(Get-ChildItem -LiteralPath $dirs[0].FullName -Recurse -File)
-    Assert-True ($baks.Count -eq 4 -and @($baks | Where-Object { $_.Name -notmatch '\.\d{4}-\d{2}-\d{2}-\d{6}\.bak$' }).Count -eq 0) "4 timestamped .bak files expected, got: $($baks.Name -join ', ')"
+    Assert-True ($baks.Count -eq 3 -and @($baks | Where-Object { $_.Name -notmatch '\.\d{4}-\d{2}-\d{2}-\d{6}\.bak$' }).Count -eq 0) "3 timestamped .bak files expected, got: $($baks.Name -join ', ')"
     foreach ($b in $baks) {
         $rel = $b.FullName.Substring($dirs[0].FullName.Length + 1).Replace('\', '/') -replace '\.\d{4}-\d{2}-\d{2}-\d{6}\.bak$', ''
         Assert-True ((Get-FileHash -LiteralPath $b.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -eq $before[$rel]) "backup of $rel must equal the pre-save file."
