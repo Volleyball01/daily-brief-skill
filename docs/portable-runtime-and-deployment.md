@@ -279,7 +279,7 @@ contain no OS assumption beyond PowerShell 7 itself.
 - Settings: the window offers exactly the registry's window-editable
   preferences (`engine.windowPreference`: registered, `user_facing`, not
   `window: false`) and writes each through `preferenceFiles` + `linked` paths
-  + the existing save chain (staged validation, backup, rollback, SHA guard,
+  + the existing save chain (staged validation, rollback, SHA guard,
   run window, Profile-safe planning). `news.count_min` /
   `deep_reading.count_min` are `window: false`: the workflow only defines
   their zero value. `tests/settings-ui.test.js` checks that the controls equal

@@ -217,6 +217,67 @@ try {
 
     Write-Output "PASS: fetch-weather end to end (fill order, demotion and recovery, unconfirmed, cross-check, unknown codes)"
 
+    # ------------------------------------------------------------ HTTP limits
+    # Invoke-WsFetch against a local server standing in for the fixed host
+    # (127.0.0.1; "localhost" plays another host): a redirect to another host
+    # is refused before it is requested, a same-host redirect is followed, and
+    # an oversized body is abandoned while reading, with or without a declared
+    # length.
+    $l = [System.Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $l.Start(); $port = $l.LocalEndpoint.Port; $l.Stop()
+    $hits = Join-Path $tempRoot "hits.log"
+    $serverScript = Join-Path $tempRoot "server.ps1"
+    [IO.File]::WriteAllText($serverScript, @'
+param([int]$Port, [string]$Hits)
+$h = [System.Net.HttpListener]::new()
+$h.Prefixes.Add("http://127.0.0.1:$Port/"); $h.Prefixes.Add("http://localhost:$Port/")
+$h.Start()
+while ($h.IsListening) {
+    $c = $h.GetContext(); $p = $c.Request.Url.AbsolutePath
+    [IO.File]::AppendAllText($Hits, "$($c.Request.Url.Host)$p`n")
+    $r = $c.Response
+    try {
+        switch ($p) {
+            '/other' { $r.StatusCode = 302; $r.RedirectLocation = "http://localhost:$Port/elsewhere" }
+            '/same' { $r.StatusCode = 302; $r.RedirectLocation = "/ok" }
+            '/ok' { $b = [Text.Encoding]::UTF8.GetBytes('hello 八尾'); $r.ContentType = 'text/html; charset=utf-8'; $r.OutputStream.Write($b, 0, $b.Length) }
+            '/big' { $r.SendChunked = $true; $chunk = [byte[]]::new(1MB); try { for ($i = 0; $i -lt 8; $i++) { $r.OutputStream.Write($chunk, 0, $chunk.Length) } } catch { } }
+            '/big-declared' { $r.ContentLength64 = 8MB; try { $r.OutputStream.Write([byte[]]::new(1024), 0, 1024) } catch { } }
+            '/stall' { $r.ContentLength64 = 1000; $b = [byte[]]::new(10); $r.OutputStream.Write($b, 0, 10); $r.OutputStream.Flush(); Start-Sleep -Seconds 30 }
+            '/stop' { $h.Stop() }
+            default { $r.StatusCode = 404 }
+        }
+    }
+    finally { try { $r.Close() } catch { } }
+}
+'@, $u8)
+    $srv = Start-Process pwsh -ArgumentList @("-NoProfile", "-File", $serverScript, "-Port", $port, "-Hits", $hits) -PassThru -WindowStyle Hidden
+    try {
+        for ($i = 0; $i -lt 100; $i++) { try { $t = [System.Net.Sockets.TcpClient]::new("127.0.0.1", $port); $t.Close(); break } catch { Start-Sleep -Milliseconds 100 } }
+        $savedHosts = $script:WsHosts.Clone(); $savedScheme = $script:WsScheme
+        $script:WsHosts["tenki_forecast"] = "127.0.0.1"; $script:WsScheme = "http"
+        $base = "http://127.0.0.1:$port"
+        $r = Invoke-WsFetch "tenki_forecast" "$base/other"
+        Assert-True (-not $r.ok -and $r.error -match "其他域名") "a redirect to another host must be refused. got: $($r.error)"
+        $r = Invoke-WsFetch "tenki_forecast" "$base/same"
+        Assert-True ($r.ok -and $r.text -eq "hello 八尾") "a same-host redirect is followed and the body decoded. got: $($r | ConvertTo-Json -Compress)"
+        $r = Invoke-WsFetch "tenki_forecast" "$base/big"
+        Assert-True (-not $r.ok -and $r.error -match "已停止读取") "an oversized body without a length is abandoned while reading. got: $($r.error)"
+        $r = Invoke-WsFetch "tenki_forecast" "$base/big-declared"
+        Assert-True (-not $r.ok -and $r.error -match "响应过大") "a declared oversized body is refused before reading. got: $($r.error)"
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        $r = Invoke-WsFetch "tenki_forecast" "$base/stall" 2
+        $sw.Stop()
+        Assert-True (-not $r.ok -and $r.error -match "超时" -and $sw.Elapsed.TotalSeconds -lt 6) "headers then a stalled body must time out within the deadline. took $([int]$sw.Elapsed.TotalSeconds)s: $($r.error)"
+        $r = Invoke-WsFetch "tenki_forecast" "http://localhost:$port/ok"
+        Assert-True (-not $r.ok -and $r.error -match "固定域名") "another host is never requested directly."
+        $log = @(Get-Content -LiteralPath $hits)
+        Assert-True (-not ($log -match "elsewhere") -and -not ($log -match "^localhost")) "nothing may be requested from another host. log: $($log -join ', ')"
+        $script:WsHosts = $savedHosts; $script:WsScheme = $savedScheme
+        try { $null = Invoke-WebRequest "$base/stop" -TimeoutSec 2 } catch { }
+    }
+    finally { Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue }
+    Write-Output "PASS: HTTP limits (cross-host redirect refused before requesting, same-host redirect followed, size cap while reading, one deadline for headers and body)"
+
     Write-Output ""
     Write-Output "All weather-fetch tests PASS."
 }

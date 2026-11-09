@@ -17,7 +17,7 @@ better than quota filling. Read the routed execution prompt, not every document.
 `config/profiles/<id>/daily-brief.config.json` contains complete Profile snapshots.
 `scripts/settings/config-rules.json` registers preferences and shared/profile
 boundaries; prompts name keys, never establish competing values. Settings writes
-all applicable copies after validation and backup. See [config and Settings](docs/config-settings-v2.md).
+all applicable copies after validation (rollback on failure, no backup copies). See [config and Settings](docs/config-settings-v2.md).
 Profiles change location/timezone, not machine paths. A switch replaces canonical
 with its snapshot; run one at a time, outside `schedule.collector` through the
 whole `schedule.recovery` minute. Do not edit config/templates during a run.

@@ -476,3 +476,31 @@ details.preview summary { cursor: pointer; }
   .card-head, .state-note, .flow-card { padding-left: 16px; padding-right: 16px; }
   .recap-when { display: inline-block; margin: 2px 0 0; }
 }
+/* Environments: card actions, create bar (Issue #62) */
+.env-actions { display: inline-flex; gap: 6px; align-items: center; }
+.envs-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
+.envs-bar .envs-more { margin-top: 0; }
+
+/* Current environment and weather: locations and fixed sources */
+.pref.loc { border-top: 1px solid var(--line); }
+.loc-tools { display: inline-flex; gap: 4px; margin-left: auto; }
+.pair { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.num-in.wide { width: 110px; }
+.field-in.code { width: 150px; flex: none; }
+.src-block { margin-top: 14px; }
+.src-block .field-label { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; padding-bottom: 6px; }
+.src-row { display: grid; grid-template-columns: 18px minmax(150px, 190px) 1fr auto; gap: 8px; align-items: center; }
+.src-row.invalid .field-in { border-color: var(--err); }
+.src-url { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.src-prefix { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.src-note { font-size: 13px; color: var(--muted); }
+.src-note.warn-text { color: var(--warn); }
+.src-tools { display: inline-flex; gap: 4px; align-items: center; }
+.src-msg { grid-column: 2 / -1; font-size: 13px; padding: 6px 10px; border-radius: 8px; }
+.src-msg.test-ok { background: var(--ok-soft); color: var(--ok); }
+.src-msg.test-fail { background: var(--err-soft); color: var(--err); }
+.src-msg .small-print { margin: 2px 0 0; }
+@media (max-width: 720px) {
+  .src-row { grid-template-columns: 18px 1fr; }
+  .src-row > .src-url, .src-row > .pair, .src-row > .src-note, .src-row > .src-tools { grid-column: 2; }
+}

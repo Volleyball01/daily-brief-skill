@@ -32,6 +32,7 @@
         @{ Name = "test-knowledge-append"; Tier = "Slow" }
         @{ Name = "test-knowledge-contract"; Tier = "Fast"; Covers = @("docs/*knowledge*", "prompt/*") }
         @{ Name = "test-knowledge-validate"; Tier = "Integration" }
+        @{ Name = "test-news-sources"; Tier = "Integration"; Covers = @("config/news-source-catalog.json") }
         @{ Name = "test-no-machine-paths"; Tier = "Fast"; Always = $true }
         @{ Name = "test-profile-switch"; Tier = "Integration"; Covers = @("config/profiles/*") }
         @{ Name = "test-prompts-contract"; Tier = "Fast"; Covers = @("prompt/*", "docs/*") }

@@ -87,6 +87,19 @@ try {
     }
     Write-Output "PASS: UI edits pass validate-config.ps1 (canonicals + every snapshot)"
 
+    # 当前环境与天气 (Issue #62): source editor, new location, environment
+    # name, on a fresh scratch copy; what it plans must pass validate-config.
+    $ws2 = Join-Path $tempRoot "config-sources"
+    Copy-Item -LiteralPath (Join-Path $repoRoot "config") -Destination $ws2 -Recurse
+    $out = & node (Join-Path $PSScriptRoot "settings-sources.test.js") $ws2 2>&1
+    $out | ForEach-Object { Write-Output $_ }
+    if ($LASTEXITCODE -ne 0) { throw "FAIL: settings-sources.test.js exited $LASTEXITCODE" }
+    $v = & $pwshPath -NoProfile -File (Join-Path $repoRoot "scripts/validate-config.ps1") -ConfigRoot $ws2 2>&1
+    Assert-True ($LASTEXITCODE -eq 0) "config written by the environment and source editor must pass validate-config.ps1: $($v -join ' ')"
+    $c2 = [IO.File]::ReadAllText((Join-Path $ws2 "daily-brief.config.json"), $utf8NoBom) | ConvertFrom-Json
+    Assert-True ($c2.profile.display_name -ceq "环境测试名" -and @($c2.weather.locations).Count -ge 2 -and @($c2.weather.locations[0].warning_sources | Where-Object { $_.area -eq "2610000" }).Count -eq 1) "fixture: the scratch config must carry the editor's changes"
+    Write-Output "PASS: environment and source editor output passes validate-config.ps1"
+
     # ---------------------------------------------------------------
     # Behavior follows what the window wrote
     # ---------------------------------------------------------------

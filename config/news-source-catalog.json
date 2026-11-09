@@ -1,0 +1,15 @@
+{
+  "_note": "How to check that each news.preferred_sources entry is reachable (scripts/check-news-sources.ps1). Matched to news.preferred_sources by name; that list stays a plain list of names. kind: feed (RSS/RDF/Atom; item dates are read), page or json (dates are read with date_pattern: named groups y, m, d and optional H, M; the latest match counts; tz = the zone those times are in, default UTC; a match without a time is a date). fresh_hours: newest date older than this means the entry has stopped updating; null = this source is not checked for freshness. Checked 2026-11-09: Reuters and AP refuse automated requests (401/403); the old NHK www3 feed stopped in 2026-08; the Xinhua and People's Daily RSS feeds are frozen, so their front pages are checked instead.",
+  "sources": [
+    { "id": "reuters", "name": "Reuters", "kind": "page", "url": "https://www.reuters.com/", "fresh_hours": null },
+    { "id": "ap", "name": "AP News", "kind": "page", "url": "https://apnews.com/", "fresh_hours": null },
+    { "id": "bbc", "name": "BBC", "kind": "feed", "url": "https://feeds.bbci.co.uk/news/rss.xml", "fresh_hours": 24 },
+    { "id": "nhk", "name": "NHK", "kind": "feed", "url": "https://news.web.nhk/n-data/conf/na/rss/cat0.xml", "fresh_hours": 24 },
+    { "id": "kyodo", "name": "Kyodo", "kind": "page", "url": "https://english.kyodonews.net/", "date_pattern": "(?<y>20\\d\\d)-(?<m>\\d\\d)-(?<d>\\d\\d)T(?<H>\\d\\d):(?<M>\\d\\d)", "tz": "+09:00", "fresh_hours": 48 },
+    { "id": "nikkei", "name": "Nikkei", "kind": "page", "url": "https://www.nikkei.com/", "date_pattern": "dateTime=\"(?<y>20\\d\\d)-(?<m>\\d\\d)-(?<d>\\d\\d)T(?<H>\\d\\d):(?<M>\\d\\d)", "fresh_hours": 48 },
+    { "id": "xinhua", "name": "新华社", "kind": "page", "url": "https://www.news.cn/", "date_pattern": "/(?<y>20\\d\\d)(?<m>\\d\\d)(?<d>\\d\\d)/[0-9a-f]{20,}", "tz": "+08:00", "fresh_hours": 72 },
+    { "id": "cctv", "name": "央视新闻", "kind": "json", "url": "https://news.cctv.com/2019/07/gaiban/cmsdatainterface/page/news_1.jsonp", "date_pattern": "\"focus_date\":\"(?<y>20\\d\\d)-(?<m>\\d\\d)-(?<d>\\d\\d) (?<H>\\d\\d):(?<M>\\d\\d)", "tz": "+08:00", "fresh_hours": 48 },
+    { "id": "people", "name": "人民日报", "kind": "page", "url": "http://www.people.com.cn/", "date_pattern": "/n1/(?<y>20\\d\\d)/(?<m>\\d\\d)(?<d>\\d\\d)/", "tz": "+08:00", "fresh_hours": 72 },
+    { "id": "jiji", "name": "時事通信", "kind": "feed", "url": "https://www.jiji.com/rss/ranking.rdf", "fresh_hours": 48 }
+  ]
+}

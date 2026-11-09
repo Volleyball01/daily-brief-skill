@@ -1033,6 +1033,10 @@ try {
     Assert-True ($collectorContent -match '预算安全') "collector-runtime must define budget safety check."
     # JMA warnings: current r8 data, the frozen data/warning/ path retired
     Assert-True ($collectorContent -match 'bosai/warning/data/r8/') "collector-runtime must point JMA warnings at the r8 data."
+    # Scripted locations fall back to search: missing fields (all of them when
+    # every fixed source failed) and an unconfigured warning source.
+    Assert-True ($collectorContent -match '`missing` 的字段（来源全失败时即全部）[^。]*`search_queries`') "collector-runtime must send fields the fixed sources could not fill to the search flow."
+    Assert-True ($collectorContent -match '`not_configured` 按搜索流程') "collector-runtime must search warnings when no warning source is configured."
     Assert-True ($collectorContent -match 'bosai/warning/data/warning/`[^\n]*停更') "collector-runtime must retire the frozen data/warning/ path."
     # New: Pre-verification rough sort
     Assert-True ($collectorContent -match '核验前粗排|pre.verification') "collector-runtime must define pre-verification rough sort."

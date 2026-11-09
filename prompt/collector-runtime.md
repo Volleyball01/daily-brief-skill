@@ -53,16 +53,18 @@ pwsh -NoProfile -File "<skill_root>/scripts/fetch-weather.ps1" -Date <ctx.date>
 
 它只写 `<evidence_dir>/weather-fetch.json`；**`weather.json` 只由你写**。脚本失败（退出码非 0）就走搜索流程，不重试、不修脚本。
 
-读 weather-fetch.json：`scripted=true` 的地点采用 `forecast` 的天气、气温、分时段降水概率（日文译成中文），`missing` 字段打开来源补齐；警报 `active` 写出名称，`none` 写无发布中，`unconfirmed` 按下面的警报规则人工核实一次（见 `note`；`verified=false` 的代码不能直接写进简报），仍取不到写"未能确认"。来源用 `sources`；带伞建议和显著风险由你判断。`scripted=false` 按搜索流程。
+读 weather-fetch.json：`scripted=true` 的地点采用 `forecast` 的天气、气温、分时段降水概率（日文译成中文）；`missing` 的字段（来源全失败时即全部）先开配置的来源页面补齐，仍缺就用该地点的 `search_queries` 按搜索流程补。警报 `active` 写出名称，`none` 写无发布中；`unconfirmed` 按下面的警报规则人工核实一次（见 `note`；`verified=false` 的代码不能直接写进简报），`not_configured` 按搜索流程查一次；仍取不到写"未能确认"。来源用 `sources`；带伞建议和显著风险由你判断。`scripted=false` 按搜索流程。
 
-搜索流程：按 `weather.locations[]` 逐地点采集：使用条目的 `location` / `display_area`、`preferred_source` / `warning_source`、`source_priority` / `search_queries`（`nearby_reference` 只用于搜索定位，不写入简报）。每个地点打开最终来源页面，记录：天气状况、最高/最低气温、**分时段**降水概率、带伞建议、警报/注意报，以及会改变当天行动的显著风险（酷热、强风、雷雨、大的早晚温差）。
+搜索流程：按 `weather.locations[]` 逐地点采集：使用条目的 `location` / `display_area`、`forecast_sources` / `warning_sources` 中的页面（有的话先开）和 `search_queries`（`nearby_reference` 只用于搜索定位，不写入简报）。每个地点打开最终来源页面，记录：天气状况、最高/最低气温、**分时段**降水概率、带伞建议、警报/注意报，以及会改变当天行动的显著风险（酷热、强风、雷雨、大的早晚温差）。
 
-**警报/注意报取数**：看数据的发布/现况时刻，HTTP 200 不等于数据有效；取不到不等于没有警报，此时如实写"未能确认"，并在 collector-status 记录原因与所用来源。`warning_source` 为 JMA 时：
+**警报/注意报取数**：看数据的发布/现况时刻，HTTP 200 不等于数据有效；取不到不等于没有警报，此时如实写"未能确认"，并在 collector-status 记录原因与所用来源。人工核实 JMA 警报时：
 - 旧路径 `bosai/warning/data/warning/`（含 `map.json`）自 2026-05 下旬起停更，不要使用；JMA 没有市町村级的 JSON 文件，不要猜 URL；JMA 警报网页靠 JS 渲染，无法直接读取。
 - 现行数据：`https://www.jma.go.jp/bosai/warning/data/r8/{府県コード}.json`（如大阪 `270000`）。它是一个数组，每个 `dataTypeCode` 只保留一份最新报告，不按时间排序。逐份在 `warning.class20Items` 中按 7 位市町村码（如八尾 `2721200`）汇总 `status` 为 `発表`/`継続` 的 kinds；`解除` 或 `発表警報・注意報はなし` 表示该类当前没有。某份报告日期较旧只说明该类近期没有新发布，不代表数据过时。
-- code 含义不确定时，以 tenki.jp 市町村警报页上的名称为准；r8 请求失败或无法解析时，改用 tenki.jp 市町村警报页（`https://tenki.jp/bousai/warn/…/{7 位码}/`），并记录降级原因。
+- code 含义不确定时，以 tenki.jp 市町村警报页（`tenki_warning` 来源）的名称为准；r8 失败时改用该页，并记录降级原因。
 
 ## 5. 新闻
+
+先检测来源：`pwsh -NoProfile -File "<skill_root>/scripts/check-news-sources.ps1"`。输出 `try last` 列出的来源（连续失效）核实时放到最后尝试，其余照常；它只调整尝试顺序，不跳过任何核实。脚本失败就忽略。
 
 目标约 `news.count_target` 条已核验重要新闻，最多 `news.count_max` 条。**下限**：`news.allow_fewer_if_unverified` 为 true 时是 `news.count_min`，否则是 `news.count_target`。介于下限与目标之间是合法但降级的结果——少而可靠优于多而不确定，不为凑数降低核验标准。低于下限的日报不可发送：先用剩余预算补找（`candidate_pool_insufficient` 补搜、替换失败来源）；仍不足时如实写入已核验条目，collector-status 的 `stop_reason` 记 `below_count_min`，Writer 会据此升级 Stage 3。每条按 research policy 核验并记录 schema 要求的字段与 `why_it_matters`。
 

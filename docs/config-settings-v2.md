@@ -26,16 +26,33 @@ remain exclusively in `runtime.local.json`.
   fallback. If both lists are empty, a run may produce legal `null`; disabled
   Deep Reading performs neither topic search nor fallback. Defaults are never
   silently restored.
-- Weather queries and nearby references belong to the active Profile only.
-  Each location retains at least one query. Preferred source, warning source
-  and source priority are displayed; changing source/location structure goes
-  through an Agent request.
+- The current environment (偏好设置 → 当前环境与天气) edits Profile fields
+  only: display name, timezone (IANA; `validator_timezone_id` is derived by
+  the server through `/api/timezone`) and weather locations (add, remove,
+  reorder; the `self` location stays). Each location edits its place, display
+  name, latitude/longitude, nearby references, fixed sources and search
+  queries. Each location retains at least one query; with fixed sources the
+  queries sit under 高级 and are used only when every fixed source fails.
 - Fixed weather sources (optional, per location): `forecast_sources[]`
   (`tenki_forecast` with `url`, `open_meteo` using the location's
   latitude/longitude) and `warning_sources[]` (`jma_warning` with `office` and
   7-digit `area`, `tenki_warning` with `url`), each list in order.
   `scripts/fetch-weather.ps1` fetches them for the Collector; locations
-  without fixed sources keep the search flow.
+  without fixed sources keep the search flow. The window edits both lists;
+  each row has a 测试 button (`/api/weather-source-test`) that fetches the
+  source once through the same code (`scripts/lib/weather-sources.ps1`): the
+  request address is built from the type (tenki path pattern, JMA codes,
+  coordinates), only the type's fixed host is accepted (redirects are followed
+  only within that host, never requested elsewhere; bodies are capped at 5 MB
+  while reading), nothing is saved. A
+  failed test does not block saving.
+- Environments (日常设置 → 当前环境): 新建 copies the active snapshot (or
+  starts from it with a new timezone and one location), 删除 removes
+  `config/profiles/<id>/`. The id is `[a-z0-9-]` and cannot change. The active
+  and the last environment cannot be deleted. Guards as for a save (run
+  window, external changes including the list of environment folders); the
+  change is validated on a staged copy of `config/`, applied, validated again
+  and undone on failure. No backup copy is kept; Git history is the record.
 
 ## Recap, knowledge and archive
 
@@ -97,7 +114,8 @@ Writer/Sender are required for staged mode; Supervisor and Recovery are
 recommended optional safeguards.
 
 All writes retain the existing SHA guard, run-window protection, staged
-validation, backup, byte readback and rollback. Settings does not send email
+validation, byte readback and rollback (from the original bytes in memory; no
+backup copy is kept, Git is the history). Settings does not send email
 or modify tasks. Automated tests cover deterministic code and static Agent
 contracts; live Agent adherence and real scheduler configuration require
 separate manual acceptance and production adoption. Neither is performed by

@@ -98,7 +98,10 @@ try {
     Assert-True (@($rules.profile_paths) -join "," -eq "profile,timezone,validator_timezone_id,weather.locations") "profile_paths must match SKILL.md Profile Switching (profile.*, timezone, validator_timezone_id, weather.locations[])."
     foreach ($f in @("index.html", "app.js", "app.css", "engine.js")) {
         $src = [IO.File]::ReadAllText((Join-Path $settingsDir $f), $utf8NoBom)
-        Assert-True (-not ($src -match 'https?://|//cdn|@import')) "scripts/settings/$f must not load anything from the network."
+        # Address strings are allowed as config values (tenki.jp source prefixes);
+        # anything that would make the page load from the network is not.
+        Assert-True (-not ($src -match '(src|href|action)\s*=\s*["'']?https?://|(fetch|import)\s*\(\s*["''`]https?://|url\(\s*["'']?https?://|//cdn|@import|<script[^>]+https?://')) "scripts/settings/$f must not load anything from the network."
+        if ($f -ne "app.js") { Assert-True (-not ($src -match 'https?://')) "scripts/settings/$f must not contain network addresses." }
     }
     $index = [IO.File]::ReadAllText((Join-Path $settingsDir "index.html"), $utf8NoBom)
     foreach ($ref in @([regex]::Matches($index, '(?:src|href)="([^"]+)"') | ForEach-Object { $_.Groups[1].Value })) {
@@ -106,7 +109,7 @@ try {
     }
     $serverSrc = [IO.File]::ReadAllText((Join-Path $settingsDir "settings-server.ps1"), $utf8NoBom)
     Assert-True ($serverSrc -match '\[Net\.IPAddress\]::Loopback') "settings server must listen on loopback only."
-    Assert-True ($serverSrc -match '\.backup' -and $serverSrc -match 'switch-profile\.ps1' -and $serverSrc -match 'validate-config\.ps1') "settings server must back up into config/.backup/, switch through switch-profile.ps1 and validate with validate-config.ps1."
+    Assert-True ($serverSrc -notmatch '\.backup' -and $serverSrc -match 'switch-profile\.ps1' -and $serverSrc -match 'validate-config\.ps1') "settings server keeps no config/.backup/ copies, switches through switch-profile.ps1 and validates with validate-config.ps1."
     $launcher = Join-Path $repoRoot "Daily Brief 设置.cmd"
     Assert-True (Test-Path -LiteralPath $launcher -PathType Leaf) "project-level launcher 'Daily Brief 设置.cmd' must exist."
     Assert-True ([IO.File]::ReadAllText($launcher, $utf8NoBom) -match 'scripts\\settings\\settings-server\.ps1') "launcher must start scripts/settings/settings-server.ps1."
@@ -116,9 +119,6 @@ try {
     Assert-True ($appSrc -match '\$\("#btn-save"\)\.disabled = actionsBlocked\(\)' -and $appSrc -match 'disabled: actionsBlocked\(\), onclick: \(\) => onSwitch') "save button and profile switch buttons must be disabled by actionsBlocked()."
     Write-Output "PASS: settings window static contract"
 
-    $ignored = & git -C $repoRoot check-ignore "config/.backup/2026-10-01-120000/daily-brief.config.json.2026-10-01-120000.bak" 2>$null
-    Assert-True ($LASTEXITCODE -eq 0 -and $ignored) "config/.backup/ must be gitignored."
-    Write-Output "PASS: backups are gitignored"
 
     # ---------------------------------------------------------------
     # Real repository config passes

@@ -14,13 +14,20 @@
        match what the window loaded, otherwise nothing is written;
     2. the proposed files are staged in a temp copy of config/ and must pass
        scripts/validate-config.ps1 (rules + canonical/snapshot consistency);
-    3. each file about to change is backed up to
-       config/.backup/<yyyy-MM-dd-HHmmss>/<rel>.<yyyy-MM-dd-HHmmss>.bak;
-    4. files are written, read back byte-for-byte and the real config/ is
-       validated again; any failure restores every file from the backup.
+    3. files are written, read back byte-for-byte and the real config/ is
+       validated again; any failure puts every file back from the original
+       bytes held in memory. No backup copy is kept; Git is the history.
   Profile switching is delegated to scripts/switch-profile.ps1 (its own
-  validate / backup / replace / verify / rollback), after a pre-check that
+  validate / replace / verify / rollback; its temporary copy is removed
+  after the switch), after a pre-check that
   the canonicals still match their snapshot so a switch cannot drop edits.
+  Creating or deleting an environment (config/profiles/<id>/) uses the same
+  guards, validates a staged copy of config/, applies the change, validates
+  again and undoes it on failure; no backup copy is kept (Git is the record).
+  Two read-only helpers reach the network: the weather source 测试 button
+  (fixed hosts only, lib/weather-sources.ps1) and the news source check
+  (scripts/check-news-sources.ps1 -NoWrite). The stored source results in
+  <status>/source-health.json are only read.
 
   Nothing outside config/ is written, except the window's own machine-local
   preferences (browser, where it opens, last position) in
@@ -98,6 +105,7 @@ $Switcher = Join-Path $ScriptsDir "switch-profile.ps1"
 . (Join-Path (Join-Path $ScriptsDir "lib") "runtime-paths.ps1")
 . (Join-Path (Join-Path $ScriptsDir "lib") "machine-context.ps1")
 . (Join-Path (Join-Path $ScriptsDir "lib") "settings-window.ps1")
+. (Join-Path (Join-Path $ScriptsDir "lib") "weather-sources.ps1")
 # Validation, runtime resolution and the Doctor run in this process
 # (Issue #58): same scripts and contracts as their CLIs, without a pwsh start
 # per call, and validation results are reused while config/ is unchanged
@@ -139,7 +147,6 @@ catch {
 }
 $CanonicalNames = @($Rules.files.Keys | Sort-Object)
 $ProfilesRoot = Join-Path $ConfigRoot "profiles"
-$BackupRoot = Join-Path $ConfigRoot ".backup"
 
 # ---------------------------------------------------------------
 # Config files
@@ -265,6 +272,7 @@ function Get-State {
         ok        = $true
         workspace = (Split-Path -Leaf (Split-Path -Parent $ConfigRoot))
         canonical = $CanonicalNames
+        dirs      = @(Get-ProfileDirs)
         files     = $files
         runWindow = (Get-RunWindow)
     }))
@@ -307,17 +315,10 @@ function Get-Health {
     $git = $null
     if (Get-Command git -ErrorAction SilentlyContinue) {
         $lines = @(& git -C $ConfigRoot status --porcelain -- . 2>$null)
-        if ($LASTEXITCODE -eq 0) { $git = [ordered]@{ changedFiles = @($lines | Where-Object { $_ -and $_ -notmatch '\.backup/' }).Count } }
+        if ($LASTEXITCODE -eq 0) { $git = [ordered]@{ changedFiles = @($lines | Where-Object { $_ }).Count } }
     }
 
-    $backups = [ordered]@{ count = 0; latest = "" }
-    if (Test-Path -LiteralPath $BackupRoot -PathType Container) {
-        $dirs = @(Get-ChildItem -LiteralPath $BackupRoot -Directory | Sort-Object Name)
-        $backups.count = $dirs.Count
-        if ($dirs.Count) { $backups.latest = $dirs[-1].Name }
-    }
-
-    return (New-Result 200 ([ordered]@{ ok = $true; config = $config; runtime = $runtime; git = $git; backups = $backups }))
+    return (New-Result 200 ([ordered]@{ ok = $true; config = $config; runtime = $runtime; git = $git }))
 }
 
 # Structured Environment Doctor report (scripts/doctor.ps1, schema
@@ -382,31 +383,16 @@ function Invoke-Save {
         return (New-Result 422 ([ordered]@{ ok = $false; code = "invalid"; message = "修改后的配置没有通过校验，已停止保存，磁盘上的文件没有任何变化。"; issues = $pre.issues }))
     }
 
-    # 2. Backup.
-    $stamp = (Get-Date).ToString("yyyy-MM-dd-HHmmss")
-    $backupDir = Join-Path $BackupRoot $stamp
-    $n = 2
-    while (Test-Path -LiteralPath $backupDir) { $backupDir = Join-Path $BackupRoot "$stamp-$n"; $n++ }
-    $backupRel = ".backup/" + (Split-Path -Leaf $backupDir)
-    $backups = @{}
-    foreach ($rel in $writes.Keys) {
-        $src = Get-FullPath $ConfigRoot $rel
-        $dst = Get-FullPath $backupDir "$rel.$stamp.bak"
-        New-Item -ItemType Directory -Path (Split-Path -Parent $dst) -Force | Out-Null
-        Copy-Item -LiteralPath $src -Destination $dst
-        if ((Get-Sha256 ([IO.File]::ReadAllBytes($dst))) -ne (Get-Sha256 ([IO.File]::ReadAllBytes($src)))) {
-            return (New-Result 500 ([ordered]@{ ok = $false; code = "backup_failed"; message = "备份校验失败，已停止保存，配置没有任何变化。" }))
-        }
-        $backups[$rel] = $dst
-    }
-
-    # 3. Write, read back, validate; restore everything on any failure.
+    # 2. Write, read back, validate. The original bytes are kept in memory
+    # only: on any failure every written file is put back from them. No
+    # backup copy is kept (Git is the history).
+    $oldBytes = @{}
+    foreach ($rel in $writes.Keys) { $oldBytes[$rel] = [IO.File]::ReadAllBytes((Get-FullPath $ConfigRoot $rel)) }
     $written = [System.Collections.Generic.List[string]]::new()
     try {
-        $i = 0
         foreach ($rel in $writes.Keys) {
             $target = Get-FullPath $ConfigRoot $rel
-            $tmp = Join-Path $backupDir (".write-" + $i + ".tmp"); $i++
+            $tmp = "$target.saving-$PID.tmp"
             [IO.File]::WriteAllBytes($tmp, $newBytes[$rel])
             Move-Item -LiteralPath $tmp -Destination $target -Force
             $written.Add($rel)
@@ -418,19 +404,20 @@ function Invoke-Save {
     catch {
         $reason = $_.Exception.Message
         $restored = $true
-        foreach ($rel in $written) {
+        foreach ($rel in $writes.Keys) {
+            $target = Get-FullPath $ConfigRoot $rel
+            Remove-Item -LiteralPath "$target.saving-$PID.tmp" -Force -ErrorAction SilentlyContinue
+            if (-not $written.Contains($rel)) { continue }
             try {
-                Copy-Item -LiteralPath $backups[$rel] -Destination (Get-FullPath $ConfigRoot $rel) -Force
-                if ((Get-Sha256 ([IO.File]::ReadAllBytes((Get-FullPath $ConfigRoot $rel)))) -ne (Get-Sha256 ([IO.File]::ReadAllBytes($backups[$rel])))) { $restored = $false }
+                [IO.File]::WriteAllBytes($target, $oldBytes[$rel])
+                if ((Get-Sha256 ([IO.File]::ReadAllBytes($target))) -ne (Get-Sha256 $oldBytes[$rel])) { $restored = $false }
             }
             catch { $restored = $false }
         }
-        Get-ChildItem -LiteralPath $backupDir -Filter ".write-*.tmp" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
-        $msg = if ($restored) { "保存失败，已自动恢复到保存前的状态。原因：$reason" } else { "保存失败，且自动恢复不完整。请从 config/$backupRel 手动恢复，或让 Agent 协助。原因：$reason" }
-        return (New-Result 500 ([ordered]@{ ok = $false; code = $(if ($restored) { "rolled_back" } else { "rollback_failed" }); message = $msg; backup = $backupRel }))
+        $msg = if ($restored) { "保存失败，已自动恢复到保存前的状态。原因：$reason" } else { "保存失败，且自动恢复不完整。请让 Agent 用 Git 恢复 config/。原因：$reason" }
+        return (New-Result 500 ([ordered]@{ ok = $false; code = $(if ($restored) { "rolled_back" } else { "rollback_failed" }); message = $msg }))
     }
-
-    return (New-Result 200 ([ordered]@{ ok = $true; backup = $backupRel; files = @($writes.Keys) }))
+    return (New-Result 200 ([ordered]@{ ok = $true; files = @($writes.Keys) }))
 }
 
 function Invoke-Switch {
@@ -469,6 +456,189 @@ function Invoke-Switch {
     return (New-Result 200 ([ordered]@{ ok = $true; profile = $target; output = $out }))
 }
 
+# ---------------------------------------------------------------
+# Environments: timezone lookup, create, delete
+# ---------------------------------------------------------------
+
+# POST /api/timezone {iana}: the Windows zone id validate-config needs
+# (validator_timezone_id) for an IANA zone.
+function Get-TimezoneMapping {
+    param($Req)
+    $iana = [string]$Req.iana
+    $win = $null
+    try { $null = [TimeZoneInfo]::FindSystemTimeZoneById($iana) } catch { return (New-Result 400 ([ordered]@{ ok = $false; message = "不认识这个时区：$iana。请填 IANA 时区名，如 Asia/Tokyo。" })) }
+    if (-not [TimeZoneInfo]::TryConvertIanaIdToWindowsId($iana, [ref]$win)) { return (New-Result 400 ([ordered]@{ ok = $false; message = "时区 $iana 找不到对应的 Windows 时区。" })) }
+    return (New-Result 200 ([ordered]@{ ok = $true; iana = $iana; windows = $win }))
+}
+
+function Get-ProfileDirs {
+    if (-not (Test-Path -LiteralPath $ProfilesRoot -PathType Container)) { return @() }
+    return @(Get-ChildItem -LiteralPath $ProfilesRoot -Directory | Where-Object { -not $_.Name.StartsWith(".") } | Sort-Object Name | ForEach-Object Name)
+}
+
+# Same guards as a save (run window, external changes: files and the list of
+# environment folders), then: staged copy of config/ with the change must pass
+# validate-config, the change is applied, config/ is validated again and the
+# change is undone on any failure. Git history is the record; no backup copy
+# is kept.
+function Invoke-ProfileChange {
+    param($Req, [string]$Op)
+    $id = [string]$Req.id
+    if ($id -cnotmatch '^[a-z0-9][a-z0-9-]*$') { return (New-Result 400 ([ordered]@{ ok = $false; code = "bad_request"; message = "环境 ID 只能用小写字母、数字和连字符，并以字母或数字开头。" })) }
+    $dir = Join-Path $ProfilesRoot $id
+    if ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($dir)) -ne [IO.Path]::GetFullPath($ProfilesRoot).TrimEnd('\', '/')) { return (New-Result 400 ([ordered]@{ ok = $false; code = "bad_request"; message = "环境路径不合法。" })) }
+    $blocked = Test-RunWindowBlocked; if ($blocked) { return $blocked }
+    $changed = Test-Base $Req.base
+    $dirsNow = Get-ProfileDirs
+    if ($null -eq $Req.dirs -or ((@($Req.dirs) | Sort-Object) -join '|') -ne ($dirsNow -join '|')) { $changed.Add("profiles/") }
+    if ($changed.Count) { return (New-Result 409 ([ordered]@{ ok = $false; code = "changed"; message = "配置文件在别处被修改过（$($changed -join '、')）。已停止，请重新载入。"; files = $changed })) }
+    $pre = Invoke-Validator $ConfigRoot
+    if (-not $pre.ok) { return (New-Result 422 ([ordered]@{ ok = $false; code = "unhealthy"; message = "当前配置没有通过一致性检查，已停止。请先修复（见「工程状态」）。"; issues = $pre.issues })) }
+    $active = [string](Get-ActiveSettings).profile.id
+
+    $newBytes = @{}
+    if ($Op -eq "create") {
+        if ($dirsNow -contains $id -or (Test-Path -LiteralPath $dir)) { return (New-Result 409 ([ordered]@{ ok = $false; code = "exists"; message = "已经有 ID 为 $id 的环境。" })) }
+        if ($Req.files -isnot [System.Collections.IDictionary]) { return (New-Result 400 ([ordered]@{ ok = $false; code = "bad_request"; message = "缺少新环境的配置。" })) }
+        foreach ($name in $CanonicalNames) {
+            $text = $Req.files[$name]
+            if ($text -isnot [string]) { return (New-Result 400 ([ordered]@{ ok = $false; code = "bad_request"; message = "缺少新环境的 $name。" })) }
+            try { $v = $text | ConvertFrom-Json -AsHashtable } catch { return (New-Result 400 ([ordered]@{ ok = $false; code = "bad_request"; message = "新环境的 $name 不是合法 JSON。" })) }
+            if ($name -eq $CanonicalNames[0] -and [string]$v.profile.id -cne $id) { return (New-Result 400 ([ordered]@{ ok = $false; code = "bad_request"; message = "新环境配置里的 profile.id 必须是 $id。" })) }
+            $newBytes[$name] = $Utf8NoBom.GetBytes($text)
+        }
+    }
+    else {
+        if ($dirsNow -notcontains $id) { return (New-Result 400 ([ordered]@{ ok = $false; code = "bad_request"; message = "没有这个环境：$id" })) }
+        if ($id -eq $active) { return (New-Result 400 ([ordered]@{ ok = $false; code = "active"; message = "不能删除正在使用的环境。请先切换到其他环境。" })) }
+        if ($dirsNow.Count -le 1) { return (New-Result 400 ([ordered]@{ ok = $false; code = "last"; message = "不能删除最后一个环境。" })) }
+    }
+
+    # 1. Stage + validate.
+    $stage = Join-Path ([IO.Path]::GetTempPath()) ("daily-brief-settings-" + [guid]::NewGuid().ToString("N"))
+    try {
+        foreach ($rel in Get-ConfigFileList) {
+            if ($Op -eq "delete" -and $rel.StartsWith("profiles/$id/")) { continue }
+            $dst = Get-FullPath $stage $rel
+            New-Item -ItemType Directory -Path (Split-Path -Parent $dst) -Force | Out-Null
+            Copy-Item -LiteralPath (Get-FullPath $ConfigRoot $rel) -Destination $dst
+        }
+        if ($Op -eq "create") {
+            New-Item -ItemType Directory -Path (Join-Path (Join-Path $stage "profiles") $id) -Force | Out-Null
+            foreach ($name in $newBytes.Keys) { [IO.File]::WriteAllBytes((Get-FullPath $stage "profiles/$id/$name"), $newBytes[$name]) }
+        }
+        $staged = Invoke-Validator $stage
+    }
+    finally { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
+    if (-not $staged.ok) { return (New-Result 422 ([ordered]@{ ok = $false; code = "invalid"; message = "改动后的配置没有通过校验，已停止，磁盘上没有任何变化。"; issues = $staged.issues })) }
+
+    # 2. Apply, validate, undo on failure.
+    $hold = Join-Path $ProfilesRoot (".removing-$id-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
+    try {
+        if ($Op -eq "create") {
+            New-Item -ItemType Directory -Path $dir | Out-Null
+            foreach ($name in $newBytes.Keys) {
+                $target = Join-Path $dir $name
+                [IO.File]::WriteAllBytes($target, $newBytes[$name])
+                if ((Get-Sha256 ([IO.File]::ReadAllBytes($target))) -ne (Get-Sha256 $newBytes[$name])) { throw "回读 profiles/$id/$name 与预期不一致。" }
+            }
+        }
+        else { Move-Item -LiteralPath $dir -Destination $hold }
+        if ($env:DAILY_BRIEF_TEST_PROFILE_FAIL_AFTER_APPLY) { throw "test: simulated failure after apply" }
+        $post = Invoke-Validator $ConfigRoot
+        if (-not $post.ok) { throw "改动后校验未通过：$($post.issues -join ' | ')" }
+        if ($Op -eq "delete") { Remove-Item -LiteralPath $hold -Recurse -Force }
+    }
+    catch {
+        $reason = $_.Exception.Message
+        $undone = $true
+        try {
+            if ($Op -eq "create") { if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force } }
+            elseif (Test-Path -LiteralPath $hold) { Move-Item -LiteralPath $hold -Destination $dir }
+        }
+        catch { $undone = $false }
+        if ($undone -and -not (Invoke-Validator $ConfigRoot).ok) { $undone = $false }
+        $msg = if ($undone) { "没有完成，已撤销改动。原因：$reason" } else { "没有完成，且撤销不完整，请让 Agent 用 Git 恢复 config/profiles/。原因：$reason" }
+        return (New-Result 500 ([ordered]@{ ok = $false; code = $(if ($undone) { "rolled_back" } else { "rollback_failed" }); message = $msg }))
+    }
+    return (New-Result 200 ([ordered]@{ ok = $true; op = $Op; id = $id }))
+}
+# ---------------------------------------------------------------
+# Source availability (工程状态 → 来源可用性)
+# ---------------------------------------------------------------
+
+# ConvertFrom-Json turns ISO strings into DateTime; send them back as text.
+function ConvertTo-IsoText($Value) { if ($Value -is [datetime]) { return $Value.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }; return $Value }
+
+# GET /api/source-health: the last results the daily run stored in
+# <status>/source-health.json (news and weather sources). Read-only.
+function Get-SourceHealth {
+    $path = $null
+    try { $path = Join-Path (Resolve-DailyBriefRuntime -Stage collector).status.root 'source-health.json' }
+    catch { return (New-Result 200 ([ordered]@{ ok = $true; available = $false; message = "看不到本机运行配置，读不到每天运行时记录的结果。可以点「立即检查」。" })) }
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return (New-Result 200 ([ordered]@{ ok = $true; available = $false; message = "还没有记录：每天采集开始前会检查一次。" })) }
+    try { $h = [IO.File]::ReadAllText($path, $Utf8NoBom) | ConvertFrom-Json -AsHashtable }
+    catch { return (New-Result 200 ([ordered]@{ ok = $true; available = $false; message = "记录文件无法读取：$($_.Exception.Message)" })) }
+    $entries = @(foreach ($k in ($h.Keys | Sort-Object)) {
+            $e = $h[$k]
+            $kind = if ($k.StartsWith('news:')) { 'news' } else { 'weather' }
+            [ordered]@{ key = $k; kind = $kind; name = if ($e.name) { $e.name } else { $k }; state = $e.state; detail = $e.detail; data_time = (ConvertTo-IsoText $e.data_time); checked_at = (ConvertTo-IsoText $e.last_checked); degraded_until = (ConvertTo-IsoText $e.degraded_until) }
+        })
+    return (New-Result 200 ([ordered]@{ ok = $true; available = $true; entries = $entries }))
+}
+
+# POST /api/source-health/check: check the news sources
+# (scripts/check-news-sources.ps1 -NoWrite) and every fixed weather source of
+# the current environment (Invoke-WsSource, as the 测试 button) now. Nothing
+# is stored.
+function Invoke-SourceHealthCheck {
+    $script = Join-Path $ScriptsDir "check-news-sources.ps1"
+    # The result comes back through a UTF-8 file: console output would be
+    # decoded with the console code page (GBK on a Chinese Windows console).
+    $file = Join-Path ([IO.Path]::GetTempPath()) ("daily-brief-news-check-" + [guid]::NewGuid().ToString("N") + ".json")
+    try {
+        $out = @(& pwsh -NoProfile -File $script -ConfigPath (Join-Path $ConfigRoot $CanonicalNames[0]) -NoWrite -Json -OutFile $file 2>&1 | ForEach-Object { [string]$_ })
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $file)) { return (New-Result 500 ([ordered]@{ ok = $false; message = "检查没有完成：$($out -join ' ')" })) }
+        try { $r = [IO.File]::ReadAllText($file, $Utf8NoBom) | ConvertFrom-Json -AsHashtable } catch { return (New-Result 500 ([ordered]@{ ok = $false; message = "检查结果无法读取：$($_.Exception.Message)" })) }
+    }
+    finally { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
+    $sources = [System.Collections.Generic.List[object]]::new()
+    foreach ($s in $r.sources) { $s.kind = "news"; $s.data_time = ConvertTo-IsoText $s.data_time; $s.checked_at = ConvertTo-IsoText $s.checked_at; $sources.Add($s) }
+
+    $cfg = Get-ActiveSettings
+    try { $today = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, [string]$cfg.validator_timezone_id).ToString("yyyy-MM-dd") }
+    catch { $today = [DateTime]::UtcNow.ToString("yyyy-MM-dd") }
+    $typeName = @{ tenki_forecast = "tenki.jp 预报"; open_meteo = "Open-Meteo 预报"; jma_warning = "气象厅 JMA 警报"; tenki_warning = "tenki.jp 警报" }
+    foreach ($loc in @($cfg.weather.locations)) {
+        foreach ($src in @(@($loc.forecast_sources) + @($loc.warning_sources) | Where-Object { $_ })) {
+            $a = Invoke-WsSource $src $loc $today ([string]$cfg.timezone) 10
+            $detail = @((Get-WsSummary $a), $a.detail | Where-Object { $_ }) -join " · "
+            $sources.Add([ordered]@{ kind = "weather"; name = "$($loc.display_area) · $(if ($typeName[[string]$src.type]) { $typeName[[string]$src.type] } else { $src.type })"; state = $a.state; detail = $detail; data_time = $a.data_time; checked_at = (ConvertTo-IsoText $r.checked_at) })
+        }
+    }
+    return (New-Result 200 ([ordered]@{ ok = $true; checked_at = (ConvertTo-IsoText $r.checked_at); sources = @($sources) }))
+}
+# POST /api/weather-source-test {source, location:{latitude, longitude}}:
+# fetch one weather source once, the way scripts/fetch-weather.ps1 would today
+# (same fixed addresses and adapters, lib/weather-sources.ps1). Read-only:
+# nothing is saved, the health memory is not touched.
+function Invoke-WeatherSourceTest {
+    param($Req)
+    $src = $Req.source
+    if ($src -isnot [System.Collections.IDictionary] -or [string]::IsNullOrWhiteSpace([string]$src.type)) {
+        return (New-Result 400 ([ordered]@{ ok = $false; code = "bad_request"; message = "缺少要测试的来源。" }))
+    }
+    $loc = if ($Req.location -is [System.Collections.IDictionary]) { $Req.location } else { @{} }
+    $cfg = Get-ActiveSettings
+    $zone = [string]$cfg.timezone
+    try { $today = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, [string]$cfg.validator_timezone_id).ToString("yyyy-MM-dd") }
+    catch { $today = [DateTime]::UtcNow.ToString("yyyy-MM-dd") }
+    $a = Invoke-WsSource $src $loc $today $zone 10
+    $result = [ordered]@{ date = $today; url = $a.url }
+    foreach ($k in 'state', 'request', 'parse', 'valid', 'timely', 'detail', 'data_time') { $result[$k] = $a[$k] }
+    $result.summary = Get-WsSummary $a
+    return (New-Result 200 ([ordered]@{ ok = $true; result = $result }))
+}
 # ---------------------------------------------------------------
 # Minimal HTTP/1.1 over TcpListener (loopback only, Connection: close)
 # ---------------------------------------------------------------
@@ -675,6 +845,12 @@ try {
                         "GET /api/doctor" { Get-Doctor }
                         "POST /api/save" { Invoke-Save $body }
                         "POST /api/switch-profile" { Invoke-Switch $body }
+                        "POST /api/weather-source-test" { Invoke-WeatherSourceTest $body }
+                        "POST /api/timezone" { Get-TimezoneMapping $body }
+                        "GET /api/source-health" { Get-SourceHealth }
+                        "POST /api/source-health/check" { Invoke-SourceHealthCheck }
+                        "POST /api/profile/create" { Invoke-ProfileChange $body "create" }
+                        "POST /api/profile/delete" { Invoke-ProfileChange $body "delete" }
                         "GET /api/window" { New-Result 200 ([ordered]@{ ok = $true; prefs = (Get-WindowPrefs) }) }
                         "POST /api/window" { Invoke-WindowPrefs $body }
                         "POST /api/ping" { New-Result 200 @{ ok = $true } }

@@ -61,7 +61,6 @@ $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 
 $DegradeHours = 24
 $FailuresToDemote = 2
-$UserAgent = 'daily-brief-skill/1 (weather fetch)'
 
 function Stop-WithError([string]$Message) { Write-Output "RUNTIME_CONFIG_ERROR: $Message"; exit 2 }
 
@@ -118,70 +117,16 @@ function Update-Health([string]$Key, $Attempt) {
 }
 
 # ---------------------------------------------------------------- fetching
-function Invoke-WsFetch {
-    param([string]$Type, [string]$Url)
-    $seam = $env:DAILY_BRIEF_TEST_WEATHER_SOURCES
-    if ($seam) {
-        [IO.File]::AppendAllText((Join-Path $seam 'requests.log'), "$Type $Url`n")
-        $body = Join-Path $seam "$Type.body"
-        if (-not (Test-Path -LiteralPath $body -PathType Leaf)) { return @{ ok = $false; status = 0; error = 'simulated network failure' } }
-        $statusFile = Join-Path $seam "$Type.status"
-        $status = if (Test-Path -LiteralPath $statusFile) { [int](Get-Content -LiteralPath $statusFile -Raw).Trim() } else { 200 }
-        return @{ ok = ($status -eq 200); status = $status; text = [IO.File]::ReadAllText($body, $Utf8NoBom); error = "HTTP $status" }
-    }
-    try {
-        $resp = Invoke-WebRequest -Uri $Url -TimeoutSec 15 -MaximumRedirection 3 -UserAgent $UserAgent -SkipHttpErrorCheck
-        $status = [int]$resp.StatusCode
-        return @{ ok = ($status -eq 200); status = $status; text = [string]$resp.Content; error = "HTTP $status" }
-    }
-    catch { return @{ ok = $false; status = 0; error = $_.Exception.Message } }
-}
-
-function Get-SourceKey($Src, $Loc) {
-    switch ([string]$Src.type) {
-        'jma_warning' { return "jma_warning:$($Src.office)/$($Src.area)" }
-        'open_meteo' { return [string]::Format([cultureinfo]::InvariantCulture, 'open_meteo:{0},{1}', $Loc.latitude, $Loc.longitude) }
-        default { return "$($Src.type):$($Src.url)" }
-    }
-}
-
-# Fetch + adapt one source. Returns the attempt record.
+# Fixed addresses, fetching and adapters: Invoke-WsSource (lib/weather-sources.ps1).
 function Invoke-Source($Src, $Loc) {
-    $type = [string]$Src.type
-    $key = Get-SourceKey $Src $Loc
-    $attempt = [ordered]@{ source = $key; type = $type; url = $null; degraded_before = (Test-Degraded $key) }
-    $url = switch ($type) {
-        'tenki_forecast' { [string]$Src.url }
-        'tenki_warning' { [string]$Src.url }
-        'jma_warning' { if ($Src.office -and $Src.area) { "https://www.jma.go.jp/bosai/warning/data/r8/$($Src.office).json" } }
-        'open_meteo' { if ($null -ne $Loc.latitude -and $null -ne $Loc.longitude) { Get-OpenMeteoForecastUrl ([double]$Loc.latitude) ([double]$Loc.longitude) ([string]$config.timezone) } }
-    }
-    $attempt.url = $url
-    if (-not $url) {
-        $r = New-WsResult; $r.request = 'skip'; $r.state = 'failed'; $r.detail = "来源配置不完整（$type 缺少 url、office/area 或地点经纬度）。"
-    }
-    else {
-        $resp = Invoke-WsFetch $type $url
-        if (-not $resp.ok) {
-            $r = New-WsResult; $r.request = 'fail'; $r.detail = "请求失败：$($resp.error)"
-            $r.state = if ($resp.status -in 404, 410) { 'failed' } else { 'unconfirmed' }
-        }
-        else {
-            $r = switch ($type) {
-                'tenki_forecast' { ConvertFrom-TenkiForecast $resp.text $Date }
-                'open_meteo' { ConvertFrom-OpenMeteoForecast $resp.text $Date }
-                'jma_warning' { ConvertFrom-JmaWarningR8 $resp.text ([string]$Src.area) $Date }
-                'tenki_warning' { ConvertFrom-TenkiWarning $resp.text $Date }
-                default { $x = New-WsResult; $x.parse = 'fail'; $x.detail = "未知的来源类型 $type。"; Complete-WsResult $x }
-            }
-        }
-    }
-    foreach ($k in 'request', 'parse', 'valid', 'timely', 'state', 'detail', 'data_time') { $attempt[$k] = $r[$k] }
-    $attempt.data = $r.data
+    $key = Get-WsSourceKey $Src $Loc
+    $degraded = Test-Degraded $key
+    $a = Invoke-WsSource $Src $Loc $Date ([string]$config.timezone)
+    $attempt = [ordered]@{ source = $a.source; type = $a.type; url = $a.url; degraded_before = $degraded }
+    foreach ($k in 'request', 'parse', 'valid', 'timely', 'state', 'detail', 'data_time', 'data') { $attempt[$k] = $a[$k] }
     Update-Health $key $attempt
     return $attempt
 }
-
 function Get-SourceName([string]$Type) {
     switch ($Type) {
         'tenki_forecast' { 'tenki.jp' }
@@ -189,22 +134,6 @@ function Get-SourceName([string]$Type) {
         'jma_warning' { '気象庁 警報・注意報' }
         'open_meteo' { 'Open-Meteo（模型预报）' }
         default { $Type }
-    }
-}
-
-function Get-FactValue($Value, [string]$Unit = '') { if ($null -eq $Value) { return '—' }; return "$Value$Unit" }
-
-# What one warning source says, without turning doubt into "none".
-function Get-WarningFact($Data) {
-    $names = @($Data.items | ForEach-Object { if ($_.verified -eq $false) { "$($_.name)（代码未核实）" } else { $_.name } })
-    $partial = if ($Data.coverage -eq 'partial') { '；部分报告读取失败，可能不完整' } else { '' }
-    switch ($Data.status) {
-        'active' { return ($names -join '、') + $partial }
-        'none' { return 'なし' }
-        default {
-            if ($names.Count) { return "未能确认（读到：$($names -join '、')$partial）" }
-            return "未能确认$(if ($partial) { "（$($partial.TrimStart('；'))）" })"
-        }
     }
 }
 
@@ -231,7 +160,7 @@ foreach ($loc in @($config.weather.locations)) {
     # Forecast: non-demoted sources first, then demoted ones; fill field by field.
     $forecast = [ordered]@{}
     foreach ($f in $fields) { $forecast[$f] = $null }
-    $ordered = @($fsrc | Where-Object { -not (Test-Degraded (Get-SourceKey $_ $loc)) }) + @($fsrc | Where-Object { Test-Degraded (Get-SourceKey $_ $loc) })
+    $ordered = @($fsrc | Where-Object { -not (Test-Degraded (Get-WsSourceKey $_ $loc)) }) + @($fsrc | Where-Object { Test-Degraded (Get-WsSourceKey $_ $loc) })
     foreach ($src in $ordered) {
         if (@($fields | Where-Object { $null -eq $forecast[$_] }).Count -eq 0) { break }
         $a = Invoke-Source $src $loc
@@ -292,9 +221,7 @@ foreach ($loc in @($config.weather.locations)) {
     $used = @($attempts | Where-Object { $_.state -in 'ok', 'attention' -and $_.data })
     $entry.sources = @($used | ForEach-Object {
             $d = $_.data
-            $fact = if ($_.type -in 'jma_warning', 'tenki_warning') { "警報・注意報：$(Get-WarningFact $d)（$($_.data_time)）" }
-            else { "天気 $(Get-FactValue $d.weather)，最高 $(Get-FactValue $d.high_temp '℃') / 最低 $(Get-FactValue $d.low_temp '℃')，降水 $(if ($d.precipitation) { $d.precipitation.text } else { '—' })（$($_.data_time)）" }
-            [ordered]@{ name = Get-SourceName $_.type; url = $_.url; supporting_fact = $fact }
+            [ordered]@{ name = Get-SourceName $_.type; url = $_.url; supporting_fact = "$(Get-WsSummary $_)（$($_.data_time)）" }
         })
     $entry.forecast = $forecast
     $entry.warning = $warning

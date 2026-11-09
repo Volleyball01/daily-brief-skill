@@ -1,6 +1,7 @@
 #Requires -Version 7.0
 <#
-  Weather source adapters for scripts/fetch-weather.ps1.
+  Weather sources for scripts/fetch-weather.ps1 and the settings window's
+  测试 button: fixed request addresses, fetching and adapters.
 
   Each adapter turns the raw text of one source into a result with four
   separate judgements (never one blanket "healthy"):
@@ -20,8 +21,9 @@
     failed       definitely broken: 404/410, structure changed, area missing
     unconfirmed  could not tell: timeout, 403, 5xx, network error
 
-  Adapters are pure functions of (text, date); fetching, ordering and the
-  per-source health memory live in fetch-weather.ps1.
+  Adapters are pure functions of (text, date). Invoke-WsSource builds the
+  fixed address, fetches and adapts one source; ordering and the per-source
+  health memory live in fetch-weather.ps1.
 #>
 
 $script:WsInv = [cultureinfo]::InvariantCulture
@@ -280,4 +282,170 @@ function Compare-WarningResults {
     $agree = ($a -join '|') -ceq ($b -join '|')
     $detail = if ($agree) { '一致' } else { "不一致：JMA [$($a -join '、')]，tenki [$($b -join '、')]" }
     return [ordered]@{ agree = $agree; detail = $detail }
+}
+
+# ---------------------------------------------------------------------------
+# Fetching one source (shared by scripts/fetch-weather.ps1 and the settings
+# window's 测试 button). The request address is always built from the source
+# type: tenki pages must match the type's fixed path pattern, JMA and
+# Open-Meteo addresses are generated from codes / coordinates. No free-form
+# URL is requested, and a response must come from the type's fixed host.
+# ---------------------------------------------------------------------------
+$script:WsHosts = @{ tenki_forecast = 'tenki.jp'; tenki_warning = 'tenki.jp'; jma_warning = 'www.jma.go.jp'; open_meteo = 'api.open-meteo.com' }
+$script:WsMaxBytes = 5MB
+$script:WsScheme = 'https'   # tests point WsHosts / WsScheme at a local server
+
+# { url, error } for one configured source; error = why it cannot be requested.
+function Get-WsSourceUrl {
+    param($Src, $Loc, [string]$TimeZone)
+    $type = [string]$Src.type
+    switch ($type) {
+        'tenki_forecast' {
+            if ([string]$Src.url -cmatch '^https://tenki\.jp/forecast/[0-9]+(/[0-9]+)+/$') { return @{ url = [string]$Src.url } }
+            return @{ error = 'tenki 预报页地址应形如 https://tenki.jp/forecast/6/30/6200/27212/。' }
+        }
+        'tenki_warning' {
+            if ([string]$Src.url -cmatch '^https://tenki\.jp/bousai/warn/[0-9]+(/[0-9]+)+/$') { return @{ url = [string]$Src.url } }
+            return @{ error = 'tenki 警报页地址应形如 https://tenki.jp/bousai/warn/6/30/2721200/。' }
+        }
+        'jma_warning' {
+            if ([string]$Src.office -cmatch '^[0-9]{6}$' -and [string]$Src.area -cmatch '^[0-9]{7}$') { return @{ url = "https://www.jma.go.jp/bosai/warning/data/r8/$($Src.office).json" } }
+            return @{ error = 'JMA 需要 6 位府県コード和 7 位市町村代码。' }
+        }
+        'open_meteo' {
+            $lat = $Loc.latitude; $lon = $Loc.longitude
+            if (($lat -is [ValueType]) -and ($lon -is [ValueType]) -and [double]$lat -ge -90 -and [double]$lat -le 90 -and [double]$lon -ge -180 -and [double]$lon -le 180) {
+                return @{ url = (Get-OpenMeteoForecastUrl ([double]$lat) ([double]$lon) $TimeZone) }
+            }
+            return @{ error = 'Open-Meteo 需要地点的经纬度。' }
+        }
+        default { return @{ error = "不支持的来源类型：$type。" } }
+    }
+}
+
+function Get-WsSourceKey {
+    param($Src, $Loc)
+    switch ([string]$Src.type) {
+        'jma_warning' { return "jma_warning:$($Src.office)/$($Src.area)" }
+        'open_meteo' { return [string]::Format($script:WsInv, 'open_meteo:{0},{1}', $Loc.latitude, $Loc.longitude) }
+        default { return "$($Src.type):$($Src.url)" }
+    }
+}
+
+# HTTP GET with the type's fixed host. Test seam: $env:DAILY_BRIEF_TEST_WEATHER_SOURCES
+# names a directory standing in for the network (<type>.body, optional
+# <type>.status; no body file = network failure; requests go to requests.log).
+function Invoke-WsFetch {
+    param([string]$Type, [string]$Url, [int]$TimeoutSec = 15)
+    $seam = $env:DAILY_BRIEF_TEST_WEATHER_SOURCES
+    if ($seam) {
+        [IO.File]::AppendAllText((Join-Path $seam 'requests.log'), "$Type $Url`n")
+        $body = Join-Path $seam "$Type.body"
+        if (-not (Test-Path -LiteralPath $body -PathType Leaf)) { return @{ ok = $false; status = 0; error = 'simulated network failure' } }
+        $statusFile = Join-Path $seam "$Type.status"
+        $status = if (Test-Path -LiteralPath $statusFile) { [int](Get-Content -LiteralPath $statusFile -Raw).Trim() } else { 200 }
+        return @{ ok = ($status -eq 200); status = $status; text = [IO.File]::ReadAllText($body, [Text.UTF8Encoding]::new($false)); error = "HTTP $status" }
+    }
+    $hostName = $script:WsHosts[$Type]
+    $uri = [uri]$Url
+    if (-not $hostName -or $uri.Scheme -ne $script:WsScheme -or $uri.Host -ne $hostName) { return @{ ok = $false; status = 0; error = "地址不在 $Type 的固定域名 $($script:WsScheme)://$hostName 下。" } }
+    # No automatic redirects: a redirect is followed only when it stays on the
+    # same fixed host, so nothing is ever requested from another host. The
+    # body is read with a running byte count and abandoned past the limit.
+    # One deadline covers the whole request, headers and body: with
+    # ResponseHeadersRead, HttpClient.Timeout alone stops at the headers.
+    $handler = [System.Net.Http.HttpClientHandler]::new()
+    $handler.AllowAutoRedirect = $false
+    $handler.AutomaticDecompression = [System.Net.DecompressionMethods]::All
+    $client = [System.Net.Http.HttpClient]::new($handler)
+    $client.Timeout = [System.Threading.Timeout]::InfiniteTimeSpan
+    $cts = [System.Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds($TimeoutSec))
+    $client.DefaultRequestHeaders.UserAgent.ParseAdd('daily-brief-skill/1 (weather fetch)')
+    try {
+        for ($hop = 0; ; $hop++) {
+            $resp = $client.SendAsync([System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Get, $uri), [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead, $cts.Token).GetAwaiter().GetResult()
+            $status = [int]$resp.StatusCode
+            if ($status -lt 300 -or $status -ge 400) { break }
+            $next = $resp.Headers.Location
+            $resp.Dispose()
+            if (-not $next) { return @{ ok = $false; status = $status; error = "HTTP $status 没有跳转地址" } }
+            if (-not $next.IsAbsoluteUri) { $next = [uri]::new($uri, $next) }
+            if ($next.Scheme -ne $script:WsScheme -or $next.Host -ne $hostName) { return @{ ok = $false; status = 0; error = "拒绝跳转到其他域名 $($next.Host)。" } }
+            if ($hop -ge 3) { return @{ ok = $false; status = 0; error = '跳转次数过多。' } }
+            $uri = $next
+        }
+        try {
+            if ($resp.Content.Headers.ContentLength -gt $script:WsMaxBytes) { return @{ ok = $false; status = 0; error = "响应过大（$($resp.Content.Headers.ContentLength) 字节）。" } }
+            $stream = $resp.Content.ReadAsStreamAsync($cts.Token).GetAwaiter().GetResult()
+            $ms = [IO.MemoryStream]::new()
+            $buf = [byte[]]::new(65536)
+            while (($n = $stream.ReadAsync($buf, 0, $buf.Length, $cts.Token).GetAwaiter().GetResult()) -gt 0) {
+                if ($ms.Length + $n -gt $script:WsMaxBytes) { return @{ ok = $false; status = 0; error = "响应超过 $($script:WsMaxBytes / 1MB) MB，已停止读取。" } }
+                $ms.Write($buf, 0, $n)
+            }
+            $charset = $resp.Content.Headers.ContentType.CharSet
+            $enc = try { if ($charset) { [Text.Encoding]::GetEncoding($charset.Trim('"')) } else { [Text.UTF8Encoding]::new($false) } } catch { [Text.UTF8Encoding]::new($false) }
+            return @{ ok = ($status -eq 200); status = $status; text = $enc.GetString($ms.ToArray()); error = "HTTP $status" }
+        }
+        finally { $resp.Dispose() }
+    }
+    catch {
+        if ($cts.IsCancellationRequested) { return @{ ok = $false; status = 0; error = "请求超时（$TimeoutSec 秒内没有完成）。" } }
+        $m = $_.Exception; while ($m.InnerException) { $m = $m.InnerException }; return @{ ok = $false; status = 0; error = $m.Message }
+    }
+    finally { $client.Dispose(); $cts.Dispose() }
+}
+
+# Fetch + adapt one source: { source, type, url, request, parse, valid, timely,
+# state, detail, data_time, data }.
+function Invoke-WsSource {
+    param($Src, $Loc, [string]$Date, [string]$TimeZone, [int]$TimeoutSec = 15)
+    $type = [string]$Src.type
+    $attempt = [ordered]@{ source = (Get-WsSourceKey $Src $Loc); type = $type; url = $null }
+    $target = Get-WsSourceUrl $Src $Loc $TimeZone
+    $attempt.url = $target.url
+    if (-not $target.url) {
+        $r = New-WsResult; $r.request = 'skip'; $r.state = 'failed'; $r.detail = "来源配置不完整：$($target.error)"
+    }
+    else {
+        $resp = Invoke-WsFetch $type $target.url $TimeoutSec
+        if (-not $resp.ok) {
+            $r = New-WsResult; $r.request = 'fail'; $r.detail = "请求失败：$($resp.error)"
+            $r.state = if ($resp.status -in 404, 410) { 'failed' } else { 'unconfirmed' }
+        }
+        else {
+            $r = switch ($type) {
+                'tenki_forecast' { ConvertFrom-TenkiForecast $resp.text $Date }
+                'open_meteo' { ConvertFrom-OpenMeteoForecast $resp.text $Date }
+                'jma_warning' { ConvertFrom-JmaWarningR8 $resp.text ([string]$Src.area) $Date }
+                'tenki_warning' { ConvertFrom-TenkiWarning $resp.text $Date }
+            }
+        }
+    }
+    foreach ($k in 'request', 'parse', 'valid', 'timely', 'state', 'detail', 'data_time') { $attempt[$k] = $r[$k] }
+    $attempt.data = $r.data
+    return $attempt
+}
+# One-line summary of a usable attempt (evidence supporting_fact, settings 测试).
+function Get-FactValue($Value, [string]$Unit = '') { if ($null -eq $Value) { return '—' }; return "$Value$Unit" }
+
+# What one warning source says, without turning doubt into "none".
+function Get-WarningFact($Data) {
+    $names = @($Data.items | ForEach-Object { if ($_.verified -eq $false) { "$($_.name)（代码未核实）" } else { $_.name } })
+    $partial = if ($Data.coverage -eq 'partial') { '；部分报告读取失败，可能不完整' } else { '' }
+    switch ($Data.status) {
+        'active' { return ($names -join '、') + $partial }
+        'none' { return 'なし' }
+        default {
+            if ($names.Count) { return "未能确认（读到：$($names -join '、')$partial）" }
+            return "未能确认$(if ($partial) { "（$($partial.TrimStart('；'))）" })"
+        }
+    }
+}
+
+function Get-WsSummary($Attempt) {
+    $d = $Attempt.data
+    if (-not $d) { return '' }
+    if ($Attempt.type -in 'jma_warning', 'tenki_warning') { return "警報・注意報：$(Get-WarningFact $d)" }
+    return "天気 $(Get-FactValue $d.weather)，最高 $(Get-FactValue $d.high_temp '℃') / 最低 $(Get-FactValue $d.low_temp '℃')，降水 $(if ($d.precipitation) { $d.precipitation.text } else { '—' })"
 }

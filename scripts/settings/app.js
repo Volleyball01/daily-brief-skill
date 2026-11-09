@@ -198,6 +198,7 @@ async function loadState() {
   }
   S.files = files;
   S.canonical = r.data.canonical;
+  S.dirs = r.data.dirs || [];
   S.workspace = r.data.workspace;
   S.runWindow = r.data.runWindow;
   S.staleExternal = false;
@@ -336,17 +337,60 @@ function settingDefs() {
     pref("recap.monthly.trigger", "月回顾触发方式", triggerFmt, { schedule: true }),
     pref("recap.archive.trigger", "月归档触发方式", triggerFmt, { schedule: true })
   ];
-  const locs = E.getPath(S.orig[BRIEF], ["weather", "locations"]) || [];
-  locs.forEach((l, i) => defs.push({
-    id: "nearby" + i, label: "天气附近参考 · " + (l.display_area || l.location), files: [BRIEF],
-    path: ["weather", "locations", i, "nearby_reference"], links: [], fmt: v => list(v, "（无）"), local: true
-  }));
-  locs.forEach((l, i) => defs.push({
-    id: "weatherQuery" + i, label: "天气搜索词 · " + (l.display_area || l.location), files: [BRIEF],
-    path: ["weather", "locations", i, "search_queries"], links: [], fmt: queryFmt, diff: listDiff, local: true
-  }));
+  // Current environment: profile fields, written to the canonical config and
+  // the active snapshot only. validator_timezone_id follows timezone
+  // (setTimezone); every draft difference is written, defs only describe them.
+  const local = (id, label, path, fmt, extra) => Object.assign({ id, label, files: [BRIEF], path, links: [], fmt, local: true }, extra || {});
+  defs.push(local("envName", "环境名称", ["profile", "display_name"], v => v || "（空）"));
+  defs.push(local("envTimezone", "时区", ["timezone"], v => v || "（空）", { links: [["validator_timezone_id"]] }));
+
+  // Weather locations, addressed by id so adding or removing one does not
+  // shift the others. Sub-settings of a location that exists on one side only
+  // are covered by the location list itself.
+  const locsOf = which => E.getPath(S[which][BRIEF], ["weather", "locations"]) || [];
+  const locOf = (which, id) => locsOf(which).find(l => l && l.id === id);
+  const nameOf = id => (locOf("draft", id) || locOf("orig", id) || {}).display_area || id;
+  defs.push(local("weatherLocations", "天气地点", ["weather", "locations"], ids => (ids || []).map(nameOf).join("、") || "（无）",
+    { read: which => locsOf(which).map(l => l.id) }));
+  const ids = locsOf("draft").map(l => l.id);
+  for (const l of locsOf("orig")) if (!ids.includes(l.id)) ids.push(l.id);
+  for (const id of ids) {
+    const di = Math.max(0, locsOf("draft").findIndex(l => l.id === id));
+    const field = (key, label, fmt, extra) => defs.push(local("loc:" + id + ":" + key, label + " · " + nameOf(id), ["weather", "locations", di, key], fmt, Object.assign({
+      exists: which => !!locOf(which, id),
+      read: which => { const l = locOf(which, id); return l ? l[key] : undefined; },
+      write: value => {
+        const l = locOf("draft", id), o = locOf("orig", id);
+        if (!l) return;
+        if (value === undefined || (Array.isArray(value) && !value.length && !(o && key in o))) delete l[key];
+        else l[key] = E.clone(value);
+      }
+    }, extra || {})));
+    field("location", "地点", v => v || "（空）");
+    field("display_area", "显示名称", v => v || "（空）");
+    field("latitude", "纬度", v => v === undefined ? "（无）" : String(v));
+    field("longitude", "经度", v => v === undefined ? "（无）" : String(v));
+    field("nearby_reference", "天气附近参考", v => list(v, "（无）"));
+    field("forecast_sources", "预报来源", sourcesFmt);
+    field("warning_sources", "警报来源", sourcesFmt);
+    field("search_queries", "天气搜索词", queryFmt, { diff: listDiff });
+  }
   return defs;
 }
+
+const SOURCE_TYPES = {
+  forecast: { tenki_forecast: "tenki.jp 预报页", open_meteo: "Open-Meteo 模型预报" },
+  warning: { jma_warning: "气象厅 JMA", tenki_warning: "tenki.jp 警报页" }
+};
+const SOURCE_NAME = Object.assign({}, SOURCE_TYPES.forecast, SOURCE_TYPES.warning);
+function sourceLabel(s) {
+  if (!s || typeof s !== "object") return "?";
+  const name = SOURCE_NAME[s.type] || String(s.type);
+  if (s.type === "jma_warning") return name + " " + (s.office || "?") + "/" + (s.area || "?");
+  if (s.url) return name + " " + String(s.url).replace(/^https:\/\/tenki\.jp\//, "");
+  return name;
+}
+function sourcesFmt(v) { return Array.isArray(v) && v.length ? v.map(sourceLabel).join(" → ") : "（无）"; }
 
 // Review-dialog wording for query lists: what was added / removed, not two
 // walls of text.
@@ -385,12 +429,13 @@ function triggerFmt(v) { return TRIGGER_TEXT[v === undefined ? "scheduled" : v] 
 
 function defMap() { return Object.fromEntries(settingDefs().map(d => [d.id, d])); }
 
-function readSetting(def, which) { return S.engine.getPath(S[which][def.files[0]], def.path); }
+function readSetting(def, which) { return def.read ? def.read(which) : S.engine.getPath(S[which][def.files[0]], def.path); }
 // The value the run follows: a registered default fills an absent key.
 function effectiveSetting(def, which) { const v = readSetting(def, which); return v === undefined ? def.dflt : v; }
 
 function writeSetting(def, value) {
   const E = S.engine;
+  if (def.write) { def.write(value); rerenderEditors(); return; }
   for (const f of def.files) {
     if (!def.local) {
       E.setPreference(S.draft[f], def.id, value);
@@ -414,7 +459,7 @@ function rerenderEditors() {
 
 function changedDefs() {
   if (S.loadError || !S.engine) return [];
-  return settingDefs().filter(d => !S.engine.deepEqual(readSetting(d, "orig"), readSetting(d, "draft")));
+  return settingDefs().filter(isChanged);
 }
 
 function draftIssues() {
@@ -444,6 +489,22 @@ const ISSUE_TEXT = {
   "deep-selection-priority-in-topics": "推荐优先顺序里有已经不在主题库中的主题。",
   "deep-priority-unique": "推荐优先顺序里有重复的主题。",
   "weather-location-queries": "至少保留一条天气搜索词。",
+  "weather-location-queries-item": "天气搜索词不能为空。",
+  "weather-location-location": "请填写地点。",
+  "weather-location-display-area": "请填写显示名称。",
+  "weather-location-display-area-unique": "显示名称和其他地点重复了。",
+  "weather-location-latitude": "纬度是 -90 到 90 之间的数字。",
+  "weather-location-longitude": "经度是 -180 到 180 之间的数字。",
+  "weather-location-nearby-item": "附近参考地名不能为空。",
+  "weather-location-forecast-source-url": "tenki 预报页地址不对：tenki.jp/forecast/ 后面应是数字路径，如 6/30/6200/27212/。",
+  "weather-location-warning-source-url": "tenki 警报页地址不对：tenki.jp/bousai/warn/ 后面应是数字路径，如 6/30/2721200/。",
+  "weather-location-warning-source-office": "府県コード是 6 位数字，如大阪 270000。",
+  "weather-location-warning-source-area": "市町村代码是 7 位数字，如八尾 2721200。",
+  "weather-location-tenki-forecast-url-required": "请填写 tenki 预报页地址。",
+  "weather-location-tenki-warning-url-required": "请填写 tenki 警报页地址。",
+  "weather-location-jma-warning-codes-required": "JMA 来源需要府県コード和市町村代码。",
+  "profile-display-name": "环境名称不能为空。",
+  "timezone": "时区要填 IANA 名称，如 Asia/Tokyo。",
   "monthly-before-archive": "每月回顾和每月归档都自动运行时，回顾的开始时间要早于归档前 10 分钟。",
   "recap.weekly-trigger": "触发方式只能是「自动运行」或「提醒我」。",
   "recap.monthly-trigger": "触发方式只能是「自动运行」或「提醒我」。",
@@ -463,7 +524,10 @@ function issuesForDefs(defs) {
 }
 
 function hasUiErrors() { return Object.values(S.uiErrors).some(Boolean); }
-function isChanged(def) { return !S.engine.deepEqual(readSetting(def, "orig"), readSetting(def, "draft")); }
+function isChanged(def) {
+  if (def.exists && !(def.exists("orig") && def.exists("draft"))) return false;
+  return !S.engine.deepEqual(readSetting(def, "orig"), readSetting(def, "draft"));
+}
 
 // ---------------------------------------------------------------
 // Controls
@@ -523,7 +587,7 @@ function renderAll() {
   updateSavebar();
   $("#foot").replaceChildren(
     "正在管理：", el("strong", null, (S.workspace || "Daily Brief") + " / config"),
-    " · 每次保存前都会校验并自动备份");
+    " · 每次保存前都会校验，失败自动恢复");
 }
 
 function renderBanners() {
@@ -613,7 +677,10 @@ function renderDaily() {
         el("span", null, el("span", { class: "k" }, "时间"), (tz.now ? "当地 " + tz.now + " · " : "") + (tz.offset || pr.timezone))),
       el("div", { class: "env-foot" },
         current ? el("span", { class: "badge" }, "正在使用") : el("span"),
-        current ? null : el("button", { class: "btn small", type: "button", disabled: actionsBlocked(), onclick: () => onSwitch(pr) }, "切换到这里")));
+        current ? el("button", { class: "btn small ghost", type: "button", onclick: () => { selectTab("prefs"); focusId("env-name"); } }, "编辑")
+          : el("span", { class: "env-actions" },
+            el("button", { class: "btn small danger-ghost", type: "button", disabled: actionsBlocked() || S.profiles.length <= 1, onclick: () => onDeleteProfile(pr) }, "删除"),
+            el("button", { class: "btn small", type: "button", disabled: actionsBlocked(), onclick: () => onSwitch(pr) }, "切换到这里"))));
   }));
 
   // Every value below is read from the draft config (what the run will do
@@ -661,13 +728,15 @@ function renderDaily() {
     el("div", { class: "note" },
       el("span", null, "最多条数、时效、深度阅读细节和运行时间在 ",
         el("button", { class: "linkbtn", type: "button", onclick: () => selectTab("prefs") }, "偏好设置"),
-        "。更换天气地点与来源等复杂调整：",
+        "。天气地点和来源在偏好设置的「当前环境与天气」；其他复杂调整：",
         el("button", { class: "linkbtn", type: "button", onclick: openAgentRequest }, "让 Agent 帮我调整"))));
 
   p.append(
     section("当前环境", "简报按这里的地点取天气、按这里的时区算日期。每个环境的设置都会各自保留。", envs,
-      many ? el("button", { class: "linkbtn envs-more", type: "button", onclick: () => { S.open.allEnvs = !S.open.allEnvs; renderDaily(); } },
-        S.open.allEnvs ? "收起" : "更多环境（" + (total - 3) + "）") : null),
+      el("div", { class: "envs-bar" },
+        many ? el("button", { class: "linkbtn envs-more", type: "button", onclick: () => { S.open.allEnvs = !S.open.allEnvs; renderDaily(); } },
+          S.open.allEnvs ? "收起" : "更多环境（" + (total - 3) + "）") : el("span"),
+        el("button", { class: "btn small", type: "button", id: "env-new", disabled: actionsBlocked(), onclick: onNewProfile }, "新建环境"))),
     section("每天早上你会收到", "当前环境下，简报的内容和发送方式。改动在底部保存后生效，所有环境通用。", digest));
 }
 
@@ -724,9 +793,9 @@ function openHandoff(title, intro, build, extra, doneMsg) {
 }
 
 function openAgentRequest() {
-  const wish = el("textarea", { class: "request-in", id: "agent-wish", "aria-label": "你想要的效果", placeholder: "例如：深度阅读多关注城市规划；把天气地点换成杭州西湖区" });
+  const wish = el("textarea", { class: "request-in", id: "agent-wish", "aria-label": "你想要的效果", placeholder: "例如：深度阅读多关注城市规划；周末暂停深度阅读" });
   const refresh = openHandoff("让 Agent 帮我调整",
-    "新闻条数和时效、搜索词、深度阅读和关注主题、自动发送、邮件标题、运行时间、兜底检查和定期回顾都可以直接在这个窗口改。更换天气地点和来源等需要一起改多处的调整，交给你的 Agent：写下想要的效果，复制这份请求即可。",
+    "新闻条数和时效、搜索词、深度阅读和关注主题、自动发送、邮件标题、运行时间、兜底检查、定期回顾、环境和天气地点与来源都可以直接在这个窗口改。其他需要一起改多处的调整，交给你的 Agent：写下想要的效果，复制这份请求即可。",
     () => H.settingsRequest(handoffContext(), wish.value), wish, "修改请求已复制，粘贴到你的 Agent 对话里即可");
   wish.addEventListener("input", refresh);
   setTimeout(() => wish.focus(), 0);
@@ -1200,41 +1269,195 @@ function renderPrefs() {
           el("button", { class: "btn small", type: "button", onclick: () => openScheduleSync(S.scheduleBefore) }, "同步定时任务…"))
       ]));
 
-  const locs = S.engine.getPath(S.draft[BRIEF], ["weather", "locations"]) || [];
-  const cur = S.profiles.find(x => x.id === S.activeId);
-  const envName = cur ? cur.name : S.activeId;
-  const weatherCard = el("div", { class: "card" },
-    locs.map((l, i) => {
-      const def = defs["nearby" + i], qdef = defs["weatherQuery" + i];
-      const queries = readSetting(qdef, "draft") || [];
-      return el("div", { class: "pref" + (isChanged(def) ? " changed" : "") },
-        el("div", { class: "pref-head" }, el("h3", { class: "pref-title" }, l.display_area || l.location), i === 0 ? scopeLocal() : null),
-        el("dl", { class: "facts" },
-          el("dt", null, "地点"), el("dd", null, l.location || "—"),
-          el("dt", null, "天气来源"), el("dd", null, [l.preferred_source, l.warning_source ? "预警 " + l.warning_source : null].filter(Boolean).join(" · ") || "未配置"),
-          (l.source_priority || []).length ? [el("dt", null, "来源顺序"), el("dd", null, l.source_priority.join(" → "))] : null),
-        el("div", { class: "field-label" }, "附近参考地名"),
-        chipEditor("nearby" + i, readSetting(def, "draft") || [], v => writeSetting(def, v), "添加地名，回车确认"),
-        el("p", { class: "hint" }, "用来确认搜到的是你所在的区域，不会写进简报。"),
-        issuesForDefs([def]).length ? el("div", { class: "pref-error" }, issuesForDefs([def]).join(" ")) : null,
-        el("div", { class: "disc-group single" },
-          disclosure("weather-q-" + i, { title: "天气搜索词", meta: queries.length + " 条查询", changed: isChanged(qdef), issues: issuesForDefs([qdef]) }, [
-            el("p", { class: "disc-hint" }, "查这个地点的天气和预警时使用，只影响「" + envName + "」。至少保留一条。"),
-            queryList("weather-q-" + i, queries, v => writeSetting(qdef, v), { min: 1, label: "天气搜索词", placeholder: "输入一条搜索，回车添加下一条" })
-          ])));
-    }),
-    el("div", { class: "note" }, el("span", null, "这里的设置只属于当前环境「" + envName + "」，其他环境各自保留。更换天气地点或来源：",
-      el("button", { class: "linkbtn", type: "button", onclick: openAgentRequest }, "让 Agent 帮我调整"))));
-
   p.append(
     section("新闻", null, newsCard),
     section("深度阅读", null, deepCard),
     section("邮件", null, mailCard),
     section("运行时间", null, scheduleCard),
-    section("天气", null, weatherCard),
+    section("当前环境与天气", "名称、时区和天气地点只属于当前环境，其他环境各自保留。", envCard(defs)),
     section("设置窗口", "这个窗口用什么浏览器、在哪里打开。只存在这台电脑上，点选后立即保存，不需要底部的保存按钮。", windowCard()));
 }
 
+// ---------------------------------------------------------------
+// Current environment and weather (偏好设置): name, timezone, locations,
+// fixed weather sources with a 测试 button, nearby names, search queries.
+// ---------------------------------------------------------------
+
+function locDef(defs, id, key) { return defs["loc:" + id + ":" + key]; }
+
+async function setTimezone(iana) {
+  const v = String(iana || "").trim();
+  if (!v) { S.uiErrors.envTimezone = "请填写时区。"; rerenderEditors(); return; }
+  let r;
+  try { r = await api("POST", "/api/timezone", { iana: v }); } catch (e) { return; }
+  if (!r.ok) { S.uiErrors.envTimezone = r.data.message || "不认识这个时区。"; rerenderEditors(); return; }
+  S.uiErrors.envTimezone = "";
+  S.draft[BRIEF].timezone = r.data.iana;
+  S.draft[BRIEF].validator_timezone_id = r.data.windows;
+  rerenderEditors();
+}
+
+function envCard(defs) {
+  const E = S.engine, br = S.draft[BRIEF];
+  const nameDef = defs.envName, tzDef = defs.envTimezone;
+  const zones = (typeof Intl.supportedValuesOf === "function") ? Intl.supportedValuesOf("timeZone") : [];
+  const tzIn = el("input", { class: "field-in", id: "env-timezone", list: "tz-list", value: br.timezone || "", "aria-label": "时区", onchange: () => setTimezone(tzIn.value) });
+  const envBlock = prefBlock([nameDef, tzDef], "环境", "环境名称显示在环境卡片上。时区决定简报的日期和每天的运行时间；改时区时，对应的 Windows 时区（" + (br.validator_timezone_id || "—") + "）会自动换算。", scopeLocal(), [
+    fields(
+      ["名称", textField({ class: "field-in", id: "env-name", "aria-label": "环境名称", value: S.editorText["env-name"] === undefined ? (br.profile && br.profile.display_name) || "" : S.editorText["env-name"] },
+        v => { S.editorText["env-name"] = v; writeSetting(nameDef, v.trim()); })],
+      ["时区", el("span", null, tzIn, el("datalist", { id: "tz-list" }, zones.map(z => el("option", { value: z })))), "IANA 名称，如 Asia/Tokyo、Asia/Shanghai"]),
+    isChanged(tzDef) ? el("div", { class: "callout warn" }, el("span", null, "改了时区：保存后，平台上的定时任务可能也要按新时区同步。"),
+      el("button", { class: "btn small", type: "button", onclick: () => openScheduleSync(S.scheduleBefore) }, "同步定时任务…")) : null
+  ]);
+
+  const locs = E.getPath(br, ["weather", "locations"]) || [];
+  const listDef = defs.weatherLocations;
+  const moveLoc = (i, d) => { const a = locs.slice(); const [x] = a.splice(i, 1); a.splice(i + d, 0, x); br.weather.locations = a; rerenderEditors(); };
+  const blocks = locs.map((l, i) => locationBlock(defs, l, i, locs.length, moveLoc));
+  const addLoc = () => {
+    let n = locs.length + 1;
+    while (locs.some(l => l.id === "place-" + n)) n++;
+    br.weather.locations = locs.concat([{ id: "place-" + n, role: "other", location: "", display_area: "", nearby_reference: [], search_queries: [] }]);
+    rerenderEditors();
+    focusId("loc-place-" + n + "-location");
+  };
+  return el("div", { class: "card" }, envBlock, blocks,
+    el("div", { class: "pref" + (isChanged(listDef) ? " changed" : "") },
+      el("button", { class: "add-row", type: "button", id: "loc-add", svg: ICON.plus, onclick: addLoc }, "添加天气地点"),
+      el("p", { class: "hint" }, "第一个「本人」地点用于判断时区与带伞建议，不能删除；其他地点可以增删和调整顺序。")));
+}
+
+function locationBlock(defs, l, i, count, moveLoc) {
+  const id = l.id, key = "loc-" + domId(id);
+  const d = k => locDef(defs, id, k);
+  const sub = ["location", "display_area", "latitude", "longitude", "nearby_reference", "forecast_sources", "warning_sources", "search_queries"].map(d).filter(Boolean);
+  const self = l.role === "self";
+  const text = (k, label, placeholder) => textField({ class: "field-in", id: key + "-" + k, "aria-label": label, placeholder, value: S.editorText[key + "-" + k] === undefined ? (l[k] || "") : S.editorText[key + "-" + k] },
+    v => { S.editorText[key + "-" + k] = v; writeSetting(d(k), v.trim()); });
+  const num = (k, label) => {
+    const input = el("input", { class: "num-in wide", id: key + "-" + k, type: "number", step: "0.01", "aria-label": label, value: l[k] === undefined ? "" : l[k] });
+    input.addEventListener("change", () => writeSetting(d(k), input.value === "" ? undefined : Number(input.value)));
+    return input;
+  };
+  const hasSources = (l.forecast_sources || []).length + (l.warning_sources || []).length > 0;
+  const qdef = d("search_queries");
+  const queries = readSetting(qdef, "draft") || [];
+  const queryEditor = queryList(key + "-q", queries, v => writeSetting(qdef, v), { min: 1, label: "天气搜索词", placeholder: "输入一条搜索，回车添加下一条" });
+  const issues = issuesForDefs(sub.filter(x => !/sources|search_queries/.test(x.id)));
+  return el("div", { class: "pref loc" + (sub.some(isChanged) ? " changed" : "") },
+    el("div", { class: "pref-head" },
+      el("h3", { class: "pref-title" }, (l.display_area || "新地点") + (self ? "（本人）" : "")),
+      el("span", { class: "loc-tools" },
+        el("button", { class: "iconbtn", type: "button", id: key + "-up", "aria-label": "上移", disabled: i === 0, svg: ICON.up, onclick: () => moveLoc(i, -1) }),
+        el("button", { class: "iconbtn", type: "button", id: key + "-down", "aria-label": "下移", disabled: i === count - 1, svg: ICON.down, onclick: () => moveLoc(i, 1) }),
+        el("button", { class: "iconbtn danger", type: "button", id: key + "-remove", "aria-label": "删除这个地点", title: self ? "「本人」地点不能删除" : "删除这个地点", disabled: self, svg: ICON.trash,
+          onclick: () => { S.draft[BRIEF].weather.locations = S.draft[BRIEF].weather.locations.filter(x => x.id !== id); rerenderEditors(); } }))),
+    fields(
+      ["地点", text("location", "地点", "如 大阪府八尾市")],
+      ["显示名称", text("display_area", "显示名称", "如 大阪·八尾"), "简报里显示的名字"],
+      ["经纬度", el("span", { class: "pair" }, num("latitude", "纬度"), num("longitude", "经度")), "Open-Meteo 来源按经纬度取预报"]),
+    issues.length ? el("div", { class: "pref-error" }, issues.join(" ")) : null,
+    sourceEditor(d("forecast_sources"), "forecast", l, i),
+    sourceEditor(d("warning_sources"), "warning", l, i),
+    el("div", { class: "field-label" }, "附近参考地名"),
+    chipEditor(key + "-nearby", readSetting(d("nearby_reference"), "draft") || [], v => writeSetting(d("nearby_reference"), v), "添加地名，回车确认"),
+    el("p", { class: "hint" }, "用来确认搜到的是你所在的区域，不会写进简报。"),
+    el("div", { class: "disc-group single" },
+      disclosure(key + "-q", { title: hasSources ? "高级 · 天气搜索词" : "天气搜索词", meta: queries.length + " 条查询", changed: isChanged(qdef), issues: issuesForDefs([qdef]) }, [
+        el("p", { class: "disc-hint" }, hasSources
+          ? "这个地点有固定来源，每天由脚本直接取数；只有固定来源都取不到时，才会用这些搜索词去搜。至少保留一条。"
+          : "这个地点没有固定来源，每天按这些搜索词搜索天气和预警。至少保留一条。"),
+        queryEditor
+      ])));
+}
+
+// Fixed weather sources of one location: ordered rows (type + parameters),
+// each with a 测试 button that fetches it once through the settings server
+// (same fixed addresses and parsing as scripts/fetch-weather.ps1).
+const TENKI_PREFIX = { tenki_forecast: "https://tenki.jp/forecast/", tenki_warning: "https://tenki.jp/bousai/warn/" };
+const TEST_STATE = { ok: "可用", attention: "可用，但需要注意", failed: "失效", unconfirmed: "无法确认" };
+
+function newSource(type) {
+  if (type === "jma_warning") return { type, office: "", area: "" };
+  if (TENKI_PREFIX[type]) return { type, url: "" };
+  return { type };
+}
+
+function sourceEditor(def, kind, loc, li) {
+  if (!def) return null;
+  const rows = readSetting(def, "draft") || [];
+  const types = SOURCE_TYPES[kind];
+  const key = "src-" + domId(loc.id) + "-" + kind;
+  const set = next => { for (const k of Object.keys(S.editorText)) if (k.startsWith(key + "-")) delete S.editorText[k]; writeSetting(def, next); };
+  const change = (n, patch, keepText) => { const copy = S.engine.clone(rows); copy[n] = patch; if (keepText) writeSetting(def, copy); else set(copy); };
+  S.srcTest = S.srcTest || {};
+  const body = rows.map((src, n) => {
+    const rid = key + "-" + n;
+    const typeSel = el("select", { class: "select-in", id: rid + "-type", "aria-label": "来源 " + (n + 1) + " 的类型", onchange: () => change(n, newSource(typeSel.value)) },
+      Object.keys(types).map(x => el("option", { value: x }, types[x])));
+    typeSel.value = src.type;
+    let params;
+    if (TENKI_PREFIX[src.type]) {
+      const prefix = TENKI_PREFIX[src.type];
+      const shown = S.editorText[rid + "-url"] !== undefined ? S.editorText[rid + "-url"] : String(src.url || "").replace(prefix, "");
+      params = el("span", { class: "src-url" }, el("span", { class: "src-prefix" }, prefix.replace("https://", "")),
+        textField({ class: "field-in", id: rid + "-url", "aria-label": "来源 " + (n + 1) + " 的地址路径", placeholder: src.type === "tenki_forecast" ? "6/30/6200/27212/" : "6/30/2721200/", value: shown }, v => {
+          S.editorText[rid + "-url"] = v;
+          let path = v.trim().replace(/^https?:\/\/tenki\.jp\//, "").replace(src.type === "tenki_forecast" ? /^forecast\// : /^bousai\/warn\//, "").replace(/^\/+/, "");
+          if (path && !path.endsWith("/")) path += "/";
+          change(n, Object.assign({}, src, { url: path ? prefix + path : "" }), true);
+        }));
+    } else if (src.type === "jma_warning") {
+      const code = (k, label, ph) => textField({ class: "field-in code", id: rid + "-" + k, "aria-label": label, placeholder: ph, inputmode: "numeric", value: S.editorText[rid + "-" + k] !== undefined ? S.editorText[rid + "-" + k] : (src[k] || "") },
+        v => { S.editorText[rid + "-" + k] = v; change(n, Object.assign({}, src, { [k]: v.trim() }), true); });
+      params = el("span", { class: "pair" },
+        el("span", { class: "src-url" }, el("span", { class: "src-prefix" }, "府県"), code("office", "府県コード", "270000")),
+        el("span", { class: "src-url" }, el("span", { class: "src-prefix" }, "市町村"), code("area", "市町村代码", "2721200")));
+    } else {
+      const has = typeof loc.latitude === "number" && typeof loc.longitude === "number";
+      params = el("span", { class: has ? "src-note" : "src-note warn-text" }, has ? "按地点经纬度 " + loc.latitude + ", " + loc.longitude : "需要先填写地点的经纬度");
+    }
+    const tkey = JSON.stringify([src, loc.latitude, loc.longitude]);
+    const res = S.srcTest[tkey];
+    const bad = issuesAt(["weather", "locations", li, def.path[3], n]);
+    return el("li", { class: "src-row" + (bad.length ? " invalid" : "") },
+      el("span", { class: "q-index", "aria-hidden": "true" }, n + 1), typeSel, params,
+      el("span", { class: "src-tools" },
+        el("button", { class: "btn small", type: "button", id: rid + "-test", disabled: !!(res && res.loading), onclick: () => testSource(tkey, src, loc) }, res && res.loading ? "测试中…" : "测试"),
+        el("button", { class: "iconbtn", type: "button", id: rid + "-up", "aria-label": "上移", disabled: n === 0, svg: ICON.up, onclick: () => { const a = rows.slice(); [a[n - 1], a[n]] = [a[n], a[n - 1]]; set(a); } }),
+        el("button", { class: "iconbtn", type: "button", id: rid + "-down", "aria-label": "下移", disabled: n === rows.length - 1, svg: ICON.down, onclick: () => { const a = rows.slice(); [a[n + 1], a[n]] = [a[n], a[n + 1]]; set(a); } }),
+        el("button", { class: "iconbtn danger", type: "button", id: rid + "-remove", "aria-label": "删除来源 " + (n + 1), svg: ICON.trash, onclick: () => set(rows.filter((_, x) => x !== n)) })),
+      bad.length ? el("div", { class: "pref-error src-msg" }, bad.join(" ")) : null,
+      res && !res.loading ? testResult(res) : null);
+  });
+  const title = kind === "forecast" ? "预报来源" : "警报来源";
+  return el("div", { class: "src-block" + (isChanged(def) ? " changed" : "") },
+    el("div", { class: "field-label" }, title, el("span", { class: "field-hint" }, kind === "forecast" ? "按顺序取天气、气温和降水概率，缺的字段由下一个来源补上" : "全部都会取：第一个可用的作答，下一个用来交叉核对")),
+    rows.length ? el("ol", { class: "q-list src-list" }, body) : el("p", { class: "empty" }, "没有" + title + "。" + (kind === "forecast" ? "两类来源都没有时，这个地点按搜索词采集。" : "")),
+    el("button", { class: "add-row", type: "button", id: key + "-add", svg: ICON.plus, onclick: () => set(rows.concat([newSource(Object.keys(types)[0])])) }, "添加" + title));
+}
+
+async function testSource(tkey, src, loc) {
+  S.srcTest[tkey] = { loading: true };
+  rerenderEditors();
+  let r;
+  try { r = await api("POST", "/api/weather-source-test", { source: src, location: { latitude: loc.latitude, longitude: loc.longitude } }); }
+  catch (e) { S.srcTest[tkey] = { error: "与设置服务的连接中断。" }; rerenderEditors(); return; }
+  S.srcTest[tkey] = r.ok ? r.data.result : { error: r.data.message || "测试没有完成。" };
+  rerenderEditors();
+}
+
+function testResult(res) {
+  if (res.error) return el("div", { class: "src-msg test-fail" }, res.error);
+  const good = res.state === "ok" || res.state === "attention";
+  return el("div", { class: "src-msg " + (good ? "test-ok" : "test-fail") },
+    el("strong", null, TEST_STATE[res.state] || res.state),
+    res.data_time ? " · 数据时刻 " + res.data_time : "",
+    res.summary ? el("div", null, res.summary) : null,
+    res.detail ? el("div", { class: "small-print" }, res.detail) : null,
+    good ? null : el("div", { class: "small-print" }, "测试没通过也可以保存；每天运行时会自动换用下一个来源。"));
+}
 // ---------------------------------------------------------------
 // Settings window: browser, where it opens, last position
 // (machine-local, /api/window; see scripts/lib/settings-window.ps1)
@@ -1605,16 +1828,88 @@ function renderEng() {
     info("info", "发送门禁", "格式校验（validator）通过" + (selfCheck ? "、运行的 Agent 完成发送前自检" : "") + "，才会发送邮件。");
   }
   if (h && !h.error) {
-    const b = h.backups;
-    info("info", "设置备份", "每次在这个窗口保存前，会把要改动的配置文件先复制一份到 config/.backup/<时间>/；保存失败时自动从这里恢复，也可以用它找回以前的设置。" + (b.count ? "目前有 " + b.count + " 份，最近一次 " + b.latest.replace(/^(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})(\d{2}).*$/, "$1 $2:$3") + "。不进入 Git，可以随时清理。" : "还没有备份，第一次保存时会自动创建。"));
+    info("info", "保存与历史", "保存前先在副本上校验，写入失败会自动恢复到保存前的样子；不保留备份副本，以前的设置从 Git 历史找回。");
     if (h.git) info("info", "Git 记录", "这个窗口保存只改文件，不会自动提交到 Git。" + (h.git.changedFiles ? "现在 config/ 有 " + h.git.changedFiles + " 个文件改过但还没提交；需要同步到其他电脑或留存历史时，可以让 Agent 帮你提交。" : "现在 config/ 没有未提交的改动。"));
   }
 
   p.append(
     section("运行环境", "这台电脑能否运行 Daily Brief：正常 / 需要注意 / 无法确认 / 异常。", envCard),
-    section("运行与保存", "简报由谁运行、按什么门禁发送，以及这个窗口保存设置时的备份和 Git 状态。", el("div", { class: "card" }, el("ul", { class: "checks" }, items))));
+    section("来源可用性", "新闻优先来源和天气固定来源能不能取到、是否在更新。每天采集前检查一次；失效的来源只是排到最后再试，不会跳过核实。", sourceHealthCard()),
+    section("运行与保存", "简报由谁运行、按什么门禁发送，以及这个窗口保存设置的方式和 Git 状态。", el("div", { class: "card" }, el("ul", { class: "checks" }, items))));
 }
 
+// ---------------------------------------------------------------
+// 工程状态 → 来源可用性 (/api/source-health, read-only; "立即检查" runs
+// scripts/check-news-sources.ps1 -NoWrite and stores nothing)
+// ---------------------------------------------------------------
+
+const SRC_LV = { ok: "ok", attention: "warn", failed: "err", unconfirmed: "unknown" };
+const SRC_WORD = { ok: "正常", attention: "需要注意", failed: "失效", unconfirmed: "无法确认" };
+
+async function loadSourceHealth() {
+  S.srcHealth = { loading: true };
+  renderEng();
+  let r;
+  try { r = await api("GET", "/api/source-health"); } catch (e) { S.srcHealth = { error: "与设置服务的连接中断。" }; renderEng(); return; }
+  S.srcHealth = r.ok ? r.data : { error: r.data.message || "读不到来源记录。" };
+  renderEng();
+}
+
+async function checkSourcesNow() {
+  S.srcCheck = { loading: true };
+  renderEng();
+  let r;
+  try { r = await api("POST", "/api/source-health/check"); } catch (e) { S.srcCheck = { error: "与设置服务的连接中断。" }; renderEng(); return; }
+  S.srcCheck = r.ok ? r.data : { error: r.data.message || "检查没有完成。" };
+  renderEng();
+}
+
+function fmtTime(iso) {
+  if (!iso) return "—";
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso));
+  if (day) return Number(day[2]) + "/" + Number(day[3]);
+  const d = new Date(iso);
+  return isNaN(d) ? String(iso) : d.toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+function sourceItem(name, state, detail, dataTime, checkedAt, extra) {
+  const lv = SRC_LV[state] || "unknown";
+  return el("li", { class: lv },
+    el("span", { class: "sdot" }),
+    el("span", { class: "t" }, name, el("span", { class: "lv-tag " + lv }, SRC_WORD[state] || "无法确认")),
+    el("span", { class: "d" }, [detail || null, "最新内容 " + fmtTime(dataTime), "检查于 " + fmtTime(checkedAt), extra || null].filter(Boolean).join(" · ")));
+}
+
+function sourceHealthCard() {
+  const h = S.srcHealth, c = S.srcCheck;
+  const body = [];
+  if (c && c.loading) body.push(el("p", { class: "facts-line" }, "正在检查新闻来源和天气来源，大约需要二三十秒…"));
+  else if (c && c.error) body.push(el("p", { class: "facts-line warn-text" }, c.error));
+  else if (c && c.sources) {
+    for (const [kind, title] of [["news", "刚才的检查 · 新闻优先来源"], ["weather", "刚才的检查 · 天气固定来源"]]) {
+      const list = c.sources.filter(s => (s.kind || "news") === kind);
+      body.push(el("div", { class: "group-head" }, title, el("span", null, "只显示，不写入每天运行用的记录")));
+      body.push(list.length ? el("ul", { class: "checks" }, list.map(s => sourceItem(s.name, s.state, s.detail, s.data_time, s.checked_at)))
+        : el("p", { class: "facts-line" }, kind === "weather" ? "当前环境没有配置天气固定来源，天气按搜索词采集。" : "没有优先新闻来源。"));
+    }
+  }
+  if (!h || h.loading) body.push(el("p", { class: "facts-line" }, "正在读取每天运行时记录的结果…"));
+  else if (h.error) body.push(el("p", { class: "facts-line warn-text" }, h.error));
+  else if (!h.available) body.push(el("p", { class: "facts-line" }, h.message));
+  else {
+    for (const [kind, title, sub] of [["news", "新闻优先来源", "每天采集前的检查结果"], ["weather", "天气固定来源", "天气脚本每天取数时的记录"]]) {
+      const list = h.entries.filter(e => e.kind === kind);
+      if (!list.length) continue;
+      body.push(el("div", { class: "group-head" }, title, el("span", null, sub)));
+      body.push(el("ul", { class: "checks" }, list.map(e => sourceItem(e.name, e.state, e.detail, e.data_time, e.checked_at,
+        e.degraded_until && new Date(e.degraded_until) > new Date() ? "暂时排到最后，到 " + fmtTime(e.degraded_until) : null))));
+    }
+  }
+  return el("div", { class: "card" }, body,
+    el("div", { class: "agent-note" },
+      el("span", null, "单次超时或被拒绝（403）只算「无法确认」；连续两次失败才算「失效」。"),
+      el("span", null, el("button", { class: "btn small", type: "button", id: "src-check-now", disabled: !!(c && c.loading), onclick: checkSourcesNow }, "立即检查"))));
+}
 // ---------------------------------------------------------------
 // Render: 部署与 Agent
 // ---------------------------------------------------------------
@@ -1726,7 +2021,7 @@ function onSave() {
         el("div", { class: "to" }, d.fmt(readSetting(d, "draft")))]))),
     schedule ? el("p", { class: "callout warn" }, "运行时间和触发方式只改配置；你平台上的定时任务需要另外同步，保存后会提供同步请求。") : null,
     el("p", { class: "small-print" },
-      "会写入 " + plan.length + " 个配置文件：当前使用的配置" + (snapshots ? "，以及" + (everyEnv ? "各环境" : "当前环境") + "的快照（" + snapshots + " 个），切换环境后设置不会丢失" : "") + "。保存前会先校验并自动备份，失败会自动恢复。下一次运行就会按新设置执行。"),
+      "会写入 " + plan.length + " 个配置文件：当前使用的配置" + (snapshots ? "，以及" + (everyEnv ? "各环境" : "当前环境") + "的快照（" + snapshots + " 个），切换环境后设置不会丢失" : "") + "。保存前会先校验，失败会自动恢复（不保留备份）。下一次运行就会按新设置执行。"),
     actions(
       el("button", { class: "btn ghost", type: "button", onclick: closeDialog }, "取消"),
       el("button", { class: "btn primary", type: "button", onclick: () => doSave(plan, schedule, defs.some(d => d.id.endsWith(".trigger"))) }, "保存")));
@@ -1734,7 +2029,7 @@ function onSave() {
 
 async function doSave(plan, scheduleChanged, triggerChanged) {
   S.busy = true; updateSavebar();
-  busyDialog("正在校验、备份并保存…");
+  busyDialog("正在校验并保存…");
   const before = { daily: Object.assign({}, S.orig[BRIEF].schedule || {}), recap: S.engine.clone(S.orig[BRIEF].recap || {}) };
   const writes = {};
   for (const p of plan) writes[p.rel] = p.newText;
@@ -1745,7 +2040,7 @@ async function doSave(plan, scheduleChanged, triggerChanged) {
   if (r.ok) {
     closeDialog();
     await loadState();
-    toast("已保存，并已自动备份");
+    toast("已保存");
     if (scheduleChanged) {
       S.scheduleBefore = before;
       renderDeploy();
@@ -1813,6 +2108,109 @@ async function doSwitch(target) {
 }
 
 // ---------------------------------------------------------------
+// Environments: create (copy of the current one, or blank) and delete.
+// The new snapshot is built from the active snapshot's text with the same
+// minimal text edits as a save (engine.applyEdit), so its formatting and every
+// shared setting stay identical; the server validates, writes and undoes on
+// failure (settings-server.ps1 Invoke-ProfileChange).
+// ---------------------------------------------------------------
+
+function needsCleanDraft() {
+  if (!changedDefs().length) return false;
+  openDialog(el("h2", null, "先处理没保存的修改"), el("p", null, "你有修改还没保存。请先保存或放弃，再新建或删除环境。"),
+    actions(el("button", { class: "btn primary", type: "button", onclick: closeDialog }, "知道了")));
+  return true;
+}
+
+function suggestId(name) {
+  const base = String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return base || "env-" + (S.profiles.length + 1);
+}
+
+function buildProfileText(id, name, blank) {
+  const E = S.engine;
+  const src = S.ws.files[BRIEF].snapshots[S.activeId];
+  let text = src.text;
+  text = E.applyEdit(text, ["profile", "id"], id);
+  text = E.applyEdit(text, ["profile", "display_name"], name);
+  if (blank) {
+    text = E.applyEdit(text, ["timezone"], blank.timezone);
+    text = E.applyEdit(text, ["validator_timezone_id"], blank.windows);
+    text = E.applyEdit(text, ["weather", "locations"], [{
+      id: "place-1", role: "self", location: blank.location, display_area: blank.area, nearby_reference: [],
+      search_queries: [blank.location + " 天气预报", blank.location + " 天气预警"]
+    }]);
+  }
+  return text;
+}
+
+function onNewProfile() {
+  if (actionsBlocked() || needsCleanDraft()) return;
+  const zones = (typeof Intl.supportedValuesOf === "function") ? Intl.supportedValuesOf("timeZone") : [];
+  const name = el("input", { class: "field-in", id: "new-env-name", "aria-label": "环境名称", placeholder: "如 日本·东京" });
+  const id = el("input", { class: "field-in", id: "new-env-id", "aria-label": "环境 ID", placeholder: "如 japan-tokyo" });
+  let idTouched = false;
+  id.addEventListener("input", () => { idTouched = true; });
+  name.addEventListener("input", () => { if (!idTouched) id.value = suggestId(name.value); });
+  const mode = el("div", { class: "segmented", role: "group", "aria-label": "新环境从哪里开始" });
+  let blank = false;
+  const tz = el("input", { class: "field-in", id: "new-env-tz", list: "new-tz-list", "aria-label": "时区", placeholder: "如 Asia/Tokyo" });
+  const loc = el("input", { class: "field-in", id: "new-env-loc", "aria-label": "地点", placeholder: "如 东京都新宿区" });
+  const area = el("input", { class: "field-in", id: "new-env-area", "aria-label": "显示名称", placeholder: "如 东京·新宿" });
+  const blankFields = el("div", { hidden: true }, fields(["时区", el("span", null, tz, el("datalist", { id: "new-tz-list" }, zones.map(z => el("option", { value: z }))))], ["地点", loc], ["显示名称", area]),
+    el("p", { class: "hint" }, "新环境沿用所有通用设置（新闻、深度阅读、邮件、运行时间等），只有时区和天气地点从头填写；天气来源可以之后在偏好设置里添加。"));
+  const copyHint = el("p", { class: "hint" }, "复制当前环境的时区和天气地点（含来源与搜索词），之后再改。");
+  const pick = b => { blank = b; for (const btn of mode.children) btn.setAttribute("aria-pressed", String(btn.dataset.v === String(b))); blankFields.hidden = !b; copyHint.hidden = b; };
+  mode.append(el("button", { type: "button", "data-v": "false", onclick: () => pick(false) }, "复制当前环境"), el("button", { type: "button", "data-v": "true", onclick: () => pick(true) }, "从空白开始"));
+  pick(false);
+  const err = el("div", { class: "pref-error", hidden: true });
+  const fail = m => { err.textContent = m; err.hidden = false; };
+  openDialog(el("h2", null, "新建环境"),
+    fields(["名称", name], ["ID", id, "小写字母、数字和连字符，创建后不能改"], ["开始方式", mode]),
+    copyHint, blankFields, err,
+    actions(el("button", { class: "btn ghost", type: "button", onclick: closeDialog }, "取消"),
+      el("button", { class: "btn primary", type: "button", id: "new-env-create", onclick: async () => {
+        const n = name.value.trim(), i = id.value.trim();
+        if (!n) return fail("请填写环境名称。");
+        if (!/^[a-z0-9][a-z0-9-]*$/.test(i)) return fail("ID 只能用小写字母、数字和连字符，并以字母或数字开头。");
+        if ((S.dirs || []).includes(i)) return fail("已经有 ID 为 " + i + " 的环境。");
+        let b = null;
+        if (blank) {
+          if (!tz.value.trim() || !loc.value.trim() || !area.value.trim()) return fail("请填写时区、地点和显示名称。");
+          const r = await api("POST", "/api/timezone", { iana: tz.value.trim() });
+          if (!r.ok) return fail(r.data.message || "不认识这个时区。");
+          b = { timezone: r.data.iana, windows: r.data.windows, location: loc.value.trim(), area: area.value.trim() };
+        }
+        let text;
+        try { text = buildProfileText(i, n, b); } catch (e) { return fail(e.message); }
+        await doProfileChange("create", { id: i, files: { [BRIEF]: text } }, "正在创建「" + n + "」…", "已创建「" + n + "」，需要时在环境卡片上切换过去");
+      } }, "创建")));
+  setTimeout(() => name.focus(), 0);
+}
+
+function onDeleteProfile(pr) {
+  if (actionsBlocked() || needsCleanDraft()) return;
+  openDialog(el("h2", null, "删除「" + pr.name + "」？"),
+    el("p", null, "这个环境的配置（时区 " + (pr.timezone || "—") + "、天气 " + (pr.areas.join("、") || "—") + "）会从 config/profiles/" + pr.id + "/ 删除。正在使用的环境不受影响。"),
+    el("p", { class: "small-print" }, "不保留备份；需要找回时可以从 Git 历史恢复。"),
+    actions(el("button", { class: "btn ghost", type: "button", onclick: closeDialog }, "取消"),
+      el("button", { class: "btn danger", type: "button", id: "env-delete-confirm", onclick: () => doProfileChange("delete", { id: pr.id }, "正在删除「" + pr.name + "」…", "已删除「" + pr.name + "」") }, "删除")));
+}
+
+async function doProfileChange(op, body, busyText, doneText) {
+  S.busy = true;
+  busyDialog(busyText);
+  let r;
+  try { r = await api("POST", "/api/profile/" + op, Object.assign({ base: baseShas(), dirs: S.dirs || [] }, body)); }
+  catch (e) { S.busy = false; return; }
+  S.busy = false;
+  if (r.ok) { closeDialog(); await loadState(); toast(doneText); refreshAll(); return; }
+  const reload = r.data.code === "changed"
+    ? el("button", { class: "btn", type: "button", onclick: async () => { closeDialog(); await loadState(); refreshHealth(); } }, "重新载入")
+    : null;
+  errorDialog(op === "create" ? "没有创建" : "没有删除", r.data.message || "操作失败。", r.data.issues, reload);
+}
+// ---------------------------------------------------------------
 // Tabs, lifecycle
 // ---------------------------------------------------------------
 
@@ -1862,6 +2260,7 @@ async function main() {
     if (!S.gone) { S.loadError = S.loadError || e.message; renderAll(); }
   }
   refreshAll().catch(() => {});
+  loadSourceHealth().catch(() => {});
   setInterval(() => { if (!S.gone) api("POST", "/api/ping").catch(() => {}); }, 15000);
 }
 
