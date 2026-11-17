@@ -112,7 +112,7 @@ if (-not $dateOk) {
 
 # 6. Required sections
 $requiredSections = @(
-    "## .*今日天气",
+    "## .*(今日户外环境|今日天气)",
     "## 📰 今日要闻",
     "## 📖 今日值得读",
     "## 💬 今日寄语"
@@ -127,7 +127,7 @@ foreach ($pattern in $requiredSections) {
 # 7. Weather source must be visible as a named Markdown link.
 $weatherSectionMatch = [regex]::Match(
     $contentNormalized,
-    "(?ms)^##\s+.*今日天气[^\n]*\n(?<body>.*?)(?=^##\s|\z)"
+    "(?ms)^##\s+.*(?:今日户外环境|今日天气)[^\n]*\n(?<body>.*?)(?=^##\s|\z)"
 )
 $weatherContent = if ($weatherSectionMatch.Success) { $weatherSectionMatch.Groups["body"].Value } else { "" }
 $weatherSourcePattern = "(?m)^-\s+来源：\s*\[[^\]]+\]\(https?://[^)]+\)(?:\s*·\s*\[[^\]]+\]\(https?://[^)]+\))*\s*$"

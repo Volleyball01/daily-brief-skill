@@ -220,8 +220,8 @@ foreach ($section in $requiredSections) {
     }
 }
 
-if ($contentNormalized -notmatch "(?m)^##\s+.*今日天气") {
-    Add-Error "缺少固定栏目：## 今日天气（可带天气图标）"
+if ($contentNormalized -notmatch "(?m)^##\s+.*(今日户外环境|今日天气)") {
+    Add-Error "缺少固定栏目：## 今日户外环境（季节图标由 finalize 写入）"
 }
 
 # 10. Weather fields and sources, per ### block (multi-location format)
@@ -235,7 +235,7 @@ $weatherFields = @(
 
 $weatherSectionMatch = [regex]::Match(
     $contentNormalized,
-    "(?ms)^##\s+.*今日天气[^\n]*\n(?<body>.*?)(?=^##\s|\z)"
+    "(?ms)^##\s+.*(?:今日户外环境|今日天气)[^\n]*\n(?<body>.*?)(?=^##\s|\z)"
 )
 $weatherContent = if ($weatherSectionMatch.Success) { $weatherSectionMatch.Groups["body"].Value } else { "" }
 
@@ -248,7 +248,7 @@ $weatherSourcePattern = "(?m)^-\s+来源：\s*\[[^\]]+\]\(https?://[^)]+\)(?:\s*
 
 # Every location is a "### <display_area>" block with its own named source.
 if ($weatherBlocks.Count -eq 0) {
-    Add-Error "今日天气栏目缺少地点 block：每个地点写成「### 地点名」，并带命名 Markdown 来源链接（- 来源：[来源名](URL)）。"
+    Add-Error "今日户外环境栏目缺少地点 block：每个地点写成「### 地点名」，并带命名 Markdown 来源链接（- 来源：[来源名](URL)）。"
 }
 
 foreach ($block in $weatherBlocks) {

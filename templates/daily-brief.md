@@ -1,6 +1,6 @@
 # YYYY年MM月DD日（星期X）早间简报
 
-## {{weather_icon}} 今日天气
+## 今日户外环境
 
 ### <display_area>
 

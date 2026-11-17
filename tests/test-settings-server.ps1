@@ -504,7 +504,12 @@ try {
     [IO.File]::WriteAllText($rtFile, (ConvertTo-Json @{ schema_version = 1; machine_id = "test"; data_root = $dataRoot; tools = @{ email_command = $null } }), $utf8NoBom)
     $newsSeam = Join-Path $tempRoot "news-seam"
     New-Item -ItemType Directory -Path $newsSeam -Force | Out-Null
-    [IO.File]::WriteAllText((Join-Path $newsSeam "bbc.body"), '<?xml version="1.0"?><rss version="2.0"><channel><item><title>a</title><pubDate>Mon, 09 Nov 2026 03:00:00 GMT</pubDate></item></channel></rss>', $utf8NoBom)
+    # The feed's newest item is 3 hours old at test time: fresh under the 24-hour rule
+    # whenever the test runs (a fixed date turned this check stale a day later).
+    $bbcPub = [DateTime]::UtcNow.AddHours(-3)
+    $bbcPub = [DateTime]::new($bbcPub.Year, $bbcPub.Month, $bbcPub.Day, $bbcPub.Hour, $bbcPub.Minute, $bbcPub.Second, [DateTimeKind]::Utc)
+    $bbcIso = $bbcPub.ToString("yyyy-MM-ddTHH:mm:ssZ", [cultureinfo]::InvariantCulture)
+    [IO.File]::WriteAllText((Join-Path $newsSeam "bbc.body"), "<?xml version=`"1.0`"?><rss version=`"2.0`"><channel><item><title>a</title><pubDate>$($bbcPub.ToString('r', [cultureinfo]::InvariantCulture))</pubDate></item></channel></rss>", $utf8NoBom)
     $wxSeam = Join-Path $tempRoot "weather-seam-check"
     New-Item -ItemType Directory -Path $wxSeam -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "fixtures/weather-sources/jma_r8_270000.json") -Destination (Join-Path $wxSeam "jma_warning.body")
@@ -527,7 +532,7 @@ try {
     $r = Invoke-Api POST "/api/source-health/check"
     $bbc = @($r.Json.sources | Where-Object { $_.name -eq "BBC" })[0]
     $reuters = @($r.Json.sources | Where-Object { $_.name -eq "Reuters" })[0]
-    Assert-True ($r.Status -eq 200 -and $bbc.state -eq "ok" -and (Get-Iso $bbc.data_time) -eq "2026-11-09T03:00:00Z" -and $reuters.state -eq "unconfirmed") "check now must run the checker on this config/. $($r.Content)"
+    Assert-True ($r.Status -eq 200 -and $bbc.state -eq "ok" -and (Get-Iso $bbc.data_time) -eq $bbcIso -and $reuters.state -eq "unconfirmed") "check now must run the checker on this config/. $($r.Content)"
     Assert-True ((Get-FileHash -LiteralPath $healthFile).Hash -eq $storedHash) "check now must not write the stored results."
     Assert-True (@($r.Json.sources | Where-Object { $_.name -ceq "新华社" }).Count -eq 1) "Chinese source names must come back intact. $($r.Content)"
     $activeCfg = Get-Content -LiteralPath (Join-Path $healthWs "daily-brief.config.json") -Raw | ConvertFrom-Json

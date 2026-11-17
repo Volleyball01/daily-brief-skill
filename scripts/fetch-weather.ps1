@@ -17,6 +17,11 @@
   is the answer, the next usable one is the cross-check. None usable =
   "unconfirmed", never "none".
 
+  Rainbow: every location with latitude/longitude also gets "rainbow"
+  (lib/rainbow.ps1): status possible / none / unavailable and, when possible,
+  the hours, the side of the sky and a ready sentence. The Collector copies
+  the sentence into weather.json; finalize writes the "- 彩虹：" line from it.
+
   Locations without fixed sources (scripted=false) stay with the Collector's
   search flow. Each source attempt records request / parse / valid / timely
   and a state (scripts/lib/weather-sources.ps1). A source judged "failed" on
@@ -58,6 +63,7 @@ $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding = $Utf8NoBom
 . (Join-Path (Join-Path $PSScriptRoot 'lib') 'runtime-paths.ps1')
 . (Join-Path (Join-Path $PSScriptRoot 'lib') 'weather-sources.ps1')
+. (Join-Path (Join-Path $PSScriptRoot 'lib') 'rainbow.ps1')
 
 $DegradeHours = 24
 $FailuresToDemote = 2
@@ -137,6 +143,13 @@ function Get-SourceName([string]$Type) {
     }
 }
 
+# Rainbow hint for any location with coordinates, scripted or not (after the
+# weather sources, so their request order is unchanged).
+function Add-Rainbow($Entry, $Loc) {
+    $r = Get-RainbowHint $Loc $Date ([string]$config.timezone)
+    if ($r) { $Entry.rainbow = $r }
+}
+
 # ---------------------------------------------------------------- per location
 $fields = @('weather', 'high_temp', 'low_temp', 'precipitation')
 $out = [ordered]@{
@@ -152,6 +165,7 @@ foreach ($loc in @($config.weather.locations)) {
     $entry = [ordered]@{ id = [string]$loc.id; display_area = [string]$loc.display_area; scripted = ($fsrc.Count + $wsrc.Count) -gt 0 }
     if (-not $entry.scripted) {
         $entry.note = '没有配置固定来源，按搜索流程采集。'
+        Add-Rainbow $entry $loc
         $out.locations += $entry
         continue
     }
@@ -226,6 +240,7 @@ foreach ($loc in @($config.weather.locations)) {
     $entry.forecast = $forecast
     $entry.warning = $warning
     $entry.attempts = @($attempts | ForEach-Object { $x = [ordered]@{}; foreach ($k in $_.Keys) { if ($k -ne 'data') { $x[$k] = $_[$k] } }; $x })
+    Add-Rainbow $entry $loc
     $out.locations += $entry
 }
 
@@ -242,5 +257,7 @@ try { Write-JsonAtomic $HealthPath $health } catch { Write-Output "WEATHER_FETCH
 
 $scripted = @($out.locations | Where-Object { $_.scripted })
 $summary = @($scripted | ForEach-Object { "$($_.display_area): forecast=$(if ($_.forecast.complete) { 'complete' } else { 'missing ' + ($_.forecast.missing -join '/') }) warning=$($_.warning.status)" }) -join '; '
+$rainbows = @($out.locations | Where-Object { $_.rainbow -and $_.rainbow.status -eq 'possible' } | ForEach-Object { $_.display_area })
+if ($rainbows.Count) { $summary += "; rainbow possible: $($rainbows -join ', ')" }
 Write-Output "WEATHER_FETCH: $OutFile scripted=$($scripted.Count)/$(@($out.locations).Count) $summary"
 exit 0

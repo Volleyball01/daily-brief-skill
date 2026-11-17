@@ -261,7 +261,8 @@ try {
     }
     Assert-True ($template -match "来源：\[[^\]]+\]\([^)]+\)") "Template must show Deep Reading source as a Markdown link."
     Assert-True ($template -notmatch "链接：") "Template must not use the old Deep Reading link field."
-    Assert-True ($template -match "\{\{weather_icon\}\}") "Template must use the adaptive weather icon placeholder."
+    Assert-True ($template -match "(?m)^## 今日户外环境\r?$") "Template heading is 今日户外环境 without an icon (finalize writes the season icon)."
+    Assert-True ($template -notmatch "\{\{weather_icon\}\}") "Template must not ask the writer for a weather icon."
     Assert-True ($template -notmatch "<!--|-->") "Template must not contain HTML comments."
 
     $writerRuntimePath = Join-Path $repoRoot "prompt\writer-sender-runtime.md"
@@ -471,12 +472,12 @@ try {
 
     [System.IO.File]::WriteAllText($fixturePath, $fixture, [System.Text.UTF8Encoding]::new($false))
 
-    foreach ($weatherHeading in @("## ☀️ 今日天气", "## ☔ 今日天气", "## 🌧 今日天气", "## 🌤 今日天气")) {
+    foreach ($weatherHeading in @("## 今日户外环境", "## 🍁 今日户外环境", "## ☃️ 今日户外环境", "## ☀️ 今日天气", "## 🌤 今日天气")) {
         $weatherHeadingFixture = $fixture -replace "(?m)^##\s+.*今日天气.*$", $weatherHeading
         [System.IO.File]::WriteAllText($fixturePath, $weatherHeadingFixture, [System.Text.UTF8Encoding]::new($false))
         $weatherHeadingOutput = & $validatorPath -FilePath $fixturePath -ExpectedDate "2026-06-05" 2>&1
-        Assert-True ($LASTEXITCODE -eq 0) "Validator must accept adaptive weather heading: $weatherHeading"
-        Assert-True (($weatherHeadingOutput -join "`n") -match "^PASS") "Adaptive weather heading must pass: $weatherHeading"
+        Assert-True ($LASTEXITCODE -eq 0) "Validator must accept the section heading: $weatherHeading"
+        Assert-True (($weatherHeadingOutput -join "`n") -match "^PASS") "Section heading must pass: $weatherHeading"
     }
 
     [System.IO.File]::WriteAllText($fixturePath, $fixture, [System.Text.UTF8Encoding]::new($false))

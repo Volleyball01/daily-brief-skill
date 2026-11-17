@@ -30,7 +30,7 @@ try {
     $html = Read-Fixture "tenki_forecast.html"
     $r = ConvertFrom-TenkiForecast $html $date
     Assert-True ($r.state -eq "ok" -and $r.data.weather -eq "曇時々雨" -and $r.data.high_temp -eq 16 -and $r.data.low_temp -eq 11) "tenki forecast parses weather and temperatures. $($r | ConvertTo-Json -Compress -Depth 5)"
-    Assert-True ($r.data.precipitation.text -eq "06-12 60% · 12-18 60% · 18-24 40%" -and $null -eq $r.data.precipitation.slots[0].pop) "past periods ('---') stay empty, the rest are read."
+    Assert-True ($r.data.precipitation.text -eq "06-12时 60%／12-18时 60%／18-24时 40%" -and $null -eq $r.data.precipitation.slots[0].pop) "past periods ('---') stay empty, the rest are read."
     $r = ConvertFrom-TenkiForecast $html "2026-11-10"
     Assert-True ($r.timely -eq "stale" -and $r.state -eq "attention") "yesterday's page is stale for today."
     $r = ConvertFrom-TenkiForecast ($html -replace 'rain-probability', 'renamed-row') $date
@@ -125,7 +125,7 @@ try {
     $x = Invoke-Fetch "2026-11-09T00:00:00Z"
     $ib = $x.Result.locations[0]
     Assert-True ($ib.scripted -and $ib.forecast.complete -and $ib.forecast.weather.value -eq "曇時々雨") "all sources fine: forecast complete from tenki."
-    Assert-True (-not ($x.Requests -match '^open_meteo')) "Open-Meteo is not requested when tenki is complete."
+    Assert-True (-not ($x.Requests -match '^open_meteo ')) "Open-Meteo is not requested when tenki is complete."
     Assert-True ($ib.warning.status -eq "none" -and $ib.warning.source -like "jma_warning:*" -and $ib.warning.cross_check.agree) "warnings from JMA, cross-checked with tenki."
     Assert-True (-not $x.Result.locations[1].scripted) "a location without fixed sources stays with the search flow."
     Assert-True (@($ib.sources).Count -eq 3 -and $ib.sources[0].url -like "https://tenki.jp/forecast/*") "evidence-shaped sources are listed."
@@ -216,6 +216,58 @@ try {
     Assert-True ($ib.warning.status -eq "unconfirmed" -and $jf -match "未能确认" -and $jf -notmatch "なし") "an 'unconfirmed' source is never cited as 'なし'. got: $jf"
 
     Write-Output "PASS: fetch-weather end to end (fill order, demotion and recovery, unconfirmed, cross-check, unknown codes)"
+
+    # ------------------------------------------------------------ rainbow hint
+    . (Join-Path $repoRoot "scripts/lib/rainbow.ps1")
+    # Open-Meteo hourly answer for 2 days; $Rain / $Sun: hour-ending "yyyy-MM-ddTHH" -> mm / seconds.
+    # $Showers / $Snow (optional): the same for showers and snowfall; snow is never rain.
+    function New-RainbowJson([string]$Day, [hashtable]$Rain, [hashtable]$Sun, [hashtable]$Showers = @{}, [hashtable]$Snow = @{}) {
+        $start = [datetime]::ParseExact($Day, "yyyy-MM-dd", $null)
+        $time = @(); $p = @(); $sh = @(); $sn = @(); $s = @()
+        $at = { param($h, $k) if ($h.ContainsKey($k)) { $h[$k] } else { 0.0 } }
+        for ($i = 0; $i -lt 48; $i++) {
+            $k = $start.AddHours($i).ToString("yyyy-MM-ddTHH")
+            $time += "$($k):00"; $p += (& $at $Rain $k); $sh += (& $at $Showers $k); $sn += (& $at $Snow $k); $s += (& $at $Sun $k)
+        }
+        return ([ordered]@{ utc_offset_seconds = 32400; hourly = [ordered]@{ time = $time; rain = $p; showers = $sh; snowfall = $sn; sunshine_duration = $s } } | ConvertTo-Json -Depth 4)
+    }
+    $p = Get-SunPosition ([datetime]"2026-11-17T03:00:00") 34.63 135.61   # 12:00 JST
+    Assert-True ([math]::Abs($p.Elevation - 36.3) -lt 1 -and [math]::Abs($p.Azimuth - 180) -lt 8) "sun position at Osaka noon in November: $($p.Elevation) / $($p.Azimuth)"
+    $r = ConvertFrom-OpenMeteoRainbow (New-RainbowJson $date @{ "$($date)T17" = 0.5 } @{ "$($date)T17" = 1800 }) $date 34.63 135.61
+    Assert-True ($r.status -eq "possible" -and $r.text -eq "16–17 时阵雨间有阳光，东北方天空可能见到彩虹") "afternoon shower in sunshine (November): north-east, opposite the sun. got: $($r.text)"
+    $r = ConvertFrom-OpenMeteoRainbow (New-RainbowJson $date @{ "$($date)T08" = 0.3 } @{ "$($date)T09" = 900 }) $date 34.63 135.61
+    Assert-True ($r.status -eq "possible" -and $r.text -eq "7–8 时阵雨间有阳光，西北方天空可能见到彩虹") "morning rain, sun the hour after: north-west. got: $($r.text)"
+    $r = ConvertFrom-OpenMeteoRainbow (New-RainbowJson $date @{ "$($date)T08" = 0.3; "$($date)T17" = 0.3 } @{ "$($date)T08" = 900; "$($date)T17" = 900 }) $date 34.63 135.61
+    Assert-True ($r.text -eq "7–8 时西北方、16–17 时东北方天空可能见到彩虹（阵雨间有阳光）" -and @($r.windows).Count -eq 2) "two windows on both sides. got: $($r.text)"
+    $r = ConvertFrom-OpenMeteoRainbow (New-RainbowJson $date @{ "$($date)T13" = 0.5 } @{ "$($date)T13" = 1800 }) $date 34.63 135.61
+    Assert-True ($r.text -eq "12–13 时阵雨间有阳光，北方天空可能见到彩虹") "winter noon: the sun is low in the south, the rainbow is in the north. got: $($r.text)"
+    $h = @{}; $sun = @{}; foreach ($i in 11..15) { $h["$($date)T$i"] = 0.5; $sun["$($date)T$i"] = 1800 }
+    $r = ConvertFrom-OpenMeteoRainbow (New-RainbowJson $date $h $sun) $date 34.63 135.61
+    Assert-True ($r.text -eq "10–13 时北方、13–15 时东北方天空可能见到彩虹（阵雨间有阳光）" -and @($r.windows).Count -eq 2) "a run across noon is split where the direction turns. got: $($r.text)"
+    $r = ConvertFrom-OpenMeteoRainbow (New-RainbowJson "2026-11-17" @{ "2026-11-17T18" = 0.5 } @{ "2026-11-17T17" = 1800 }) "2026-11-17" 34.63 135.61
+    Assert-True ($r.status -eq "none") "rain after sunset with sun the hour before: the shown hour needs the sun up"
+    $r = ConvertFrom-OpenMeteoRainbow (New-RainbowJson $date @{} @{ "$($date)T17" = 1800 } @{} @{ "$($date)T17" = 1.0 }) $date 34.63 135.61
+    Assert-True ($r.status -eq "none") "snow in sunshine is not a rainbow"
+    $r = ConvertFrom-OpenMeteoRainbow (New-RainbowJson $date @{} @{ "$($date)T17" = 1800 } @{ "$($date)T17" = 0.4 }) $date 34.63 135.61
+    Assert-True ($r.status -eq "possible") "showers count as rain"
+    $r = ConvertFrom-OpenMeteoRainbow (New-RainbowJson $date @{ "$($date)T17" = 0.5 } @{ "$($date)T15" = 1800 }) $date 34.63 135.61
+    Assert-True ($r.status -eq "none") "sunshine two hours away does not count"
+    $r = ConvertFrom-OpenMeteoRainbow (New-RainbowJson $date @{ "$($date)T17" = 0.05 } @{ "$($date)T17" = 1800 }) $date 34.63 135.61
+    Assert-True ($r.status -eq "none") "a trace of rain (< 0.1 mm) does not count"
+    $r = ConvertFrom-OpenMeteoRainbow (New-RainbowJson "2026-06-21" @{ "2026-06-21T13" = 1.0 } @{ "2026-06-21T13" = 1800 }) "2026-06-21" 34.63 135.61
+    Assert-True ($r.status -eq "none") "midsummer noon: the sun is too high for a rainbow"
+    $r = ConvertFrom-OpenMeteoRainbow (New-RainbowJson $date @{} @{}) "2026-12-01" 34.63 135.61
+    Assert-True ($r.status -eq "unavailable") "a forecast without the day is 'unavailable'"
+    $noOffset = (New-RainbowJson $date @{ "$($date)T17" = 0.5 } @{ "$($date)T17" = 1800 }) -replace '"utc_offset_seconds":\s*32400,?', ''
+    $r = ConvertFrom-OpenMeteoRainbow $noOffset $date 34.63 135.61
+    Assert-True ($r.status -eq "unavailable") "a response without utc_offset_seconds is 'unavailable', not a guess at UTC"
+    $rb = $all.Clone(); $rb.open_meteo_rainbow = (New-RainbowJson $date @{ "$($date)T17" = 0.5 } @{ "$($date)T17" = 1800 }); Set-Net $rb
+    $x = Invoke-Fetch "2026-11-09T03:00:00Z"
+    Assert-True ($x.Result.locations[0].rainbow.status -eq "possible" -and $x.Result.locations[0].rainbow.windows[0].side -eq "东北" -and $null -eq $x.Result.locations[1].rainbow) "fetch-weather: rainbow for a location with coordinates only"
+    Set-Net $all
+    $x = Invoke-Fetch "2026-11-09T03:10:00Z"
+    Assert-True ($x.Result.locations[0].rainbow.status -eq "unavailable" -and $x.Result.locations[0].forecast.complete) "rainbow request failing changes nothing else"
+    Write-Output "PASS: rainbow hint"
 
     # ------------------------------------------------------------ HTTP limits
     # Invoke-WsFetch against a local server standing in for the fixed host

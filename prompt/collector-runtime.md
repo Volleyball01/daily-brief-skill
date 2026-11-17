@@ -53,7 +53,7 @@ pwsh -NoProfile -File "<skill_root>/scripts/fetch-weather.ps1" -Date <ctx.date>
 
 它只写 `<evidence_dir>/weather-fetch.json`；**`weather.json` 只由你写**。脚本失败（退出码非 0）就走搜索流程，不重试、不修脚本。
 
-读 weather-fetch.json：`scripted=true` 的地点采用 `forecast` 的天气、气温、分时段降水概率（日文译成中文）；`missing` 的字段（来源全失败时即全部）先开配置的来源页面补齐，仍缺就用该地点的 `search_queries` 按搜索流程补。警报 `active` 写出名称，`none` 写无发布中；`unconfirmed` 按下面的警报规则人工核实一次（见 `note`；`verified=false` 的代码不能直接写进简报），`not_configured` 按搜索流程查一次；仍取不到写"未能确认"。来源用 `sources`；带伞建议和显著风险由你判断。`scripted=false` 按搜索流程。
+读 weather-fetch.json：`scripted=true` 的地点采用 `forecast` 的天气、气温、分时段降水概率（日文译成中文，降水照抄 `precipitation.text`）；`missing` 的字段（来源全失败时即全部）先开配置的来源页面补齐，仍缺就用该地点的 `search_queries` 按搜索流程补。警报 `active` 写名称，`none` 写无发布中；`unconfirmed` 按下面的警报规则人工核实一次（见 `note`；`verified=false` 的代码不能直接写进简报），`not_configured` 按搜索流程查一次；仍取不到写"未能确认"。来源用 `sources`；带伞建议和显著风险由你判断。`scripted=false` 按搜索流程。有 `rainbow.text` 就照抄进 weather.json 的 `rainbow`。
 
 搜索流程：按 `weather.locations[]` 逐地点采集：使用条目的 `location` / `display_area`、`forecast_sources` / `warning_sources` 中的页面（有的话先开）和 `search_queries`（`nearby_reference` 只用于搜索定位，不写入简报）。每个地点打开最终来源页面，记录：天气状况、最高/最低气温、**分时段**降水概率、带伞建议、警报/注意报，以及会改变当天行动的显著风险（酷热、强风、雷雨、大的早晚温差）。
 

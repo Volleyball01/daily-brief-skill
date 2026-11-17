@@ -26,6 +26,7 @@ Unified single/multi-location schema: one entry per location in config
       "precipitation": "午后 40% → 夜间 20%",
       "warning": "无发布中的气象预警",
       "umbrella_advice": "午后出门建议带伞",
+      "rainbow": "16–17 时阵雨间有阳光，东北方天空可能见到彩虹",
       "sources": [
         {
           "name": "中国天气网",
@@ -52,21 +53,20 @@ Unified single/multi-location schema: one entry per location in config
       "id": "yao", "display_area": "大阪·八尾", "scripted": true,
       "forecast": {
         "weather": { "value": "曇時々雨", "source": "tenki_forecast:https://tenki.jp/...", "language": "ja" },
-        "high_temp": { "value": 16.0, "source": "...", "language": "ja" },
-        "low_temp": { "value": 11.0, "source": "...", "language": "ja" },
-        "precipitation": { "value": { "slots": [{ "period": "06-12", "pop": 60 }], "text": "06-12 60%" }, "source": "...", "language": "ja" },
+        "high_temp": { "value": 16.0, ... }, "low_temp": { "value": 11.0, ... },
+        "precipitation": { "value": { "slots": [{ "period": "06-12", "pop": 60 }], "text": "06-12时 60%" }, "source": "...", "language": "ja" },
         "complete": true, "missing": []
       },
       "warning": {
         "status": "active | none | unconfirmed | not_configured",
         "items": [{ "name": "乾燥注意報", "level": "注意報", "status": "発表", "verified": true }],
         "lifted_today": [], "source": "jma_warning:270000/2721200", "data_time": "2026-11-09T09:01:00+09:00",
-        "cross_check": { "with": "tenki_warning:...", "agree": true, "detail": "一致" },
         "note": null,
         "text": "乾燥注意報 发布中"
       },
       "sources": [{ "name": "tenki.jp", "url": "https://tenki.jp/...", "supporting_fact": "..." }],
-      "attempts": [{ "source": "...", "request": "ok", "parse": "ok", "valid": "ok", "timely": "ok", "state": "ok", "detail": "", "data_time": "..." }]
+      "rainbow": { "status": "possible | none | unavailable", "text": "16–17 时…可能见到彩虹" },
+      "attempts": [{ "source": "...", "state": "ok", "detail": "" }]
     }
   ]
 }

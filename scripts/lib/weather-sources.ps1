@@ -71,6 +71,10 @@ function Get-JmaWarningName {
 # Name without the （レベルN） tail, for comparing JMA with tenki.
 function Get-WarningBaseName { param([string]$Name) return ($Name -replace '（レベル[0-9０-９]）$', '').Trim() }
 
+# Precipitation slots as the brief writes them: "06-12时 60%／12-18时 40%".
+# The email renderer reads this exact form, so the writer can copy it as is.
+function Format-WsRainText { param($Slots) return ((@($Slots) | ForEach-Object { "$($_.period)时 $($_.pop)%" }) -join '／') }
+
 function New-WsResult {
     return [ordered]@{ request = 'ok'; parse = 'skip'; valid = 'skip'; timely = 'skip'; state = 'unconfirmed'; detail = ''; data_time = $null; data = $null }
 }
@@ -127,7 +131,7 @@ function ConvertFrom-TenkiForecast {
         weather       = if ($telop.Success) { $telop.Groups[1].Value.Trim() } else { $null }
         high_temp     = if ($high.Success) { [double]$high.Groups[1].Value } else { $null }
         low_temp      = if ($low.Success) { [double]$low.Groups[1].Value } else { $null }
-        precipitation = if ($known.Count) { [ordered]@{ slots = $slots; text = (($known | ForEach-Object { "$($_.period) $($_.pop)%" }) -join ' · ') } } else { $null }
+        precipitation = if ($known.Count) { [ordered]@{ slots = $slots; text = (Format-WsRainText $known) } } else { $null }
         language      = 'ja'
     }
     $r.data = $data
@@ -191,7 +195,7 @@ function ConvertFrom-OpenMeteoForecast {
         weather       = if ($null -ne $code -and $script:WmoText.ContainsKey([int]$code)) { $script:WmoText[[int]$code] } else { $null }
         high_temp     = if ($null -ne $o.daily.temperature_2m_max[$di]) { [Math]::Round([double]$o.daily.temperature_2m_max[$di], 1) } else { $null }
         low_temp      = if ($null -ne $o.daily.temperature_2m_min[$di]) { [Math]::Round([double]$o.daily.temperature_2m_min[$di], 1) } else { $null }
-        precipitation = if ($known.Count) { [ordered]@{ slots = $slots; text = (($known | ForEach-Object { "$($_.period) $($_.pop)%" }) -join ' · ') } } else { $null }
+        precipitation = if ($known.Count) { [ordered]@{ slots = $slots; text = (Format-WsRainText $known) } } else { $null }
         language      = 'zh'
     }
     $missing = @($r.data.Keys | Where-Object { $_ -ne 'language' -and $null -eq $r.data[$_] })

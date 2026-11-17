@@ -39,7 +39,7 @@ pwsh -NoProfile -File "<skill_root>/scripts/resolve-stage-context.ps1" -Stage wr
 
 写入 `ctx.paths.brief_file`，标题使用 `ctx.date` 与 `ctx.weekday`，结构按模板：
 
-- 天气：按 `weather.json` 的 `locations[]` 顺序（与 `weather.locations[]` 一致）逐地点渲染 `### <display_area>` block，把模板中唯一的 block 原型重复 1..N 次，每个 block 保留一条命名来源链接。标题图标按已核验天气从 `weather.icon_map`（或 `weather.icon_allowed_aliases`）选择，条件不明时用"未知"对应图标。
+- 天气：按 `weather.json` 的 `locations[]` 顺序（与 `weather.locations[]` 一致）逐地点渲染 `### <display_area>` block，把模板中唯一的 block 原型重复 1..N 次，每个 block 保留一条命名来源链接。栏目标题照抄模板的 `## 今日户外环境`，不要自己加图标：finalize 脚本会按季节写入固定图标。地点有 `rainbow` 时（脚本按预报算出阵雨和阳光同时出现、太阳又不高），带伞建议里可以顺带一句，时段和方向照 `rainbow`，写成「可能」而不是「会有」；寄语也可以用。「- 彩虹：」附加行由 finalize 写，不要自己加。
 - 新闻：evidence 中每一条都写进正文，按重要性排序。只有某一条目自身字段互相矛盾（例如摘要与 `supporting_fact` 的数字不一致）时，才把这一条按 Evidence Repair 处理。
 - 今日值得读：`item` 有效则写该推荐；`item=null` 时写"今日暂无合适的深度阅读推荐"；`deep_reading.enabled=false` 时栏目保留，只写"今日未启用深度阅读推荐。"。
 - 不得写入 `## 🔍 自检`、逐条核验表、裸 URL、`YES` 标记或其他内部证据记录。
