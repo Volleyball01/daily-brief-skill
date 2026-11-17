@@ -373,6 +373,8 @@ function settingDefs() {
     field("nearby_reference", "天气附近参考", v => list(v, "（无）"));
     field("forecast_sources", "预报来源", sourcesFmt);
     field("warning_sources", "警报来源", sourcesFmt);
+    field("air_sources", "空气质量测站", sourcesFmt);
+    field("dust_sources", "黄砂预报", sourcesFmt);
     field("search_queries", "天气搜索词", queryFmt, { diff: listDiff });
   }
   return defs;
@@ -380,17 +382,62 @@ function settingDefs() {
 
 const SOURCE_TYPES = {
   forecast: { tenki_forecast: "tenki.jp 预报页", open_meteo: "Open-Meteo 模型预报" },
-  warning: { jma_warning: "气象厅 JMA", tenki_warning: "tenki.jp 警报页" }
+  warning: { jma_warning: "气象厅 JMA", tenki_warning: "tenki.jp 警报页" },
+  air: { soramame: "そらまめ 测站" },
+  dust: { tenki_yellow_sand: "tenki.jp 黄砂" }
 };
-const SOURCE_NAME = Object.assign({}, SOURCE_TYPES.forecast, SOURCE_TYPES.warning);
+const SOURCE_NAME = Object.assign({}, SOURCE_TYPES.forecast, SOURCE_TYPES.warning, SOURCE_TYPES.air, SOURCE_TYPES.dust);
+// tenki.jp yellow-sand pages: yellow-sand/<region>/<area>/ (read from the
+// tenki.jp yellow-sand index on 2026-11-17; Hokkaido is split into four).
+const YELLOW_SAND_PREFIX = "https://tenki.jp/yellow-sand/";
+const YELLOW_SAND_AREAS = [
+  ["1/1", "北海道·道北"], ["1/2", "北海道·道央"], ["1/3", "北海道·道东"], ["1/4", "北海道·道南"],
+  ["2/5", "青森县"], ["2/6", "岩手县"], ["2/7", "宫城县"], ["2/8", "秋田县"], ["2/9", "山形县"], ["2/10", "福岛县"],
+  ["3/11", "茨城县"], ["3/12", "栃木县"], ["3/13", "群马县"], ["3/14", "埼玉县"], ["3/15", "千叶县"], ["3/16", "东京都"], ["3/17", "神奈川县"], ["3/22", "山梨县"], ["3/23", "长野县"],
+  ["4/18", "新潟县"], ["4/19", "富山县"], ["4/20", "石川县"], ["4/21", "福井县"],
+  ["5/24", "岐阜县"], ["5/25", "静冈县"], ["5/26", "爱知县"], ["5/27", "三重县"],
+  ["6/28", "滋贺县"], ["6/29", "京都府"], ["6/30", "大阪府"], ["6/31", "兵库县"], ["6/32", "奈良县"], ["6/33", "和歌山县"],
+  ["7/34", "鸟取县"], ["7/35", "岛根县"], ["7/36", "冈山县"], ["7/37", "广岛县"], ["7/38", "山口县"],
+  ["8/39", "德岛县"], ["8/40", "香川县"], ["8/41", "爱媛县"], ["8/42", "高知县"],
+  ["9/43", "福冈县"], ["9/44", "佐贺县"], ["9/45", "长崎县"], ["9/46", "熊本县"], ["9/47", "大分县"], ["9/48", "宫崎县"], ["9/49", "鹿儿岛县"],
+  ["10/50", "冲绳县"]
+];
+const yellowSandArea = url => { const m = YELLOW_SAND_AREAS.find(a => YELLOW_SAND_PREFIX + a[0] + "/" === url); return m ? m[1] : null; };
 function sourceLabel(s) {
   if (!s || typeof s !== "object") return "?";
   const name = SOURCE_NAME[s.type] || String(s.type);
   if (s.type === "jma_warning") return name + " " + (s.office || "?") + "/" + (s.area || "?");
+  if (s.type === "soramame") return name + " " + (s.name ? s.name + " " : "") + (s.station || "?");
+  if (s.type === "tenki_yellow_sand") return name + " " + (yellowSandArea(s.url) || String(s.url || "?").replace(YELLOW_SAND_PREFIX, ""));
   if (s.url) return name + " " + String(s.url).replace(/^https:\/\/tenki\.jp\//, "");
   return name;
 }
 function sourcesFmt(v) { return Array.isArray(v) && v.length ? v.map(sourceLabel).join(" → ") : "（无）"; }
+
+// Issue #66: a location moved by more than MOVE_KM keeps sources tied to its
+// old place (tenki pages and JMA codes per municipality, stations a few km
+// apart, yellow sand per prefecture). Open-Meteo follows the coordinates.
+const MOVE_KM = 2;
+function distanceKm(a, b) {
+  const r = Math.PI / 180, dLat = (b.latitude - a.latitude) * r, dLon = (b.longitude - a.longitude) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.latitude * r) * Math.cos(b.latitude * r) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+// [{ name, km, sources: [label] }] for locations present on both sides whose
+// coordinates moved more than MOVE_KM and that have place-bound sources.
+function movedLocations(origLocs, draftLocs) {
+  const hasXY = l => l && typeof l.latitude === "number" && typeof l.longitude === "number";
+  const out = [];
+  for (const l of draftLocs || []) {
+    const o = (origLocs || []).find(x => x && l && x.id === l.id);
+    if (!hasXY(o) || !hasXY(l)) continue;
+    const km = distanceKm(o, l);
+    if (km <= MOVE_KM) continue;
+    const bound = [].concat(l.forecast_sources || [], l.warning_sources || [], l.air_sources || [], l.dust_sources || []).filter(s => s && s.type !== "open_meteo");
+    if (bound.length) out.push({ name: l.display_area || l.id, km: Math.round(km * 10) / 10, sources: bound.map(sourceLabel) });
+  }
+  return out;
+}
 
 // Review-dialog wording for query lists: what was added / removed, not two
 // walls of text.
@@ -1331,7 +1378,7 @@ function envCard(defs) {
 function locationBlock(defs, l, i, count, moveLoc) {
   const id = l.id, key = "loc-" + domId(id);
   const d = k => locDef(defs, id, k);
-  const sub = ["location", "display_area", "latitude", "longitude", "nearby_reference", "forecast_sources", "warning_sources", "search_queries"].map(d).filter(Boolean);
+  const sub = ["location", "display_area", "latitude", "longitude", "nearby_reference", "forecast_sources", "warning_sources", "air_sources", "dust_sources", "search_queries"].map(d).filter(Boolean);
   const self = l.role === "self";
   const text = (k, label, placeholder) => textField({ class: "field-in", id: key + "-" + k, "aria-label": label, placeholder, value: S.editorText[key + "-" + k] === undefined ? (l[k] || "") : S.editorText[key + "-" + k] },
     v => { S.editorText[key + "-" + k] = v; writeSetting(d(k), v.trim()); });
@@ -1360,6 +1407,8 @@ function locationBlock(defs, l, i, count, moveLoc) {
     issues.length ? el("div", { class: "pref-error" }, issues.join(" ")) : null,
     sourceEditor(d("forecast_sources"), "forecast", l, i),
     sourceEditor(d("warning_sources"), "warning", l, i),
+    sourceEditor(d("air_sources"), "air", l, i),
+    sourceEditor(d("dust_sources"), "dust", l, i),
     el("div", { class: "field-label" }, "附近参考地名"),
     chipEditor(key + "-nearby", readSetting(d("nearby_reference"), "draft") || [], v => writeSetting(d("nearby_reference"), v), "添加地名，回车确认"),
     el("p", { class: "hint" }, "用来确认搜到的是你所在的区域，不会写进简报。"),
@@ -1381,8 +1430,16 @@ const TEST_STATE = { ok: "可用", attention: "可用，但需要注意", failed
 function newSource(type) {
   if (type === "jma_warning") return { type, office: "", area: "" };
   if (TENKI_PREFIX[type]) return { type, url: "" };
+  if (type === "soramame") return { type, station: "", name: "" };
+  if (type === "tenki_yellow_sand") return { type, url: "" };
   return { type };
 }
+const SOURCE_KIND_TEXT = {
+  forecast: { title: "预报来源", hint: "按顺序取天气、气温和降水概率，缺的字段由下一个来源补上", empty: "两类来源都没有时，这个地点按搜索词采集。" },
+  warning: { title: "警报来源", hint: "全部都会取：第一个可用的作答，下一个用来交叉核对", empty: "" },
+  air: { title: "空气质量测站", hint: "按顺序取第一个有实测数据的测站；都取不到时简报写明暂缺，不改用模型预报", empty: "没有测站时，空气质量用 Open-Meteo（CAMS）模型预报。" },
+  dust: { title: "黄砂预报", hint: "按顺序取第一个能读到的页面；只有达到提示线才写进简报", empty: "没有黄砂预报时，简报不写黄砂。" }
+};
 
 function sourceEditor(def, kind, loc, li) {
   if (!def) return null;
@@ -1414,6 +1471,26 @@ function sourceEditor(def, kind, loc, li) {
       params = el("span", { class: "pair" },
         el("span", { class: "src-url" }, el("span", { class: "src-prefix" }, "府県"), code("office", "府県コード", "270000")),
         el("span", { class: "src-url" }, el("span", { class: "src-prefix" }, "市町村"), code("area", "市町村代码", "2721200")));
+    } else if (src.type === "soramame") {
+      const field = (k, label, ph, extra) => textField(Object.assign({ class: "field-in" + (k === "station" ? " code" : ""), id: rid + "-" + k, "aria-label": label, placeholder: ph, value: S.editorText[rid + "-" + k] !== undefined ? S.editorText[rid + "-" + k] : (src[k] || "") }, extra || {}),
+        v => {
+          S.editorText[rid + "-" + k] = v;
+          const next = Object.assign({}, src, { [k]: v.trim() });
+          if (k === "name" && !next.name) delete next.name;
+          change(n, next, true);
+        });
+      params = el("span", { class: "pair" },
+        el("span", { class: "src-url" }, el("span", { class: "src-prefix" }, "测站编号"), field("station", "测站编号", "27212010", { inputmode: "numeric" })),
+        el("span", { class: "src-url" }, el("span", { class: "src-prefix" }, "名称"), field("name", "测站名称", "八尾站")));
+    } else if (src.type === "tenki_yellow_sand") {
+      const known = yellowSandArea(src.url);
+      const areaSel = el("select", { class: "select-in", id: rid + "-area", "aria-label": "来源 " + (n + 1) + " 的都道府县",
+        onchange: () => change(n, Object.assign({}, src, { url: areaSel.value ? YELLOW_SAND_PREFIX + areaSel.value + "/" : "" })) },
+        el("option", { value: "" }, "选择都道府县…"),
+        !known && src.url ? el("option", { value: String(src.url).replace(YELLOW_SAND_PREFIX, "").replace(/\/$/, "") }, "其他：" + src.url) : null,
+        YELLOW_SAND_AREAS.map(a => el("option", { value: a[0] }, a[1])));
+      areaSel.value = String(src.url || "").replace(YELLOW_SAND_PREFIX, "").replace(/\/$/, "");
+      params = areaSel;
     } else {
       const has = typeof loc.latitude === "number" && typeof loc.longitude === "number";
       params = el("span", { class: has ? "src-note" : "src-note warn-text" }, has ? "按地点经纬度 " + loc.latitude + ", " + loc.longitude : "需要先填写地点的经纬度");
@@ -1431,10 +1508,10 @@ function sourceEditor(def, kind, loc, li) {
       bad.length ? el("div", { class: "pref-error src-msg" }, bad.join(" ")) : null,
       res && !res.loading ? testResult(res) : null);
   });
-  const title = kind === "forecast" ? "预报来源" : "警报来源";
+  const text = SOURCE_KIND_TEXT[kind], title = text.title;
   return el("div", { class: "src-block" + (isChanged(def) ? " changed" : "") },
-    el("div", { class: "field-label" }, title, el("span", { class: "field-hint" }, kind === "forecast" ? "按顺序取天气、气温和降水概率，缺的字段由下一个来源补上" : "全部都会取：第一个可用的作答，下一个用来交叉核对")),
-    rows.length ? el("ol", { class: "q-list src-list" }, body) : el("p", { class: "empty" }, "没有" + title + "。" + (kind === "forecast" ? "两类来源都没有时，这个地点按搜索词采集。" : "")),
+    el("div", { class: "field-label" }, title, el("span", { class: "field-hint" }, text.hint)),
+    rows.length ? el("ol", { class: "q-list src-list" }, body) : el("p", { class: "empty" }, "没有" + title + "。" + text.empty),
     el("button", { class: "add-row", type: "button", id: key + "-add", svg: ICON.plus, onclick: () => set(rows.concat([newSource(Object.keys(types)[0])])) }, "添加" + title));
 }
 
@@ -2020,6 +2097,11 @@ function onSave() {
         el("div", { class: "from" }, d.fmt(readSetting(d, "orig"))),
         el("div", { class: "to" }, d.fmt(readSetting(d, "draft")))]))),
     schedule ? el("p", { class: "callout warn" }, "运行时间和触发方式只改配置；你平台上的定时任务需要另外同步，保存后会提供同步请求。") : null,
+    ...movedLocations(S.engine.getPath(S.orig[BRIEF], ["weather", "locations"]), S.engine.getPath(S.draft[BRIEF], ["weather", "locations"])).map(m =>
+      el("div", { class: "callout warn", id: "moved-" + domId(m.name) },
+        el("span", null, "「" + m.name + "」的经纬度移动了约 " + m.km + " km。下面这些来源按原来的位置设置，可能也要换掉或清除："),
+        el("ul", null, m.sources.map(s => el("li", null, s))),
+        el("span", null, "可以先取消，回去改好来源再保存；不改也能保存。"))),
     el("p", { class: "small-print" },
       "会写入 " + plan.length + " 个配置文件：当前使用的配置" + (snapshots ? "，以及" + (everyEnv ? "各环境" : "当前环境") + "的快照（" + snapshots + " 个），切换环境后设置不会丢失" : "") + "。保存前会先校验，失败会自动恢复（不保留备份）。下一次运行就会按新设置执行。"),
     actions(

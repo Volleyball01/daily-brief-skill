@@ -448,6 +448,33 @@ try {
     Use-Server $main
     Write-Output "PASS: weather source test (fixed addresses, no free-form URL, states, read-only)"
 
+    # Issue #66: air-quality stations and yellow-sand pages through the same button.
+    # The server's "today" is the validator time zone's (Tokyo); the station clock is pinned to 08:20 of it.
+    $today = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, "Tokyo Standard Time").Date
+    $adSeam = Join-Path $tempRoot "air-dust-seam"
+    New-Item -ItemType Directory -Path $adSeam -Force | Out-Null
+    $csv = @('年,月,日,時,PM2.5') + @(3..8 | ForEach-Object { "{0},{1},{2},{3:D2},10" -f $today.Year, $today.Month, $today.Day, $_ })
+    [IO.File]::WriteAllText((Join-Path $adSeam "soramame.body"), ($csv -join "`r`n"), $utf8NoBom)
+    $tomorrow = $today.AddDays(1)
+    $cell = { param($n) "<td><img src=`"/images/icon/yellow-sand/icon-$n.png`" alt=`"x`"></td>" }
+    [IO.File]::WriteAllText((Join-Path $adSeam "tenki_yellow_sand.body"), "<table class=`"yellow-sand-info-table`"><tr><th></th><th>$($today.Month)月$($today.Day)日</th><th>$($tomorrow.Month)月$($tomorrow.Day)日</th></tr><tr><th>大阪府(大阪)</th>$(& $cell 1)$(& $cell 3)</tr></table>", $utf8NoBom)
+    $before = Get-Hashes
+    $ws3 = Start-TestServer $ws @("-IdleSeconds", "60", "-SkipRunWindowCheck") @{ DAILY_BRIEF_TEST_WEATHER_SOURCES = $adSeam; DAILY_BRIEF_TEST_NOW = ($today.ToString("yyyy-MM-dd") + "T08:20:00+09:00") }
+    Use-Server $ws3
+    $r = Invoke-Api POST "/api/weather-source-test" @{ source = @{ type = "soramame"; station = "27212010"; name = "八尾站" }; location = $loc }
+    Assert-True ($r.Status -eq 200 -and $r.Json.result.state -eq "ok" -and $r.Json.result.summary -match '八尾站截至 8 时' -and $r.Json.result.url -match 'NoudoTime/27212010/7day\.csv$') "a station must be fetched with the brief's own estimate. $($r.Content)"
+    $r = Invoke-Api POST "/api/weather-source-test" @{ source = @{ type = "soramame"; station = "abc" }; location = $loc }
+    Assert-True ($r.Json.result.state -eq "failed" -and $r.Json.result.request -eq "skip") "a malformed station code must not be requested. $($r.Content)"
+    $r = Invoke-Api POST "/api/weather-source-test" @{ source = @{ type = "tenki_yellow_sand"; url = "https://tenki.jp/yellow-sand/6/30/" }; location = $loc }
+    Assert-True ($r.Json.result.state -eq "ok" -and $r.Json.result.summary -match '明天较多') "a yellow-sand page must be read and summarized. $($r.Content)"
+    $r = Invoke-Api POST "/api/weather-source-test" @{ source = @{ type = "tenki_yellow_sand"; url = "https://evil.example/yellow-sand/6/30/" }; location = $loc }
+    Assert-True ($r.Json.result.state -eq "failed" -and $r.Json.result.request -eq "skip") "a yellow-sand page off tenki.jp must not be requested. $($r.Content)"
+    Assert-True (@(Get-Content -LiteralPath (Join-Path $adSeam "requests.log")).Count -eq 2) "only the two valid air / dust sources were requested."
+    Assert-True (Test-SameHashes $before (Get-Hashes)) "testing air / dust sources must not change config/."
+    $null = Invoke-Api POST "/api/bye"
+    Use-Server $main
+    Write-Output "PASS: air-quality station and yellow-sand page test (same code as the brief, read-only)"
+
     # A drifted canonical must never be overwritten by a switch.
     $state = Get-State
     $drifted = (Get-Content (Join-Path $ws "daily-brief.config.json") -Raw).Replace('"dedupe_days": 7,', '"dedupe_days": 9,')
@@ -536,10 +563,18 @@ try {
     Assert-True ((Get-FileHash -LiteralPath $healthFile).Hash -eq $storedHash) "check now must not write the stored results."
     Assert-True (@($r.Json.sources | Where-Object { $_.name -ceq "新华社" }).Count -eq 1) "Chinese source names must come back intact. $($r.Content)"
     $activeCfg = Get-Content -LiteralPath (Join-Path $healthWs "daily-brief.config.json") -Raw | ConvertFrom-Json
-    $expectedWx = @($activeCfg.weather.locations | ForEach-Object { @($_.forecast_sources) + @($_.warning_sources) } | Where-Object { $_ }).Count
+    $expectedWx = @($activeCfg.weather.locations | ForEach-Object { @($_.forecast_sources) + @($_.warning_sources) + @($_.air_sources) + @($_.dust_sources) } | Where-Object { $_ }).Count
     $wx = @($r.Json.sources | Where-Object { $_.kind -eq "weather" })
     $jma = @($wx | Where-Object { $_.name -match "JMA" })
     Assert-True ($expectedWx -gt 0 -and $wx.Count -eq $expectedWx) "check now must include every fixed weather source of the current environment ($expectedWx). $($r.Content)"
+    # Issue #66: stations and yellow-sand pages are checked too (really requested, not just named).
+    $nAir = @($activeCfg.weather.locations | ForEach-Object { @($_.air_sources) } | Where-Object { $_ }).Count
+    $nDust = @($activeCfg.weather.locations | ForEach-Object { @($_.dust_sources) } | Where-Object { $_ }).Count
+    $wxLog = @(Get-Content -LiteralPath (Join-Path $wxSeam "requests.log"))
+    Assert-True ($nAir -ge 1 -and $nDust -ge 1 -and @($wx | Where-Object { $_.name -match "そらまめ" }).Count -eq $nAir -and @($wx | Where-Object { $_.name -match "黄砂" }).Count -eq $nDust) "check now must list every station and yellow-sand page. $($r.Content)"
+    $firstAir = @($activeCfg.weather.locations | ForEach-Object { @($_.air_sources) } | Where-Object { $_ })[0]
+    Assert-True (@($wx | Where-Object { $_.name -match "そらまめ" -and $_.name -match [regex]::Escape($firstAir.station) }).Count -eq 1 -and @($wx | Where-Object { $_.name -match "黄砂 yellow-sand/\d+/\d+/" }).Count -eq $nDust) "each station / page is named by its code / area. $($r.Content)"
+    Assert-True (@($wxLog -match '^soramame ').Count -ge $nAir -and @($wxLog -match '^tenki_yellow_sand ').Count -eq $nDust) "check now must request every station and yellow-sand page: $($wxLog -join ' | ')"
     Assert-True ($jma.Count -ge 1 -and $jma[0].state -eq "ok" -and $jma[0].detail -match "警報・注意報") "a weather source answered by the seam must be ok with its summary. $($r.Content)"
     Assert-True (@($wx | Where-Object { $_.name -match "tenki" -and $_.state -eq "unconfirmed" }).Count -ge 1) "an unreachable weather source must be unconfirmed."
     Assert-True ([IO.File]::ReadAllText($server) -match "-OutFile") "the server must read the check result from a UTF-8 file, not console output."

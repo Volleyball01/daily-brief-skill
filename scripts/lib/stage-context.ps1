@@ -116,9 +116,7 @@ function Get-DailyBriefStageConfig {
             if ($pipeline.mode -eq 'pipeline') { $pipeline = $Config.writer_pipeline }
             return [ordered]@{
                 weather         = [ordered]@{
-                    locations            = @($Config.weather.locations | ForEach-Object { [ordered]@{ display_area = $_.display_area; role = $_.role } })
-                    icon_map             = $Config.weather.icon_map
-                    icon_allowed_aliases = $Config.weather.icon_allowed_aliases
+                    locations = @($Config.weather.locations | ForEach-Object { [ordered]@{ display_area = $_.display_area; role = $_.role } })
                 }
                 news            = Select-DailyBriefKeys $Config.news @('count_target', 'count_max')
                 deep_reading    = Select-DailyBriefKeys $Config.deep_reading @('enabled')

@@ -344,9 +344,14 @@ function Invoke-WsFetch {
     $seam = $env:DAILY_BRIEF_TEST_WEATHER_SOURCES
     if ($seam) {
         [IO.File]::AppendAllText((Join-Path $seam 'requests.log'), "$Type $Url`n")
-        $body = Join-Path $seam "$Type.body"
+        # One address can be answered on its own: <type>@<url path, non-alphanumerics
+        # as _>.body (e.g. tenki_yellow_sand@yellow_sand_3_16.body) before <type>.body.
+        $name = $Type
+        $tag = try { ([uri]$Url).AbsolutePath -replace '[^0-9A-Za-z]+', '_' } catch { '' }
+        if ($tag.Trim('_') -and (Test-Path -LiteralPath (Join-Path $seam "$Type@$($tag.Trim('_')).body") -PathType Leaf)) { $name = "$Type@$($tag.Trim('_'))" }
+        $body = Join-Path $seam "$name.body"
         if (-not (Test-Path -LiteralPath $body -PathType Leaf)) { return @{ ok = $false; status = 0; error = 'simulated network failure' } }
-        $statusFile = Join-Path $seam "$Type.status"
+        $statusFile = Join-Path $seam "$name.status"
         $status = if (Test-Path -LiteralPath $statusFile) { [int](Get-Content -LiteralPath $statusFile -Raw).Trim() } else { 200 }
         return @{ ok = ($status -eq 200); status = $status; text = [IO.File]::ReadAllText($body, [Text.UTF8Encoding]::new($false)); error = "HTTP $status" }
     }

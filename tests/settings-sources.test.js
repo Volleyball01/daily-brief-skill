@@ -99,6 +99,53 @@ byId(id0() + "-warning-" + w + "-area").attrs.onValue("2610000");
 assert(ctx.issuesAt(["weather", "locations", 0, "warning_sources"]).length === 0, "valid JMA codes have no issues");
 pass("warning sources: JMA code validation");
 
+// Issue #66: air-quality stations and yellow-sand pages in the same editor.
+const airBefore = E.clone(loc0().air_sources || []), dustBefore = E.clone(loc0().dust_sources || []);
+render("air");
+click(id0() + "-air-add");
+const a = loc0().air_sources.length - 1;
+assert(JSON.stringify(loc0().air_sources[a]) === JSON.stringify({ type: "soramame", station: "", name: "" }), "a new station row starts empty: " + JSON.stringify(loc0().air_sources[a]));
+assert(ctx.issuesAt(["weather", "locations", 0, "air_sources", a]).includes("weather-location-air-source-station"), "an empty station code is an error");
+render("air");
+byId(id0() + "-air-" + a + "-station").attrs.onValue("27203010");
+render("air");
+byId(id0() + "-air-" + a + "-name").attrs.onValue("豊中站");
+assert(loc0().air_sources[a].station === "27203010" && loc0().air_sources[a].name === "豊中站" && ctx.issuesAt(["weather", "locations", 0, "air_sources"]).length === 0, "an 8-digit code and a name have no issues");
+render("air");
+byId(id0() + "-air-" + a + "-name").attrs.onValue("  ");
+assert(!("name" in loc0().air_sources[a]) && ctx.issuesAt(["weather", "locations", 0, "air_sources"]).length === 0, "a cleared name is dropped, not saved blank");
+render("air");
+click(id0() + "-air-0-remove"); render("air"); click(id0() + "-air-0-remove");
+assert(Array.isArray(loc0().air_sources) && loc0().air_sources.length === 0 && ctx.issuesAt(["weather", "locations", 0, "air_sources"]).length === 0, "every station can be removed (cleared list)");
+render("dust");
+const area = byId(id0() + "-dust-0-area");
+assert(area.tag === "select" && area.value === "6/30", "the yellow-sand row shows its prefecture: " + area.value);
+area.value = "3/16"; area.attrs.onchange();
+assert(loc0().dust_sources[0].url === "https://tenki.jp/yellow-sand/3/16/" && ctx.issuesAt(["weather", "locations", 0, "dust_sources"]).length === 0, "choosing 东京都 writes the tenki.jp page: " + loc0().dust_sources[0].url);
+assert(vm.runInContext("sourceLabel", ctx)(loc0().dust_sources[0]) === "tenki.jp 黄砂 东京都", "the label names the prefecture");
+render("dust");
+click(id0() + "-dust-add");
+assert(JSON.stringify(loc0().dust_sources[1]) === JSON.stringify({ type: "tenki_yellow_sand", url: "" }) && ctx.issuesAt(["weather", "locations", 0, "dust_sources", 1]).includes("weather-location-dust-source-url"), "a new page row without an area is an error");
+vm.runInContext("writeSetting", ctx)(defs()["loc:" + loc0().id + ":air_sources"], airBefore);
+vm.runInContext("writeSetting", ctx)(defs()["loc:" + loc0().id + ":dust_sources"], dustBefore);
+assert(JSON.stringify(loc0().air_sources) === JSON.stringify(airBefore) && JSON.stringify(loc0().dust_sources) === JSON.stringify(dustBefore), "restored");
+pass("air / dust sources: add, station code validation, clear name, clear list, prefecture select");
+
+// Moving a location's coordinates more than 2 km lists its place-bound sources.
+const moved = vm.runInContext("movedLocations", ctx);
+const base = E.clone(loc0());
+const far = Object.assign(E.clone(base), { latitude: base.latitude + 0.15 });
+const near = Object.assign(E.clone(base), { latitude: base.latitude + 0.01 });
+const m1 = moved([base], [far]);
+assert(m1.length === 1 && m1[0].km > 15 && m1[0].km < 18, "~16.7 km is reported: " + JSON.stringify(m1));
+const want = [].concat(base.forecast_sources || [], base.warning_sources || [], base.air_sources || [], base.dust_sources || []).filter(s => s.type !== "open_meteo").length;
+assert(m1[0].sources.length === want && want > 0 && !m1[0].sources.some(s => /Open-Meteo/.test(s)), "every place-bound source is listed, Open-Meteo is not: " + m1[0].sources.join(" | "));
+assert(moved([base], [near]).length === 0, "~1.1 km is below the threshold");
+assert(moved([], [far]).length === 0, "a new location has no old coordinates: no reminder");
+assert(moved([base], [Object.assign(E.clone(far), { forecast_sources: [{ type: "open_meteo" }], warning_sources: [], air_sources: [], dust_sources: [] })]).length === 0, "no place-bound sources: no reminder");
+assert(Math.abs(vm.runInContext("distanceKm", ctx)({ latitude: 34.63, longitude: 135.61 }, { latitude: 34.69, longitude: 135.50 }) - 15.9) < 0.5, "八尾 → 大阪市 ≈ 16 km");
+pass("coordinate move reminder: > 2 km with place-bound sources only");
+
 // A second location (what 添加天气地点 creates) and the environment name.
 draft[BRIEF].weather.locations.push({ id: "place-9", role: "other", location: "京都府京都市", display_area: "京都", nearby_reference: [], latitude: 35.01, longitude: 135.77, forecast_sources: [{ type: "open_meteo" }], search_queries: ["京都市 天気"] });
 vm.runInContext("writeSetting(defMap().envName, '环境测试名')", ctx);

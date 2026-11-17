@@ -234,12 +234,14 @@ try {
     Assert-True ($deprecatedJob.label -match "DEPRECATED") "Deprecated studio_job_62 label must warn against re-enabling."
     Assert-True ($config.validator.command_contract -match "-ExpectedDate") "Validator command contract must use -ExpectedDate."
     Assert-True ($config.email.command_contract -match "--subject <subject> --body-file <output_file> --markdown") "Email command contract must use GNU long options."
-    Assert-True ($config.weather.icon_policy -eq "agent_select_with_guardrails") "Weather icon_policy must be agent_select_with_guardrails."
-    Assert-True ($null -ne $config.weather.icon_map) "Weather icon map must be configured."
-    Assert-True ($null -ne $config.weather.icon_allowed_aliases) "Weather icon_allowed_aliases must be configured."
-    foreach ($alias in $config.weather.icon_allowed_aliases.PSObject.Properties) {
-        Assert-True (@($alias.Value).Count -ge 1) "icon_allowed_aliases.$($alias.Name) must list at least one icon."
+    # Issue #67: finalize writes the season icon, so the weather icon keys are gone
+    # from config and never reach the writer stage.
+    foreach ($key in 'icon_policy', 'icon_map', 'icon_allowed_aliases') {
+        Assert-True (-not $config.weather.PSObject.Properties[$key]) "weather.$key must no longer be configured."
     }
+    . (Join-Path $repoRoot "scripts\lib\stage-context.ps1")
+    $writerWeather = (Get-DailyBriefStageConfig -Config $config -Stage 'writer').weather
+    Assert-True (-not $writerWeather.Contains('icon_map') -and -not $writerWeather.Contains('icon_allowed_aliases')) "Writer stage context must not carry weather icon keys."
 
     # New: topic_queries must exist and cover all selection_priority topics
     Assert-True ($null -ne $config.deep_reading.topic_queries) "deep_reading.topic_queries must exist."

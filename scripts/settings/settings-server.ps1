@@ -106,6 +106,7 @@ $Switcher = Join-Path $ScriptsDir "switch-profile.ps1"
 . (Join-Path (Join-Path $ScriptsDir "lib") "machine-context.ps1")
 . (Join-Path (Join-Path $ScriptsDir "lib") "settings-window.ps1")
 . (Join-Path (Join-Path $ScriptsDir "lib") "weather-sources.ps1")
+. (Join-Path (Join-Path $ScriptsDir "lib") "air-dust-sources.ps1")
 # Validation, runtime resolution and the Doctor run in this process
 # (Issue #58): same scripts and contracts as their CLIs, without a pwsh start
 # per call, and validation results are reused while config/ is unchanged
@@ -608,12 +609,14 @@ function Invoke-SourceHealthCheck {
     $cfg = Get-ActiveSettings
     try { $today = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, [string]$cfg.validator_timezone_id).ToString("yyyy-MM-dd") }
     catch { $today = [DateTime]::UtcNow.ToString("yyyy-MM-dd") }
-    $typeName = @{ tenki_forecast = "tenki.jp 预报"; open_meteo = "Open-Meteo 预报"; jma_warning = "气象厅 JMA 警报"; tenki_warning = "tenki.jp 警报" }
+    $typeName = @{ tenki_forecast = "tenki.jp 预报"; open_meteo = "Open-Meteo 预报"; jma_warning = "气象厅 JMA 警报"; tenki_warning = "tenki.jp 警报"; soramame = "そらまめ 空气质量测站"; tenki_yellow_sand = "tenki.jp 黄砂" }
     foreach ($loc in @($cfg.weather.locations)) {
-        foreach ($src in @(@($loc.forecast_sources) + @($loc.warning_sources) | Where-Object { $_ })) {
-            $a = Invoke-WsSource $src $loc $today ([string]$cfg.timezone) 10
-            $detail = @((Get-WsSummary $a), $a.detail | Where-Object { $_ }) -join " · "
-            $sources.Add([ordered]@{ kind = "weather"; name = "$($loc.display_area) · $(if ($typeName[[string]$src.type]) { $typeName[[string]$src.type] } else { $src.type })"; state = $a.state; detail = $detail; data_time = $a.data_time; checked_at = (ConvertTo-IsoText $r.checked_at) })
+        foreach ($src in @(@($loc.forecast_sources) + @($loc.warning_sources) + @($loc.air_sources) + @($loc.dust_sources) | Where-Object { $_ })) {
+            $a = Invoke-AnyWeatherSource $src $loc $today ([string]$cfg.timezone)
+            $detail = @($a.summary, $a.detail | Where-Object { $_ }) -join " · "
+            $label = if ($typeName[[string]$src.type]) { $typeName[[string]$src.type] } else { [string]$src.type }
+            if ([string]$src.type -in @($AirSourceTypes + $DustSourceTypes)) { $label += " " + (Get-AirDustSourceLabel $src) }
+            $sources.Add([ordered]@{ kind = "weather"; name = "$($loc.display_area) · $label"; state = $a.state; detail = $detail; data_time = $a.data_time; checked_at = (ConvertTo-IsoText $r.checked_at) })
         }
     }
     return (New-Result 200 ([ordered]@{ ok = $true; checked_at = (ConvertTo-IsoText $r.checked_at); sources = @($sources) }))
@@ -633,11 +636,25 @@ function Invoke-WeatherSourceTest {
     $zone = [string]$cfg.timezone
     try { $today = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, [string]$cfg.validator_timezone_id).ToString("yyyy-MM-dd") }
     catch { $today = [DateTime]::UtcNow.ToString("yyyy-MM-dd") }
-    $a = Invoke-WsSource $src $loc $today $zone 10
+    $a = Invoke-AnyWeatherSource $src $loc $today $zone
     $result = [ordered]@{ date = $today; url = $a.url }
-    foreach ($k in 'state', 'request', 'parse', 'valid', 'timely', 'detail', 'data_time') { $result[$k] = $a[$k] }
-    $result.summary = Get-WsSummary $a
+    foreach ($k in 'state', 'request', 'parse', 'valid', 'timely', 'detail', 'data_time', 'summary') { $result[$k] = $a[$k] }
     return (New-Result 200 ([ordered]@{ ok = $true; result = $result }))
+}
+# One source of any list of a location, with its one-line summary: forecast and
+# warning sources through Invoke-WsSource, air-quality stations and yellow-sand
+# pages through the brief's own code (lib/air-dust-sources.ps1).
+function Invoke-AnyWeatherSource {
+    param($Src, $Loc, [string]$Today, [string]$Zone)
+    if ([string]$Src.type -in @($AirSourceTypes + $DustSourceTypes)) {
+        $a = Test-AirDustSource $Src $Today
+        $a.summary = Get-AirDustSummary $a
+    }
+    else {
+        $a = Invoke-WsSource $Src $Loc $Today $Zone 10
+        $a.summary = Get-WsSummary $a
+    }
+    return $a
 }
 # ---------------------------------------------------------------
 # Minimal HTTP/1.1 over TcpListener (loopback only, Connection: close)

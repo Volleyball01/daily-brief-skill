@@ -629,6 +629,13 @@ function Invoke-ConfigRules {
                         }
                     }
                 }
+                "removed" {
+                    # A field that was replaced: still present = an error naming the
+                    # replacement, so it is never silently ignored.
+                    foreach ($m in (Resolve-RulePath $Root $rule.path)) {
+                        if ($m.Exists) { Add-Issue $Label $sev $rule.id $m.Path "$(Format-Path $m.Path) 已停用：$($rule.message)" }
+                    }
+                }
                 "noMachinePaths" {
                     if ($null -eq $stringHits) { $stringHits = Get-StringRuleHits $Root }
                     foreach ($h in $stringHits.MachinePaths) {

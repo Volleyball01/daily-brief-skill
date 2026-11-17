@@ -21,7 +21,7 @@
       EPA completeness rule for averages) must have a value; with 12-15 the
       line says how many hours it covers and that the value is the peak of
       those hours. Missing hours are never read as 0.
-    - air, when the location has air_station { code, name }: today's 24-hour
+    - air, when the location has air_sources (soramame stations { station, name }, tried in order): today's 24-hour
       mean PM2.5 (the US EPA daily AQI basis) estimated from that soramame
       station's measurements instead of
       CAMS — the mean of the last 6 hourly values up to 09:00 of the day at
@@ -32,7 +32,7 @@
       model is never used in its place.
     - UV: the day's highest hourly UV index and the hours at UV 3 or more;
       humidity: the 06–21 h range.
-    - 黄砂 (only with yellow_sand_url): tenki.jp's prefecture forecast (the
+    - 黄砂 (only with dust_sources, tried in order; a page read with low levels is a success and ends the list): tenki.jp's prefecture forecast (the
       first row of the page: the prefecture's representative city, e.g.
       大阪府(大阪) for Yao); a line only when today is 少ない or more, or
       tomorrow やや多 or more.
@@ -61,8 +61,8 @@
   region; a section without such blocks is left alone.
 
   Snapshot (-SnapshotPath, finalize passes <evidence root>/<date>/weather-extras.json):
-  the first run records, per location (display_area + coordinates + air
-  station + yellow-sand page) and for
+  the first run records, per location (display_area + coordinates + the whole
+  air_sources and dust_sources lists, every field and their order) and for
   the date and time zone, every line it wrote and why any item is missing.
   Later runs rebuild the lines from the snapshot without any request, so
   Check and Approve write the same bytes whatever the network does. A
@@ -71,9 +71,9 @@
   run is final for the day as well; an item that fails but already has a
   value in the brief keeps it and is recorded (an air line is kept only in
   the current 美标 AQI wording, never from a brief whose snapshot is of
-  an older schema, and a station line only when it names the current
-  station and today's snapshot recorded no other; a 黄砂 line only when
-  today's snapshot recorded no other page). Without -SnapshotPath nothing is
+  an older schema, and a station line only when it names one of the current
+  stations and today's snapshot recorded no other list; a 黄砂 line only when
+  today's snapshot recorded no other list). Without -SnapshotPath nothing is
   cached. With -Frozen (finalize Approve) nothing is ever computed: a region
   without a matching current snapshot entry is left exactly as reviewed.
 
@@ -121,16 +121,12 @@ $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding = $Utf8NoBom
 $Inv = [cultureinfo]::InvariantCulture
 
-# Station PM2.5 (soramame) and the tenki.jp yellow-sand page go through the
-# shared fetcher: fixed host per type, timeout, size cap, test seam
-# $env:DAILY_BRIEF_TEST_WEATHER_SOURCES (<type>.body).
-. (Join-Path $PSScriptRoot 'lib/weather-sources.ps1')
-$script:WsHosts['soramame'] = 'soramame.env.go.jp'
-$script:WsHosts['soramame_api'] = 'soramame.env.go.jp'
-$script:WsHosts['tenki_yellow_sand'] = 'tenki.jp'
+# Station PM2.5 (soramame) and the tenki.jp yellow-sand page: air_sources /
+# dust_sources of a location, fetched through the shared weather fetcher.
+. (Join-Path $PSScriptRoot 'lib/air-dust-sources.ps1')
 
-# 8: 彩虹 line from the morning's weather-fetch.json; 7: station air worded as today's whole-day mean (今日日均); 6: station air is a daytime estimate (last 6 h + offset, 良好～中等 band); 5: station air line, UV peak with its strong hours, 黄砂 line; 4: status lines; 1-2 held China HJ 633 estimates.
-$SnapshotVersion = 8
+# 9: air_station / yellow_sand_url became the air_sources / dust_sources lists; 8: 彩虹 line from the morning's weather-fetch.json; 7: station air worded as today's whole-day mean (今日日均); 6: station air is a daytime estimate (last 6 h + offset, 良好～中等 band); 5: station air line, UV peak with its strong hours, 黄砂 line; 4: status lines; 1-2 held China HJ 633 estimates.
+$SnapshotVersion = 9
 # The section heading: "## <season icon> 今日户外环境" (今日天气 is the older name, still found).
 $SectionTitle = '今日户外环境'
 $SectionPattern = '^##\s.*(今日户外环境|今日天气)'
@@ -139,19 +135,10 @@ $SectionPattern = '^##\s.*(今日户外环境|今日天气)'
 $SeasonIcons = @("`u{1F337}", "`u{1F33B}", "`u{1F341}", "`u{2603}`u{FE0F}")   # 🌷 🌻 🍁 ☃️ (☃ needs FE0F to show in colour)
 $AirFirstHour = 6; $AirLastHour = 21   # daytime window, local time, both included
 $AirMinHours = 12                      # 75% of the window
-$StationRecentHours = 6                # station estimate: mean of the last 6 hourly values ...
-$StationRecentMinHours = 4             # ... at least 4 of them ...
-$StationRecentMaxAgeHours = 3          # ... newest at most 3 h old (the site runs about 2 h behind) ...
-$StationOffset = 0.9                   # ... plus 0.9 (2025-11..2026-11: the mean gap to the 07-21 h mean; scored on the whole day's 24-hour mean it does as well as the best fit, 0.6)
-$StationMinHours = 18                  # fallback: mean of the last 24 hourly values, at least 18 (75%) ...
-$StationMaxAgeHours = 6                # ... newest at most 6 h old
-$StationBand = @(8.0, 10.0)            # estimate in this range (µg/m³, truncated to 0.1): grade 良好～中等
-$StationCutoffHour = 9                 # station values up to 09:00 of the brief day at the latest
 $UvStrong = 3                          # WHO: protection needed from UV index 3
 $LineOrder = @('日出日落', '月相', '空气质量', '紫外线', '湿度', '黄砂', '彩虹')
 $OpenMeteoItems = @('空气质量', '紫外线', '湿度')
 $SourceLabel = '环境数据来源'
-$Unavailable = '暂不可用'; $NoData = '今日暂无数据'
 $ExtraLabels = $LineOrder + $SourceLabel
 $ExtraLinePattern = '^\s*[-*+]\s+(' + ($ExtraLabels -join '|') + ')：(.*)$'
 
@@ -199,12 +186,6 @@ function Get-MoonPhase {
     return "$($icons[$index]) $($names[$index]) · $lit%"
 }
 
-function Get-UsAqiGrade([int]$value) {
-    # US EPA AQI category names in Chinese.
-    if ($value -le 50) { return '良好' } elseif ($value -le 100) { return '中等' } elseif ($value -le 150) { return '对敏感人群不健康' }
-    elseif ($value -le 200) { return '不健康' } elseif ($value -le 300) { return '非常不健康' } else { return '危险' }
-}
-
 function Get-UvText([double]$uv, [hashtable]$Hours) {
     # '中等 · 最高 4（11–14 时需防晒）': the day's peak and the hours at UV 3 or
     # more (first strong hour to the end of the last one). Below 3 there is no window.
@@ -216,179 +197,6 @@ function Get-UvText([double]$uv, [hashtable]$Hours) {
     $strong = @($Hours.Keys | Where-Object { [math]::Round([double]$Hours[$_], 0, [MidpointRounding]::AwayFromZero) -ge $UvStrong } | Sort-Object)
     if ($strong.Count) { $text += "（$($strong[0])–$($strong[-1] + 1) 时需防晒）" }
     return $text
-}
-
-function Get-Now {
-    # Run time; tests pin it with $env:DAILY_BRIEF_TEST_NOW (ISO 8601 with offset).
-    if ($env:DAILY_BRIEF_TEST_NOW) { return [DateTimeOffset]::Parse($env:DAILY_BRIEF_TEST_NOW, $Inv) }
-    return [DateTimeOffset]::Now
-}
-
-function Get-Pm25UsAqi([double]$Conc) {
-    # US EPA AQI for a 24-hour PM2.5 mean (2024 breakpoints), concentration truncated to 0.1 µg/m³.
-    $c = [math]::Floor($Conc * 10 + 1e-9) / 10   # epsilon: 8.1 + 0.9 must stay 9.0
-    $bp = @(@(0.0, 9.0, 0, 50), @(9.1, 35.4, 51, 100), @(35.5, 55.4, 101, 150), @(55.5, 125.4, 151, 200), @(125.5, 225.4, 201, 300), @(225.5, 325.4, 301, 500))
-    foreach ($b in $bp) {
-        if ($c -le $b[1]) { return [int][math]::Round(($b[3] - $b[2]) / ($b[1] - $b[0]) * ($c - $b[0]) + $b[2], 0, [MidpointRounding]::AwayFromZero) }
-    }
-    return 500
-}
-
-function Invoke-FetchRetry([string]$Type, [string]$Url) {
-    # One retry after 3 s, as for Open-Meteo; the seam answers at once.
-    $r = Invoke-WsFetch -Type $Type -Url $Url -TimeoutSec 20
-    if (-not $r.ok -and -not $env:DAILY_BRIEF_TEST_WEATHER_SOURCES) { Start-Sleep -Seconds 3; $r = Invoke-WsFetch -Type $Type -Url $Url -TimeoutSec 20 }
-    return $r
-}
-
-function Get-StationEstimate {
-    # The morning estimate of today's daytime PM2.5 from hourly station values
-    # ($Values: hour-end datetime -> µg/m³) up to $Cutoff. Main method: mean of
-    # the 6 hours ending at the newest value (at least 4, newest at most 3 h
-    # old) plus the morning-to-daytime offset. Fallback: mean of the 24 hours
-    # ending at the newest value (at least 18, newest at most 6 h old), no
-    # offset. Year backtest 2025-11..2026-11 at 07:00 against the 07–21 h mean:
-    # MAE 2.42 vs 2.90 for the plain 24-hour mean, missed moderate days 43 vs 55.
-    # Returns @{ Estimate } or @{ Missing; Status }.
-    param([hashtable]$Values, [datetime]$Cutoff)
-    if ($Values.Count -eq 0) { return @{ Missing = 'no PM2.5 values'; Status = $NoData } }
-    $latest = ($Values.Keys | Measure-Object -Maximum).Maximum
-    $age = ($Cutoff - $latest).TotalHours
-    $pick = { param([int]$n) @(0..($n - 1) | ForEach-Object { $latest.AddHours(-$_) } | Where-Object { $Values.ContainsKey($_) } | ForEach-Object { $Values[$_] }) }
-    $recent = & $pick $StationRecentHours
-    $day = & $pick 24
-    if ($age -le $StationRecentMaxAgeHours -and $recent.Count -ge $StationRecentMinHours) {
-        $method = 'recent'; $used = $recent; $of = $StationRecentHours; $offset = $StationOffset
-    }
-    elseif ($age -le $StationMaxAgeHours -and $day.Count -ge $StationMinHours) {
-        $method = 'mean24'; $used = $day; $of = 24; $offset = 0.0
-    }
-    elseif ($age -gt $StationMaxAgeHours) {
-        return @{ Missing = "newest value $($latest.ToString('yyyy-MM-dd HH:00', $Inv)) is too old"; Status = $NoData }
-    }
-    else {
-        return @{ Missing = "$($day.Count)/24 hours"; Status = "数据不足（近 24 小时仅 $($day.Count) 小时有实测）" }
-    }
-    $mean = ($used | Measure-Object -Average).Average
-    return @{ Estimate = [ordered]@{ method = $method; hours = $used.Count; of = $of; latest = $latest; mean = $mean; offset = $offset; estimate = $mean + $offset } }
-}
-
-function Get-StationAir {
-    # Today's daytime PM2.5 estimated from a soramame station's hourly values
-    # (Get-StationEstimate), with its US AQI and grade; between 8.0 and 10.0
-    # µg/m³ the grade is 良好～中等, since about half of those days end on the
-    # other side of the 9.0 boundary. Soramame hours are JST and hour-ending
-    # ("01" = 00:00-01:00). Returns @{ Line; Detail } or @{ Missing; Status }.
-    param($Station, [string]$Day)
-    $code = [string]$Station.code
-    $name = if ($Station.name) { [string]$Station.name } else { $code }
-    # Station hours are always JST, whatever the brief's time zone. Values up
-    # to 09:00 at the latest: the offset was fitted on morning values, and an
-    # afternoon first run (a manual rerun) would otherwise take the day's peak
-    # hours for the whole day's mean.
-    $jst = [TimeZoneInfo]::FindSystemTimeZoneById('Asia/Tokyo')
-    $cutoff = [TimeZoneInfo]::ConvertTime((Get-Now), $jst).DateTime
-    $cap = [datetime]::ParseExact($Day, 'yyyy-MM-dd', $Inv).AddHours($StationCutoffHour)
-    if ($cutoff -gt $cap) { $cutoff = $cap }
-    $read = {
-        # Valid values only: hour 1-24, a finite concentration from 0 to 1000.
-        param([hashtable]$Into, [datetime]$D, [string]$Hour, [string]$Text)
-        $h = 0
-        if (-not [int]::TryParse($Hour.Trim(), [ref]$h) -or $h -lt 1 -or $h -gt 24) { return }
-        $v = ConvertTo-Reading $Text.Trim()
-        if ($null -eq $v -or $v -gt 1000) { return }
-        $end = $D.AddHours($h)
-        if ($end -le $cutoff -and -not $Into.ContainsKey($end)) { $Into[$end] = $v }
-    }
-    # 1) The site's own near-real-time file (last 7 days, updated hourly, about
-    #    2 h behind; not part of the documented API).
-    $values = @{}; $errors = @()
-    $r = Invoke-FetchRetry 'soramame' "https://soramame.env.go.jp/data/sokutei/NoudoTime/$code/7day.csv"
-    if ($r.ok) {
-        $csv = @($r.text -split "`r?`n" | Where-Object { $_.Trim() })
-        $col = if ($csv.Count) { [array]::IndexOf(@($csv[0].Split(',') | ForEach-Object { $_.Trim() }), 'PM2.5') } else { -1 }
-        if ($col -ge 4) {
-            foreach ($row in $csv | Select-Object -Skip 1) {
-                $f = $row.Split(',')
-                if ($f.Count -le $col) { continue }
-                $d = [datetime]::MinValue
-                if ([datetime]::TryParseExact(('{0}-{1}-{2}' -f $f[0].Trim(), $f[1].Trim().PadLeft(2, '0'), $f[2].Trim().PadLeft(2, '0')), 'yyyy-MM-dd', $Inv, 0, [ref]$d)) { & $read $values $d $f[3] $f[$col] }
-            }
-        }
-        else { $errors += '7day.csv: no PM2.5 column' }
-    }
-    else { $errors += "7day.csv: $($r.error)" }
-    $est = Get-StationEstimate $values $cutoff
-    # 2) The documented data_search API (lags by about half a day) fills hours
-    #    the file lacks, whenever the file alone gives no estimate.
-    if (-not $est.Estimate) {
-        $from = $cutoff.AddDays(-2)
-        $url = 'https://soramame.env.go.jp/soramame/api/data_search?Start_YM={0}&End_YM={1}&TDFKN_CD={2}&SKT_CD={3}&REQUEST_DATA=PM2_5' -f $from.ToString('yyyyMM', $Inv), $cutoff.ToString('yyyyMM', $Inv), $code.Substring(0, 2), $code
-        $r = Invoke-FetchRetry 'soramame_api' $url
-        if ($r.ok) {
-            try {
-                foreach ($row in @($r.text | ConvertFrom-Json)) {
-                    $d = [datetime]::MinValue
-                    if ([string]$row.SKT_CD -eq $code -and [datetime]::TryParseExact([string]$row.SKT_DATE, 'yyyy/MM/dd', $Inv, 0, [ref]$d)) { & $read $values $d ([string]$row.SKT_TIME) ([string]$row.PM2_5) }
-                }
-                $est = Get-StationEstimate $values $cutoff
-            }
-            catch { $errors += 'data_search: unreadable response' }
-        }
-        else { $errors += "data_search: $($r.error)" }
-    }
-    if (-not $est.Estimate) {
-        if ($values.Count -eq 0 -and $errors.Count -ge 2) { return @{ Missing = "soramame: $($errors -join '; ')"; Status = $Unavailable } }
-        return @{ Missing = "soramame: $($est.Missing)"; Status = $est.Status }
-    }
-    $e = $est.Estimate
-    $conc = [math]::Floor($e.estimate * 10 + 1e-9) / 10
-    $aqi = Get-Pm25UsAqi $e.estimate
-    $band = $conc -ge $StationBand[0] -and $conc -le $StationBand[1]
-    $grade = if ($band) { '良好～中等' } else { Get-UsAqiGrade $aqi }
-    $shown = [int][math]::Round($e.estimate, 0, [MidpointRounding]::AwayFromZero)
-    $aqiText = if ($band) { '接近美标 AQI 50' } else { "美标 AQI $aqi" }
-    # Hour-ending 24 is midnight: "截至 24 时" of the day before. A day other
-    # than the run day is named.
-    $endDay = $e.latest.AddHours(-1).Date
-    $until = if ($e.latest.Hour -eq 0) { 24 } else { $e.latest.Hour }
-    $when = if ($endDay -ne $cutoff.AddHours(-1).Date) { "$($endDay.ToString('MM-dd', $Inv)) $until 时" } else { "$until 时" }
-    $span = if ($e.method -eq 'recent') { "近 $($e.of) 小时" } else { '近 24 小时' }
-    $count = if ($e.hours -lt $e.of) { "（$($e.hours) 小时有值）" } else { '' }
-    $line = "$grade · 今日日均 PM2.5 预计约 $shown µg/m³（$aqiText）· ${name}截至 $when${span}实测$count"
-    $detail = [ordered]@{
-        source = 'soramame'; station = $code; name = $name; method = $e.method
-        until = $e.latest.ToString('yyyy-MM-ddTHH:00', $Inv); hours = $e.hours; of = $e.of
-        mean = [math]::Round($e.mean, 2); offset = $e.offset; estimate = [math]::Round($e.estimate, 2)
-        graded_concentration = $conc; aqi = $aqi; grade = $grade
-    }
-    return @{ Line = $line; Detail = $detail }
-}
-
-function Get-YellowSand {
-    # tenki.jp prefecture yellow-sand page: one level per day (icon-1 ほぼ無 to
-    # icon-5 非常に多). A line only when today is 少ない or more, or tomorrow
-    # is やや多 or more. Returns @{ Line; Detail } (Line may be $null) or @{ Missing }.
-    param([string]$Url, [string]$Day)
-    if ($Url -cnotmatch '^https://tenki\.jp/yellow-sand/[0-9]+(/[0-9]+)*/$') { return @{ Missing = 'yellow sand: url should look like https://tenki.jp/yellow-sand/6/30/' } }
-    $r = Invoke-FetchRetry 'tenki_yellow_sand' $Url
-    if (-not $r.ok) { return @{ Missing = "yellow sand: $($r.error)" } }
-    $table = [regex]::Match($r.text, '(?s)<table class="[^"]*yellow-sand-info-table[^"]*">(.*?)</table>')
-    if (-not $table.Success) { return @{ Missing = 'yellow sand: table not found' } }
-    $dates = @([regex]::Matches($table.Groups[1].Value, '(\d{1,2})月(\d{1,2})日') | ForEach-Object { '{0:D2}-{1:D2}' -f [int]$_.Groups[1].Value, [int]$_.Groups[2].Value })
-    # First row with icons = the prefecture's own row; each cell has the icon twice (webp source, img).
-    $row = [regex]::Match($table.Groups[1].Value, '(?s)<tr[^>]*>(?:(?!</tr>).)*?<img\b.*?</tr>')
-    $levels = @([regex]::Matches($row.Value, '<img\s[^>]*src="[^"]*yellow-sand/icon-(\d)\.png"') | ForEach-Object { [int]$_.Groups[1].Value })
-    $d = [datetime]::ParseExact($Day, 'yyyy-MM-dd', $Inv)
-    $i = [array]::IndexOf($dates, $d.ToString('MM-dd', $Inv))
-    if ($i -lt 0 -or $i -ge $levels.Count) { return @{ Missing = "yellow sand: no forecast for $Day" } }
-    $today = $levels[$i]; $tomorrow = if ($i + 1 -lt $levels.Count) { $levels[$i + 1] } else { 0 }
-    $names = @{ 1 = '几乎没有'; 2 = '少量'; 3 = '较多'; 4 = '多'; 5 = '非常多' }
-    $parts = @()
-    if ($today -ge 2) { $parts += "今天$($names[$today])" }
-    if ($tomorrow -ge 3) { $parts += "明天$($names[$tomorrow])" }
-    $line = if ($parts.Count) { (($parts -join '，') + '（tenki.jp 黄砂预报）') } else { $null }
-    return @{ Line = $line; Detail = [ordered]@{ today = $today; tomorrow = $tomorrow; url = $Url } }
 }
 
 function Invoke-OpenMeteo {
@@ -414,13 +222,6 @@ function Invoke-OpenMeteo {
         Start-Sleep -Seconds 3
         return Invoke-RestMethod -Uri $Url -TimeoutSec 20
     }
-}
-
-function ConvertTo-Reading($v) {
-    # A finite, non-negative number, or $null.
-    $d = 0.0
-    if ($null -eq $v -or -not [double]::TryParse([string]$v, [Globalization.NumberStyles]::Float, $Inv, [ref]$d) -or [double]::IsNaN($d) -or [double]::IsInfinity($d) -or $d -lt 0) { return $null }
-    return $d
 }
 
 function Get-HourlyByLocalHour {
@@ -503,9 +304,13 @@ function New-LocationEntry {
     # came from the old source are then never kept.
     param($Loc, [hashtable]$Existing, [datetime]$Day, [TimeZoneInfo]$Zone, [string]$TimeZoneId, $Rainbow, $Prev)
     $lat = [double]$Loc.latitude; $lon = [double]$Loc.longitude
-    $stationCode = if ($Loc.air_station -and $Loc.air_station.code) { [string]$Loc.air_station.code } else { '' }
-    $airChanged = [bool]($Prev -and $Prev.PSObject.Properties['air_station'] -and [string]$Prev.air_station -ne $stationCode)
-    $sandChanged = [bool]($Prev -and $Prev.PSObject.Properties['yellow_sand_url'] -and [string]$Prev.yellow_sand_url -ne [string]$Loc.yellow_sand_url)
+    # Configured stations and yellow-sand pages, in order (first usable wins).
+    # The station functions read .code / .name: the config field is .station.
+    $stations = @(Get-LocationAirSources $Loc | ForEach-Object { [pscustomobject]@{ code = [string]$_.station; name = $(if ($_.name) { [string]$_.name } else { [string]$_.station }) } })
+    $sandUrls = @(Get-LocationDustSources $Loc | ForEach-Object { [string]$_.url })
+    $airKey = Get-SourcesKey $Loc.air_sources; $sandKey = Get-SourcesKey $Loc.dust_sources
+    $airChanged = [bool]($Prev -and $Prev.PSObject.Properties['air_sources'] -and [string]$Prev.air_sources -ne $airKey)
+    $sandChanged = [bool]($Prev -and $Prev.PSObject.Properties['dust_sources'] -and [string]$Prev.dust_sources -ne $sandKey)
     $lines = [ordered]@{}; $missing = [ordered]@{}; $kept = @(); $detail = [ordered]@{}
     $sun = Get-SunTimes -Day $Day -Lat $lat -Lon $lon -Zone $Zone
     if ($sun) { $lines['日出日落'] = "$($sun.Rise) / $($sun.Set)" } else { $missing['日出日落'] = 'polar day or night' }
@@ -529,20 +334,31 @@ function New-LocationEntry {
             $missing['空气质量'] = "network: $($_.Exception.Message)"; $missing['紫外线'] = $missing['空气质量']
             $status['空气质量'] = $Unavailable; $status['紫外线'] = $Unavailable
         }
-        if ($Loc.air_station -and $Loc.air_station.code) {
-            # A configured measuring station replaces the CAMS forecast for the air
-            # line; when the station has no usable data the line says so, it never
-            # falls back to the model.
+        if ($stations.Count) {
+            # Configured measuring stations replace the CAMS forecast for the air
+            # line, tried in order; when none has usable data the line says so
+            # (the first station's status), it never falls back to the model.
             $fetched.Remove('空气质量'); $detail.Remove('air'); $missing.Remove('空气质量')
-            try { $st = Get-StationAir -Station $Loc.air_station -Day $Date }
-            catch { $st = @{ Missing = "soramame: $($_.Exception.Message)"; Status = $Unavailable } }
-            if ($st.Line) { $fetched['空气质量'] = $st.Line; $detail['air'] = $st.Detail }
-            else { $missing['空气质量'] = $st.Missing; $status['空气质量'] = $st.Status }
+            $why = @(); $firstStatus = $null
+            foreach ($stn in $stations) {
+                try { $st = Get-StationAir -Station $stn -Day $Date }
+                catch { $st = @{ Missing = "soramame: $($_.Exception.Message)"; Status = $Unavailable } }
+                if ($st.Line) { $fetched['空气质量'] = $st.Line; $detail['air'] = $st.Detail; break }
+                $why += "$($stn.code) $($st.Missing)"; if ($null -eq $firstStatus) { $firstStatus = $st.Status }
+            }
+            if (-not $st.Line) { $missing['空气质量'] = $why -join ' | '; $status['空气质量'] = $firstStatus }
         }
-        if ($Loc.yellow_sand_url) {
-            try { $ys = Get-YellowSand -Url ([string]$Loc.yellow_sand_url) -Day $Date }
-            catch { $ys = @{ Missing = "yellow sand: $($_.Exception.Message)" } }
-            if ($ys.Missing) { $missing['黄砂'] = $ys.Missing }
+        if ($sandUrls.Count) {
+            # A page read is a success even with no line to write (low levels):
+            # only a failed request or an unreadable page tries the next one.
+            $why = @(); $ys = $null
+            foreach ($u in $sandUrls) {
+                try { $ys = Get-YellowSand -Url $u -Day $Date }
+                catch { $ys = @{ Missing = "yellow sand: $($_.Exception.Message)" } }
+                if (-not $ys.Missing) { break }
+                $why += $ys.Missing
+            }
+            if ($ys.Missing) { $missing['黄砂'] = $why -join ' | ' }
             else { $detail['yellow_sand'] = $ys.Detail; if ($ys.Line) { $lines['黄砂'] = $ys.Line } }
         }
         try {
@@ -556,7 +372,7 @@ function New-LocationEntry {
     if ($Rainbow -and $Rainbow.status -eq 'possible' -and $Rainbow.text) { $lines['彩虹'] = [string]$Rainbow.text; $detail['rainbow'] = $Rainbow.windows }
     # Yellow sand that could not be fetched (offline, network, page change)
     # keeps the line already in the brief, unless the page itself changed.
-    if ($Loc.yellow_sand_url) {
+    if ($sandUrls.Count) {
         if ($Offline) { $missing['黄砂'] = 'offline' }
         if ($missing.Contains('黄砂') -and $Existing.ContainsKey('黄砂') -and $Existing['黄砂'] -and -not $sandChanged) {
             $lines['黄砂'] = $Existing['黄砂']; $kept += '黄砂'; $missing.Remove('黄砂')
@@ -571,12 +387,12 @@ function New-LocationEntry {
             # or model), and a kept station line keeps its source credit.
             # A kept station line must name this location's current station, and
             # today's snapshot must not record another station for it.
-            $stationLoc = [bool]$stationCode
-            $stName = if ($stationLoc) { if ($Loc.air_station.name) { [string]$Loc.air_station.name } else { $stationCode } }
-            if ($k -eq '空气质量' -and ($script:OldSchema -or $airChanged -or $Existing[$k] -notmatch '美标 AQI' -or ($Existing[$k] -match '实测') -ne $stationLoc -or ($stationLoc -and -not $Existing[$k].Contains("${stName}截至")))) { $missing[$k] = "$($missing[$k]); older air line in the brief not kept" }
+            $stationLoc = [bool]$stations.Count
+            $named = if ($stationLoc) { @($stations | Where-Object { $Existing[$k].Contains("$($_.name)截至") } | Select-Object -First 1) } else { @() }
+            if ($k -eq '空气质量' -and ($script:OldSchema -or $airChanged -or $Existing[$k] -notmatch '美标 AQI' -or ($Existing[$k] -match '实测') -ne $stationLoc -or ($stationLoc -and -not $named.Count))) { $missing[$k] = "$($missing[$k]); older air line in the brief not kept" }
             else {
                 $lines[$k] = $Existing[$k]; $kept += $k; $missing.Remove($k)
-                if ($k -eq '空气质量' -and $stationLoc) { $detail['air'] = [ordered]@{ source = 'soramame'; station = [string]$Loc.air_station.code; name = $(if ($Loc.air_station.name) { [string]$Loc.air_station.name } else { [string]$Loc.air_station.code }); kept_from_brief = $true } }
+                if ($k -eq '空气质量' -and $stationLoc) { $detail['air'] = [ordered]@{ source = 'soramame'; station = $named[0].code; name = $named[0].name; kept_from_brief = $true } }
                 continue
             }
         }
@@ -584,8 +400,9 @@ function New-LocationEntry {
     }
     $entry = [ordered]@{
         display_area = [string]$Loc.display_area; latitude = $lat; longitude = $lon
-        air_station = $(if ($stationCode) { $stationCode } else { $null })
-        yellow_sand_url = $(if ($Loc.yellow_sand_url) { [string]$Loc.yellow_sand_url } else { $null })
+        # The configured lists (order included) the entry was computed from;
+        # detail.air / detail.yellow_sand name the source actually used.
+        air_sources = $airKey; dust_sources = $sandKey
         mode = $(if ($Offline) { 'offline' } else { 'online' })
         lines = $lines; missing = $missing; kept_from_brief = $kept; detail = $detail
     }
@@ -705,11 +522,11 @@ try {
         $entry = $null; $origin = $read.Note; $prev = $null
         if ($snapshot) {
             # A snapshot entry is reused only for the same place and the same
-            # sources (station, yellow-sand page).
+            # source lists (every field and the order of air_sources / dust_sources).
+            $airKey = Get-SourcesKey $loc.air_sources; $sandKey = Get-SourcesKey $loc.dust_sources
             $entry = @($snapshot.locations) | Where-Object {
                 [string]$_.display_area -eq [string]$loc.display_area -and [double]$_.latitude -eq [double]$loc.latitude -and [double]$_.longitude -eq [double]$loc.longitude -and
-                [string]$_.air_station -eq $(if ($loc.air_station) { [string]$loc.air_station.code } else { '' }) -and
-                [string]$_.yellow_sand_url -eq [string]$loc.yellow_sand_url
+                [string]$_.air_sources -ceq $airKey -and [string]$_.dust_sources -ceq $sandKey
             } | Select-Object -First 1
             if ($null -eq $entry) { $prev = @($snapshot.locations) | Where-Object { [string]$_.display_area -eq [string]$loc.display_area } | Select-Object -First 1 }
             if ($null -eq $entry -and $Frozen) { $report += "WEATHER_EXTRAS: $($blocks[$b].Name) frozen, not in snapshot; left as reviewed"; continue }
@@ -751,9 +568,9 @@ try {
                 sources = [ordered]@{
                     '日出日落' = 'local sunrise equation from the configured coordinates'
                     '月相' = 'local mean synodic month calculation'
-                    '空气质量' = 'with weather.locations[].air_station: soramame (MOE AEROS) hourly PM2.5 of that station, today''s 24-hour mean estimate from values up to 09:00 of the day = mean of the 6 hours ending at the newest value (at least 4, newest at most 3 h old) + 0.9, else the mean of the last 24 hours (at least 18, newest at most 6 h old); US EPA AQI (2024 breakpoints) of the estimate, grade 良好～中等 from 8.0 to 10.0 µg/m³; otherwise Open-Meteo Air Quality API (CAMS model forecast): highest hourly us_aqi from 06:00 to 21:00 local time, at least 12 of 16 hours; not a station measurement'
+                    '空气质量' = 'with weather.locations[].air_sources: soramame (MOE AEROS) hourly PM2.5 of the first station with usable data, today''s 24-hour mean estimate from values up to 09:00 of the day = mean of the 6 hours ending at the newest value (at least 4, newest at most 3 h old) + 0.9, else the mean of the last 24 hours (at least 18, newest at most 6 h old); US EPA AQI (2024 breakpoints) of the estimate, grade 良好～中等 from 8.0 to 10.0 µg/m³; otherwise Open-Meteo Air Quality API (CAMS model forecast): highest hourly us_aqi from 06:00 to 21:00 local time, at least 12 of 16 hours; not a station measurement'
                     '紫外线' = 'Open-Meteo Air Quality API: highest hourly UV index forecast and the hours at UV 3 or more'
-                    '黄砂' = 'tenki.jp prefecture yellow-sand forecast, the page''s first row (the prefecture''s representative city; weather.locations[].yellow_sand_url); a line only when today is 少ない or more or tomorrow やや多 or more'
+                    '黄砂' = 'tenki.jp prefecture yellow-sand forecast, the page''s first row (the prefecture''s representative city; weather.locations[].dust_sources, the first page that can be read); a line only when today is 少ない or more or tomorrow やや多 or more'
                     '湿度' = 'Open-Meteo Forecast API: 06-21 h relative humidity range'
                     '彩虹' = 'the morning''s weather-fetch.json (scripts/lib/rainbow.ps1, Open-Meteo hourly rain, showers and sunshine): a line only when rain and sunshine meet while the sun is 2-42 degrees high; the direction is opposite the sun'
                 }

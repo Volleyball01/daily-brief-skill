@@ -73,7 +73,7 @@ pass("repository config passes browser rules");
 {
   assert(JSON.stringify(E.preferenceFiles("news.preferred_sources")) === JSON.stringify([BRIEF]), "news.preferred_sources must live in canonical");
   assert(JSON.stringify(E.preferenceFiles("recovery.enabled")) === JSON.stringify([BRIEF]), "recovery.enabled lives only in daily-brief.config.json");
-  assert(E.preferenceFiles("weather.icon_policy") === null, "unregistered paths are not preferences");
+  assert(E.preferenceFiles("weather.require_warning_check") === null, "unregistered paths are not preferences");
   const edited = {};
   for (const f of E.preferenceFiles("news.preferred_sources")) { const v = draft(f); v.news.preferred_sources = v.news.preferred_sources.concat(["Bloomberg"]); edited[f] = v; }
   const p = plan(edited);
@@ -165,7 +165,10 @@ const cases = [
   { id: "nearby-blank", file: RUNTIME, mutate: v => { v.weather.locations[0].nearby_reference = [""]; }, rule: "weather-location-nearby-item" },
   { id: "schedule-order", file: BRIEF, mutate: v => { v.schedule.supervisor = "08:45"; }, rule: "schedule-order" },
   { id: "schedule-format", file: RUNTIME, mutate: v => { v.schedule.collector = "8:00"; }, rule: "schedule-collector" },
-  { id: "deep-enabled-type", file: RUNTIME, mutate: v => { v.deep_reading.enabled = "yes"; }, rule: "deep-enabled" }
+  { id: "deep-enabled-type", file: RUNTIME, mutate: v => { v.deep_reading.enabled = "yes"; }, rule: "deep-enabled" },
+  { id: "air-station-removed", file: BRIEF, mutate: v => { v.weather.locations[0].air_station = { code: "27212010" }; }, rule: "weather-location-air-station-removed" },
+  { id: "air-source-station", file: BRIEF, mutate: v => { v.weather.locations[0].air_sources = [{ type: "soramame", station: "2721" }]; }, rule: "weather-location-air-source-station" },
+  { id: "dust-source-url", file: BRIEF, mutate: v => { v.weather.locations[0].dust_sources = [{ type: "tenki_yellow_sand", url: "https://example.com/" }]; }, rule: "weather-location-dust-source-url" }
 ];
 const manifest = [];
 for (const c of cases) {

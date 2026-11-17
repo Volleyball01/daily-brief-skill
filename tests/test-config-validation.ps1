@@ -65,6 +65,19 @@ try {
     Assert-True ($r.ExitCode -eq 1 -and ($r.Lines -join ' ') -match 'canonical-snapshot-drift') "drifted workspace must fail with canonical-snapshot-drift."
     Write-Output "PASS: in-process result equals pwsh -File (exit code and every line)"
 
+    # Issue #66: the replaced air_station / yellow_sand_url fields are errors, not silently ignored.
+    $old = New-Workspace "removed-fields"
+    foreach ($f in @(Get-ChildItem -LiteralPath $old -Recurse -Filter "daily-brief.config.json")) {
+        $t = [IO.File]::ReadAllText($f.FullName)
+        if ($t -notmatch '"air_sources"') { continue }
+        $t = $t.Replace('"air_sources": [', '"air_station": { "code": "27212010", "name": "八尾站" }, "yellow_sand_url": "https://tenki.jp/yellow-sand/6/30/", "air_sources": [')
+        [IO.File]::WriteAllText($f.FullName, $t, $utf8NoBom)
+    }
+    $r = Assert-SameAsChild "removed fields" $old
+    $text = $r.Lines -join ' '
+    Assert-True ($r.ExitCode -eq 1 -and $text -match 'weather-location-air-station-removed' -and $text -match 'weather-location-yellow-sand-url-removed' -and $text -match 'air_sources' -and $text -match 'dust_sources') "old air_station / yellow_sand_url must fail and name the new fields. $text"
+    Write-Output "PASS: replaced weather fields fail validation and point to the new lists"
+
     # Cache: unchanged -> reused; any change -> re-run.
     $first = Invoke-DailyBriefConfigValidation -ConfigRoot $ws
     $again = Invoke-DailyBriefConfigValidation -ConfigRoot $ws

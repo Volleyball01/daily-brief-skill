@@ -44,7 +44,7 @@ function read(rel) {
     if (item.user_facing === false) assert(E.windowPreference(item.id) === null, "run parameter " + item.id + " must not be offered");
     if (item.window === false) assert(E.windowPreference(item.id) === null && !used.includes(item.id), item.id + " is window=false and must not get a control");
   }
-  assert(E.windowPreference("throttle.enabled") === null && E.windowPreference("weather.icon_policy") === null, "unregistered paths are never settings");
+  assert(E.windowPreference("throttle.enabled") === null && E.windowPreference("weather.require_warning_check") === null, "unregistered paths are never settings");
   let threw = false;
   try { E.setPreference({}, "news.query_limit", 1); } catch (e) { threw = true; }
   assert(threw, "setPreference must refuse a run parameter");

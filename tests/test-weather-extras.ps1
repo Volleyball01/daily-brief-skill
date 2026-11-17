@@ -19,7 +19,7 @@ New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
 
 function New-Config([object[]]$Locations, [string]$TimeZone = "Asia/Tokyo") {
     $p = Join-Path $tempRoot ("config-" + [guid]::NewGuid().ToString("N") + ".json")
-    [IO.File]::WriteAllText($p, ([ordered]@{ timezone = $TimeZone; weather = [ordered]@{ locations = $Locations } } | ConvertTo-Json -Depth 5), $utf8NoBom)
+    [IO.File]::WriteAllText($p, ([ordered]@{ timezone = $TimeZone; weather = [ordered]@{ locations = $Locations } } | ConvertTo-Json -Depth 8), $utf8NoBom)
     return $p
 }
 function Invoke-Extras([string]$Brief, [string]$Date, [string]$Config, [string]$Snapshot = '', [string]$Seam = '') {
@@ -167,7 +167,7 @@ try {
     $s = Get-Content -LiteralPath $snap -Raw | ConvertFrom-Json
     $e = $s.locations[0]
     Assert-True ($s.date -eq "2026-06-21" -and $s.timezone -eq "Asia/Tokyo" -and $e.display_area -eq "大阪·八尾" -and [double]$e.latitude -eq 34.63) "snapshot records date, time zone, place and coordinates"
-    Assert-True ($e.detail.air.index -eq "us_aqi" -and $e.detail.air.max -eq 42 -and $e.detail.air.grade -eq "良好" -and $e.detail.air.hours -eq 16 -and $e.detail.air.of -eq 16 -and $e.detail.air.window -eq "06:00-21:00" -and $s.schema_version -eq 8) "snapshot keeps the US AQI detail"
+    Assert-True ($e.detail.air.index -eq "us_aqi" -and $e.detail.air.max -eq 42 -and $e.detail.air.grade -eq "良好" -and $e.detail.air.hours -eq 16 -and $e.detail.air.of -eq 16 -and $e.detail.air.window -eq "06:00-21:00" -and $s.schema_version -eq 9) "snapshot keeps the US AQI detail"
     Assert-True ([string]$s.sources.'空气质量' -match "us_aqi" -and [string]$s.sources.'空气质量' -match "not a station measurement") "snapshot states what the air figure is"
     Assert-True (-not (Get-ChildItem (Split-Path $snap) -Filter "*.tmp-*")) "no temp files left behind"
     $out = (Invoke-ScriptInProcess -Path $validator -Arguments @('-FilePath', $p, '-ExpectedDate', "2026-06-21")).Lines
@@ -300,8 +300,8 @@ try {
         Assert-True ([IO.File]::ReadAllText($fbrief) -eq $reviewed -and [IO.File]::ReadAllText($snapFile) -eq $v1Text -and (Get-Requests $seam).Count -eq 0) "Approve: brief and snapshot untouched, no request"
         Assert-True (($out -join ' ') -match "WEATHER_EXTRAS: frozen, no current snapshot") "Approve reports that it did not compute: $(($out | Select-Object -First 2) -join ' ')"
         $out = (Invoke-ScriptInProcess -Path $finalize -Arguments @('-Date', "2026-06-21", '-ConfigPath', $briefCfg)).Lines
-        Assert-True ([IO.File]::ReadAllText($fbrief) -match "美标 AQI 42" -and [IO.File]::ReadAllText($fbrief) -notmatch "颗粒物估算" -and (Get-Content -LiteralPath $snapFile -Raw | ConvertFrom-Json).schema_version -eq 8) "Check rebuilds with US AQI: $(($out | Select-Object -First 1) -join ' ')"
-        Assert-True (($out -join ' ') -match "schema 2 superseded by 8") "the rebuild says why"
+        Assert-True ([IO.File]::ReadAllText($fbrief) -match "美标 AQI 42" -and [IO.File]::ReadAllText($fbrief) -notmatch "颗粒物估算" -and (Get-Content -LiteralPath $snapFile -Raw | ConvertFrom-Json).schema_version -eq 9) "Check rebuilds with US AQI: $(($out | Select-Object -First 1) -join ' ')"
+        Assert-True (($out -join ' ') -match "schema 2 superseded by 9") "the rebuild says why"
         $checked = [IO.File]::ReadAllText($fbrief)
         $movedCfg = Join-Path $tempRoot "finalize-config-moved.json"
         $cfg.weather.locations = @([pscustomobject]@{ display_area = "大阪·八尾"; latitude = 34.9; longitude = 135.61 })
@@ -449,7 +449,7 @@ try {
         try { return Invoke-Extras $Brief "2026-06-21" $Config $Snapshot (New-Seam -Air -Forecast) }
         finally { $env:DAILY_BRIEF_TEST_WEATHER_SOURCES = $null; $env:DAILY_BRIEF_TEST_NOW = $null }
     }
-    $stationCfg = New-Config @([ordered]@{ display_area = "大阪·八尾"; latitude = 34.63; longitude = 135.61; air_station = [ordered]@{ code = "27212010"; name = "八尾站" }; yellow_sand_url = "https://tenki.jp/yellow-sand/6/30/" })
+    $stationCfg = New-Config @([ordered]@{ display_area = "大阪·八尾"; latitude = 34.63; longitude = 135.61; air_sources = @([ordered]@{ type = "soramame"; station = "27212010"; name = "八尾站" }); dust_sources = @([ordered]@{ type = "tenki_yellow_sand"; url = "https://tenki.jp/yellow-sand/6/30/" }) })
     # 24 hours ending 2026-06-21 08:00 (hour-ending 09 on the 20th .. 08 on the 21st), values 4..12 and two later hours after the run time.
     $vals = @{}
     $t0 = [datetime]'2026-06-20T09:00'
@@ -555,23 +555,23 @@ try {
     Assert-True ((Get-AirLine $x.Path) -eq $x.Air -and $t -match "(?m)^- 环境数据来源：空气质量按环境省そらまめ君 八尾站 PM2\.5 实测推算；" -and $t -notmatch "CAMS") "kept station line keeps the station credit: $([regex]::Match($t, '- 环境数据来源：.*').Value)"
     # Station switched the same day, new station down: neither the snapshot nor the old station's line is reused.
     $x = Invoke-Station (New-StationCsv $vals)
-    Assert-True ((Get-Content -LiteralPath $x.Snap -Raw | ConvertFrom-Json).locations[0].air_station -eq "27212010") "snapshot records the station code"
-    $otherCfg = New-Config @([ordered]@{ display_area = "大阪·八尾"; latitude = 34.63; longitude = 135.61; air_station = [ordered]@{ code = "27203010"; name = "豊中站" } })
+    Assert-True ((Get-Content -LiteralPath $x.Snap -Raw | ConvertFrom-Json).locations[0].air_sources -match '"27212010"') "snapshot records the station list"
+    $otherCfg = New-Config @([ordered]@{ display_area = "大阪·八尾"; latitude = 34.63; longitude = 135.61; air_sources = @([ordered]@{ type = "soramame"; station = "27203010"; name = "豊中站" }) })
     $r = Invoke-WithSources $x.Path $otherCfg $x.Snap (New-SourceSeam)
     $air = Get-AirLine $x.Path
-    Assert-True ($air -notmatch "八尾站" -and $r.Text -match "location changed" -and (Get-Content -LiteralPath $x.Snap -Raw | ConvertFrom-Json).locations[0].air_station -eq "27203010") "another station: old line and snapshot not reused: '$air' ($($r.Text))"
+    Assert-True ($air -notmatch "八尾站" -and $r.Text -match "location changed" -and (Get-Content -LiteralPath $x.Snap -Raw | ConvertFrom-Json).locations[0].air_sources -match '"27203010"') "another station: old line and snapshot not reused: '$air' ($($r.Text))"
     Remove-Item -LiteralPath $x.Snap
     Set-Content -LiteralPath $x.Path -Value ([IO.File]::ReadAllText($x.Path) -replace "(?m)^- 空气质量：.*$", "- 空气质量：$($x.Air)") -NoNewline -Encoding utf8
     $r = Invoke-WithSources $x.Path $otherCfg $x.Snap (New-SourceSeam)
     Assert-True ((Get-AirLine $x.Path) -notmatch "八尾站" -and $r.Text -match "older air line in the brief not kept") "no snapshot: a line naming another station is not kept: '$(Get-AirLine $x.Path)'"
     # Only the station code changes, the name stays 八尾站: today's snapshot names the old code, so the old line is not kept.
     $x = Invoke-Station (New-StationCsv $vals)
-    $sameName = New-Config @([ordered]@{ display_area = "大阪·八尾"; latitude = 34.63; longitude = 135.61; air_station = [ordered]@{ code = "27203010"; name = "八尾站" }; yellow_sand_url = "https://tenki.jp/yellow-sand/6/30/" })
+    $sameName = New-Config @([ordered]@{ display_area = "大阪·八尾"; latitude = 34.63; longitude = 135.61; air_sources = @([ordered]@{ type = "soramame"; station = "27203010"; name = "八尾站" }); dust_sources = @([ordered]@{ type = "tenki_yellow_sand"; url = "https://tenki.jp/yellow-sand/6/30/" }) })
     $r = Invoke-WithSources $x.Path $sameName $x.Snap (New-SourceSeam)
     Assert-True ((Get-AirLine $x.Path) -notmatch "实测" -and $r.Text -match "older air line in the brief not kept") "new code, same name: the old station's line is not kept: '$(Get-AirLine $x.Path)' ($($r.Text))"
     # A station that throws (a malformed code reaching the API URL) gives a status line, not a missing line.
     $p = New-Brief ("s25e-" + [guid]::NewGuid().ToString("N")) $one; $snap = Join-Path (Split-Path (Split-Path $p)) "weather-extras.json"
-    $badCode = New-Config @([ordered]@{ display_area = "大阪·八尾"; latitude = 34.63; longitude = 135.61; air_station = [ordered]@{ code = "1"; name = "坏站" } })
+    $badCode = New-Config @([ordered]@{ display_area = "大阪·八尾"; latitude = 34.63; longitude = 135.61; air_sources = @([ordered]@{ type = "soramame"; station = "1"; name = "坏站" }) })
     $r = Invoke-WithSources $p $badCode $snap (New-SourceSeam)
     Assert-True ((Get-AirLine $p) -eq "暂不可用") "station error: 暂不可用: '$(Get-AirLine $p)' ($($r.Text))"
 
@@ -588,14 +588,97 @@ try {
     $r = Invoke-Extras $x.Path "2026-06-21" $stationCfg $x.Snap
     Assert-True ((Get-SandLine $x.Path) -eq $sandLine) "offline: the 黄砂 line is kept: $($r.Text)"
     # Today's snapshot recorded this page; with another page configured the snapshot is not reused and the old line is not kept.
-    $otherSand = New-Config @([ordered]@{ display_area = "大阪·八尾"; latitude = 34.63; longitude = 135.61; air_station = [ordered]@{ code = "27212010"; name = "八尾站" }; yellow_sand_url = "https://tenki.jp/yellow-sand/3/16/" })
+    $otherSand = New-Config @([ordered]@{ display_area = "大阪·八尾"; latitude = 34.63; longitude = 135.61; air_sources = @([ordered]@{ type = "soramame"; station = "27212010"; name = "八尾站" }); dust_sources = @([ordered]@{ type = "tenki_yellow_sand"; url = "https://tenki.jp/yellow-sand/3/16/" }) })
     $r = Invoke-WithSources $x.Path $otherSand $x.Snap (New-SourceSeam -Soramame (New-StationCsv $vals))
     Assert-True ((Get-SandLine $x.Path) -eq "" -and $r.Text -match "location changed") "another page, that page down: the old 黄砂 line is dropped: $($r.Text)"
     # Page removed from the config: the snapshot is not reused, no 黄砂 line.
     $null = Invoke-WithSources $x.Path $stationCfg $x.Snap (New-SourceSeam -Soramame (New-StationCsv $vals) -YellowSand (& $sand 3 1))
-    $noSand = New-Config @([ordered]@{ display_area = "大阪·八尾"; latitude = 34.63; longitude = 135.61; air_station = [ordered]@{ code = "27212010"; name = "八尾站" } })
+    $noSand = New-Config @([ordered]@{ display_area = "大阪·八尾"; latitude = 34.63; longitude = 135.61; air_sources = @([ordered]@{ type = "soramame"; station = "27212010"; name = "八尾站" }) })
     $r = Invoke-WithSources $x.Path $noSand $x.Snap (New-SourceSeam -Soramame (New-StationCsv $vals))
     Assert-True ((Get-SandLine $x.Path) -eq "" -and $r.Text -match "location changed") "page removed: no 黄砂 line from the snapshot: $($r.Text)"
+
+    Write-Output "[25c] air_sources / dust_sources: tried in order, snapshot keyed on the whole lists"
+    # Per-address seam bodies: <type>@<url path as _>.body.
+    function Add-SeamBody([string]$Seam, [string]$Name, [string]$Body) { [IO.File]::WriteAllText((Join-Path $Seam "$Name.body"), $Body, $utf8NoBom) }
+    $twoStations = @([ordered]@{ type = "soramame"; station = "27203010"; name = "豊中站" }, [ordered]@{ type = "soramame"; station = "27212010"; name = "八尾站" })
+    $twoPages = @([ordered]@{ type = "tenki_yellow_sand"; url = "https://tenki.jp/yellow-sand/3/16/" }, [ordered]@{ type = "tenki_yellow_sand"; url = "https://tenki.jp/yellow-sand/6/30/" })
+    $multiCfg = New-Config @([ordered]@{ display_area = "大阪·八尾"; latitude = 34.63; longitude = 135.61; air_sources = $twoStations; dust_sources = $twoPages })
+    # First station down, second answers: the second station's line.
+    $p = New-Brief ("s25c-" + [guid]::NewGuid().ToString("N")) $one; $snap = Join-Path (Split-Path (Split-Path $p)) "weather-extras.json"
+    $src = New-SourceSeam
+    Add-SeamBody $src "soramame@data_sokutei_NoudoTime_27212010_7day_csv" (New-StationCsv $vals)
+    Add-SeamBody $src "tenki_yellow_sand@yellow_sand_6_30" (& $sand 3 1)
+    $r = Invoke-WithSources $p $multiCfg $snap $src
+    $e = (Get-Content -LiteralPath $snap -Raw | ConvertFrom-Json).locations[0]
+    Assert-True ((Get-AirLine $p) -match "· 八尾站截至 8 时近 6 小时实测$" -and $e.detail.air.station -eq "27212010") "first station down, second used: '$(Get-AirLine $p)'"
+    # First page down (request failed), second read: the second page's line.
+    Assert-True ((Get-SandLine $p) -eq "今天较多（tenki.jp 黄砂预报）" -and $e.detail.yellow_sand.url -eq "https://tenki.jp/yellow-sand/6/30/") "first page down, second used: '$(Get-SandLine $p)'"
+    $log = @(Get-Content -LiteralPath (Join-Path $src 'requests.log'))
+    Assert-True (@($log -match "NoudoTime/27203010/").Count -ge 1 -and @($log -match "yellow-sand/3/16/").Count -eq 1) "both first sources were tried: $($log -join ' | ')"
+    # Every station down: a status line, never the CAMS model line.
+    $p = New-Brief ("s25c-" + [guid]::NewGuid().ToString("N")) $one; $snap = Join-Path (Split-Path (Split-Path $p)) "weather-extras.json"
+    $r = Invoke-WithSources $p $multiCfg $snap (New-SourceSeam)
+    $t = [IO.File]::ReadAllText($p)
+    Assert-True ((Get-AirLine $p) -eq "暂不可用" -and $t -notmatch "CAMS" -and $r.Text -match "27203010 .*\| 27212010 ") "all stations down: status line, no model: '$(Get-AirLine $p)' ($($r.Text))"
+    # First page read with low levels: a success, no line, the second page is not asked.
+    $p = New-Brief ("s25c-" + [guid]::NewGuid().ToString("N")) $one; $snap = Join-Path (Split-Path (Split-Path $p)) "weather-extras.json"
+    $src = New-SourceSeam -Soramame (New-StationCsv $vals)
+    Add-SeamBody $src "tenki_yellow_sand@yellow_sand_3_16" (& $sand 1 1)
+    Add-SeamBody $src "tenki_yellow_sand@yellow_sand_6_30" (& $sand 4 4)
+    $null = Invoke-WithSources $p $multiCfg $snap $src
+    $log = @(Get-Content -LiteralPath (Join-Path $src 'requests.log'))
+    Assert-True ((Get-SandLine $p) -eq "" -and -not [bool]($log -match "yellow-sand/6/30/")) "low levels on the first page end the list: '$(Get-SandLine $p)'"
+    # Empty lists: the CAMS line and no 黄砂 line.
+    $p = New-Brief ("s25c-" + [guid]::NewGuid().ToString("N")) $one
+    $null = Invoke-WithSources $p (New-Config @([ordered]@{ display_area = "大阪·八尾"; latitude = 34.63; longitude = 135.61; air_sources = @(); dust_sources = @() })) '' (New-SourceSeam -Soramame (New-StationCsv $vals) -YellowSand (& $sand 4 4))
+    $t = [IO.File]::ReadAllText($p)
+    Assert-True ((Get-AirLine $p) -match "美标 AQI 42（白天预测最高）$" -and $t -notmatch "- 黄砂：" -and $t -match "CAMS") "empty lists: model air line, no 黄砂: '$(Get-AirLine $p)'"
+    # Snapshot reuse: the same lists reuse it; a new station code, a swapped order or another page each recompute.
+    $base = [ordered]@{ display_area = "大阪·八尾"; latitude = 34.63; longitude = 135.61; air_sources = $twoStations; dust_sources = $twoPages }
+    $p = New-Brief ("s25c-" + [guid]::NewGuid().ToString("N")) $one; $snap = Join-Path (Split-Path (Split-Path $p)) "weather-extras.json"
+    $null = Invoke-WithSources $p (New-Config @($base)) $snap (New-SourceSeam -Soramame (New-StationCsv $vals) -YellowSand (& $sand 1 1))
+    $r = Invoke-WithSources $p (New-Config @($base)) $snap (New-SourceSeam)
+    Assert-True ($r.Text -notmatch "location changed" -and (Get-AirLine $p) -match "实测") "same lists: snapshot reused ($($r.Text))"
+    $variants = [ordered]@{
+        'station code' = @([ordered]@{ type = "soramame"; station = "27203010"; name = "豊中站" }, [ordered]@{ type = "soramame"; station = "27212011"; name = "八尾站" })
+        'order'        = @($twoStations[1], $twoStations[0])
+    }
+    foreach ($v in $variants.GetEnumerator()) {
+        $c = [ordered]@{}; foreach ($k in $base.Keys) { $c[$k] = $base[$k] }; $c.air_sources = $v.Value
+        $null = Invoke-WithSources $p (New-Config @($base)) $snap (New-SourceSeam -Soramame (New-StationCsv $vals) -YellowSand (& $sand 1 1))
+        $r = Invoke-WithSources $p (New-Config @($c)) $snap (New-SourceSeam)
+        Assert-True ($r.Text -match "location changed") "$($v.Key) changed: snapshot not reused ($($r.Text))"
+    }
+    $c = [ordered]@{}; foreach ($k in $base.Keys) { $c[$k] = $base[$k] }; $c.dust_sources = @($twoPages[0], [ordered]@{ type = "tenki_yellow_sand"; url = "https://tenki.jp/yellow-sand/6/29/" })
+    $null = Invoke-WithSources $p (New-Config @($base)) $snap (New-SourceSeam -Soramame (New-StationCsv $vals) -YellowSand (& $sand 1 1))
+    $r = Invoke-WithSources $p (New-Config @($c)) $snap (New-SourceSeam)
+    Assert-True ($r.Text -match "location changed") "yellow-sand page changed: snapshot not reused ($($r.Text))"
+
+    Write-Output "[25d] Test-AirDustSource: the settings window's four judgements"
+    $tad = {
+        param([string]$Seam, $Src, [string]$Now = "2026-06-21T08:20:00+09:00")
+        $env:DAILY_BRIEF_TEST_WEATHER_SOURCES = $Seam; $env:DAILY_BRIEF_TEST_NOW = $Now
+        try { return (& pwsh -NoProfile -Command "`$ErrorActionPreference='Stop'; . '$repoRoot/scripts/lib/air-dust-sources.ps1'; Test-AirDustSource (ConvertFrom-Json '$(($Src | ConvertTo-Json -Compress))') '2026-06-21' | ConvertTo-Json -Depth 6 -Compress" | ConvertFrom-Json) }
+        finally { $env:DAILY_BRIEF_TEST_WEATHER_SOURCES = $null; $env:DAILY_BRIEF_TEST_NOW = $null }
+    }
+    $st = [ordered]@{ type = "soramame"; station = "27212010"; name = "八尾站" }
+    $a = & $tad (New-SourceSeam -Soramame (New-StationCsv $vals)) $st
+    Assert-True ($a.state -eq "ok" -and $a.request -eq "ok" -and $a.data_time -eq "2026-06-21T08:00" -and $a.data.line -match "八尾站截至 8 时") "station ok: $($a | ConvertTo-Json -Compress -Depth 4)"
+    $a = & $tad (New-SourceSeam) $st
+    Assert-True ($a.state -eq "unconfirmed" -and $a.request -eq "fail") "station down: unconfirmed: $($a.state)/$($a.request)"
+    $a = & $tad (New-SourceSeam -Soramame (New-StationCsv $old)) $st
+    Assert-True ($a.state -eq "unconfirmed" -and $a.timely -eq "stale" -and $a.detail -match "数据过旧") "station data too old: not shown as usable (unconfirmed/stale, reason kept): $($a.state)/$($a.timely) $($a.detail)"
+    $a = & $tad (New-SourceSeam -Soramame (New-StationCsv $few)) $st
+    Assert-True ($a.state -eq "unconfirmed" -and $a.valid -eq "fail" -and $a.detail -match "数据不足") "station with too few hours: unconfirmed, reason kept: $($a.state)/$($a.valid) $($a.detail)"
+    $a = & $tad (New-SourceSeam) ([ordered]@{ type = "soramame"; station = "1" })
+    Assert-True ($a.state -eq "failed" -and $a.request -eq "skip") "bad station code: failed before any request: $($a.state)/$($a.request)"
+    $ysSrc = [ordered]@{ type = "tenki_yellow_sand"; url = "https://tenki.jp/yellow-sand/6/30/" }
+    $a = & $tad (New-SourceSeam -YellowSand (& $sand 1 1)) $ysSrc
+    Assert-True ($a.state -eq "ok" -and $null -eq $a.data.line -and $a.data.detail.today -eq 1) "yellow sand low levels: ok without a line: $($a | ConvertTo-Json -Compress -Depth 4)"
+    $a = & $tad (New-SourceSeam -YellowSand "<html>no table</html>") $ysSrc
+    Assert-True ($a.state -eq "failed" -and $a.parse -eq "fail") "yellow sand page changed: failed/parse: $($a.state)/$($a.parse)"
+    $a = & $tad (New-SourceSeam) $ysSrc
+    Assert-True ($a.state -eq "unconfirmed" -and $a.request -eq "fail") "yellow sand down: unconfirmed: $($a.state)/$($a.request)"
 
     Write-Output "[26] section heading: 今日户外环境 with the season's icon"
     $spring = "`u{1F337}"; $summer = "`u{1F33B}"; $autumn = "`u{1F341}"; $winter = "`u{2603}`u{FE0F}"

@@ -92,7 +92,7 @@ try {
     $allRules = @($rules.rule_sets.Values | ForEach-Object { $_ })
     $ids = @($allRules | ForEach-Object { $_.id })
     Assert-True ($ids.Count -eq @($ids | Sort-Object -Unique).Count) "rule ids must be unique."
-    $knownKinds = @("type", "compare", "unique", "subsetOf", "keyOf", "ascendingTimes", "noMachinePaths", "noSecretKeys", "recapOrder", "requiredWhen")
+    $knownKinds = @("type", "compare", "unique", "subsetOf", "keyOf", "ascendingTimes", "removed", "noMachinePaths", "noSecretKeys", "recapOrder", "requiredWhen")
     foreach ($r in $allRules) { Assert-True ($r.kind -in $knownKinds) "rule $($r.id) has unknown kind $($r.kind)." }
     foreach ($name in @($brief)) { Assert-True ($rules.files.Contains($name)) "rules must cover $name." }
     Assert-True (@($rules.profile_paths) -join "," -eq "profile,timezone,validator_timezone_id,weather.locations") "profile_paths must match SKILL.md Profile Switching (profile.*, timezone, validator_timezone_id, weather.locations[])."

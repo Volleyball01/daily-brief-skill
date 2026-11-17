@@ -327,6 +327,9 @@ function createConfigEngine(RULES) {
         for (let n = 1; n < mins.length; n++) {
           if (mins[n] <= mins[n - 1]) { add(rule, tokenize(rule.paths[n]), rule.message + "（" + rule.paths[n - 1] + " 与 " + rule.paths[n] + "）"); break; }
         }
+      } else if (rule.kind === "removed") {
+        // A field that was replaced: still present = an error naming the replacement.
+        for (const m of resolve(root, rule.path)) if (m.exists) add(rule, m.path, pathLabel(m.path) + " 已停用：" + rule.message);
       } else if (rule.kind === "noMachinePaths") {
         const pats = RULES.machine_path_patterns.map(p => ({ re: regexFrom(p), label: p.label }));
         walkStrings(root, [], (path, s, isKey) => {

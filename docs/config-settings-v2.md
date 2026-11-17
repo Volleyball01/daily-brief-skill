@@ -46,6 +46,22 @@ remain exclusively in `runtime.local.json`.
   only within that host, never requested elsewhere; bodies are capped at 5 MB
   while reading), nothing is saved. A
   failed test does not block saving.
+- Air-quality stations and yellow-sand pages (optional, per location; Issue
+  #66): `air_sources[]` (`soramame` with 8-digit `station` and optional
+  `name`) and `dust_sources[]` (`tenki_yellow_sand` with the tenki.jp
+  prefecture `url`, chosen from a prefecture list in the window), each list
+  in order. `scripts/add-weather-extras.ps1` uses the first station with
+  usable data for the 空气质量 line (none usable: a status line, never the
+  CAMS model; empty list: CAMS) and the first readable yellow-sand page (a
+  page read with low levels is a success and writes no line). The window
+  edits, clears and tests them with the same code
+  (`scripts/lib/air-dust-sources.ps1`), and 立即检查 checks them with the
+  other sources. The station name is typed by hand (soramame's data files do
+  not carry it). The old `air_station` / `yellow_sand_url` fields fail
+  validation with a pointer to the new lists.
+- Saving a location whose coordinates moved more than 2 km lists its
+  place-bound sources (tenki pages, JMA codes, stations, yellow-sand pages;
+  not Open-Meteo) in the save dialog as a reminder; saving is not blocked.
 - Environments (日常设置 → 当前环境): 新建 copies the active snapshot (or
   starts from it with a new timezone and one location), 删除 removes
   `config/profiles/<id>/`. The id is `[a-z0-9-]` and cannot change. The active
