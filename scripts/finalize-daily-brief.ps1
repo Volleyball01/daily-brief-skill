@@ -18,6 +18,16 @@
                             computes (no current snapshot: brief untouched).
                             This is the only write Check makes, and it is
                             not a Writer edit.
+      0b. 时令 line         scripts/add-seasonal-line.ps1 writes the Monday
+                            "- 时令：" line per region (never fails; other
+                            weekdays remove it). Also not a Writer edit.
+      0c. local columns    scripts/check-local-columns.ps1 removes a 本周末活动 /
+                            本周日本流行 / 本周搜索热点 section that does not match
+                            the verified local_columns.json (never fails).
+      0d. weekend weather   scripts/add-weekend-weather.ps1 writes the Thursday
+                            连休 / 周末天气 lines and each event's weather in
+                            本周末活动 (snapshot weekend-weather.json; Approve
+                            only reuses it; never fails). Not a Writer edit.
       1. post-write check   scripts/test-brief-written.ps1 (config post_write_check.min_bytes)
       2. validator          scripts/validate-daily-brief.ps1 (config validator_timezone_id)
       3. brief vs evidence  evidence carries at least the news floor
@@ -182,6 +192,37 @@ function Invoke-FinalizeCheck {
         if ($Mode -eq 'Approve') { $extrasArgs += '-Frozen' }
         $r = Invoke-ChildScript (Join-Path $PSScriptRoot 'add-weather-extras.ps1') $extrasArgs
         foreach ($line in @($r.Output | Where-Object { $_ -match '^WEATHER_EXTRAS' })) { $script:report.Add($line) }
+    }
+
+    # Monday 时令 line (config/seasonal data, weather.locations[].seasonal_region):
+    # deterministic from date, config and data, so Check and Approve write the
+    # same bytes; other weekdays remove a stray line. Never blocking.
+    # DAILY_BRIEF_SEASONAL=off skips the step.
+    if ($env:DAILY_BRIEF_SEASONAL -ne 'off') {
+        $r = Invoke-ChildScript (Join-Path $PSScriptRoot 'add-seasonal-line.ps1') @('-BriefPath', $BriefPath, '-Date', $Date, '-ConfigPath', $ConfigPath)
+        foreach ($line in @($r.Output | Where-Object { $_ -match '^SEASONAL' })) { $script:report.Add($line) }
+    }
+
+    # Weekday columns vs the verified local_columns.json: a column that does
+    # not match is removed (never blocking; the rest of the brief is sent).
+    # Before the weekend weather, so a removed 本周末活动 gets none.
+    # DAILY_BRIEF_LOCAL_COLUMNS_CHECK=off skips the step.
+    if ($env:DAILY_BRIEF_LOCAL_COLUMNS_CHECK -ne 'off') {
+        $r = Invoke-ChildScript (Join-Path $PSScriptRoot 'check-local-columns.ps1') @('-BriefPath', $BriefPath, '-EvidenceDir', $evidenceDir)
+        foreach ($line in @($r.Output | Where-Object { $_ -match '^LOCAL_COLUMNS_CHECK' })) { $script:report.Add($line) }
+    }
+
+    # Thursday weekend weather in 本周末活动 (lib/jp-holidays.ps1 for 连休,
+    # tenki.jp 10-day pages for the values, config/places for event cities; at
+    # most 60 s of requests in all): a snapshot
+    # keeps Check and Approve identical; Approve never fetches. Never blocking.
+    # DAILY_BRIEF_WEEKEND_WEATHER=off skips the step, =offline makes no request.
+    if ($env:DAILY_BRIEF_WEEKEND_WEATHER -ne 'off') {
+        $wwArgs = @('-BriefPath', $BriefPath, '-Date', $Date, '-ConfigPath', $ConfigPath, '-SnapshotPath', (Join-Path $evidenceDir 'weekend-weather.json'))
+        if ($env:DAILY_BRIEF_WEEKEND_WEATHER -eq 'offline') { $wwArgs += '-Offline' }
+        if ($Mode -eq 'Approve') { $wwArgs += '-Frozen' }
+        $r = Invoke-ChildScript (Join-Path $PSScriptRoot 'add-weekend-weather.ps1') $wwArgs
+        foreach ($line in @($r.Output | Where-Object { $_ -match '^WEEKEND_WEATHER' })) { $script:report.Add($line) }
     }
 
     $minBytes = 500

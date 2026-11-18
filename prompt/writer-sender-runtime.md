@@ -24,7 +24,7 @@ pwsh -NoProfile -File "<skill_root>/scripts/resolve-stage-context.ps1" -Stage wr
 
 输出 JSON 记为 `ctx`；执行环境不可靠回传 stdout 时追加 `-OutFile "<唯一临时 JSON 路径>"` 再读取。退出码非 0 或输出 `RUNTIME_CONFIG_ERROR`：立即停止并报告原文，不猜测路径或设置。
 
-然后完整读取：`docs/brief-style-policy.md`、`templates/daily-brief.md`，以及 `ctx.paths.evidence_dir` 下的 `weather.json`、`news.json`、`deep_reading.json`。设置只用 `ctx.config`（键名与 canonical config 相同）。不读取完整 config、research policy、状态 schema 或 content policy（失败路径才读）。`writer_pipeline.mode` 为 `pipeline` 时另加载 `docs/writer-worker-contract.md` 按其链执行；`inline` 时自己写。
+然后完整读取：`docs/brief-style-policy.md`、`templates/daily-brief.md`，以及 `ctx.paths.evidence_dir` 下的 `weather.json`、`news.json`、`deep_reading.json`（周四、周日可能另有 `local_columns.json`）。设置只用 `ctx.config`（键名与 canonical config 相同）。不读取完整 config、research policy、状态 schema 或 content policy（失败路径才读）。`writer_pipeline.mode` 为 `pipeline` 时另加载 `docs/writer-worker-contract.md` 按其链执行；`inline` 时自己写。
 
 按 `ctx.evidence.status` 决定：
 
@@ -39,9 +39,10 @@ pwsh -NoProfile -File "<skill_root>/scripts/resolve-stage-context.ps1" -Stage wr
 
 写入 `ctx.paths.brief_file`，标题使用 `ctx.date` 与 `ctx.weekday`，结构按模板：
 
-- 天气：按 `weather.json` 的 `locations[]` 顺序（与 `weather.locations[]` 一致）逐地点渲染 `### <display_area>` block，把模板中唯一的 block 原型重复 1..N 次，每个 block 保留一条命名来源链接。栏目标题照抄模板的 `## 今日户外环境`，不要自己加图标：finalize 脚本会按季节写入固定图标。地点有 `rainbow` 时（脚本按预报算出阵雨和阳光同时出现、太阳又不高），带伞建议里可以顺带一句，时段和方向照 `rainbow`，写成「可能」而不是「会有」；寄语也可以用。「- 彩虹：」附加行由 finalize 写，不要自己加。
+- 天气：按 `weather.json` 的 `locations[]` 顺序（与 `weather.locations[]` 一致）逐地点渲染 `### <display_area>` block，把模板中唯一的 block 原型重复 1..N 次，每个 block 保留一条命名来源链接。栏目标题照抄模板的 `## 今日户外环境`，不要自己加图标：finalize 脚本会按季节写入固定图标。地点有 `rainbow` 时（脚本按预报算出阵雨和阳光同时出现、太阳又不高），带伞建议里可以顺带一句，时段和方向照 `rainbow`，写成「可能」而不是「会有」；寄语也可以用。「- 彩虹：」附加行和周一的「- 时令：」行由 finalize 写，不要自己加、改或删。
 - 新闻：evidence 中每一条都写进正文，按重要性排序。只有某一条目自身字段互相矛盾（例如摘要与 `supporting_fact` 的数字不一致）时，才把这一条按 Evidence Repair 处理。
 - 今日值得读：`item` 有效则写该推荐；`item=null` 时写"今日暂无合适的深度阅读推荐"；`deep_reading.enabled=false` 时栏目保留，只写"今日未启用深度阅读推荐。"。
+- 按星期的生活栏目：`local_columns.json` 存在时完整读取 `docs/local-columns.md`，按其「Writer」一节写在「今日值得读」和「今日寄语」之间；没有就整栏不写。
 - 不得写入 `## 🔍 自检`、逐条核验表、裸 URL、`YES` 标记或其他内部证据记录。
 
 ## 4. 门禁与发送

@@ -1,0 +1,139 @@
+{
+  "region": "jp-kansai",
+  "extends": "jp-common",
+  "display_name": "关西（以大阪府为主）",
+  "status": "draft",
+  "note": "底稿：Agent 起草，待用户审改。日期为往年常见时段（MM-DD，含首尾）；跨年条目 from 晚于 to。checked 只是备注（true＝起草时对照来源核对过），不影响显示。只放长期通用的时段，当年的特别活动不放（交给周四活动栏）。 范围按「关西能买到」：外地和进口的也算。",
+  "sources": {
+    "osaka-mon": {
+      "name": "大阪府 大阪産（もん）旬のカレンダー",
+      "url": "https://www.pref.osaka.lg.jp/documents/7639/hpkeisai.pdf",
+      "note": "按月份的条形图，精度到月；from/to 取整月"
+    },
+    "osaka-pref-budo": {
+      "name": "大阪府 中部农与绿综合事务所「大阪ぶどうの作型」",
+      "url": "https://www.pref.osaka.lg.jp/o120160/chubunm/chubu_nm/fq-budosakugata.html",
+      "note": "特拉华：超早期加温 4 月下旬起、早期加温 5 月上旬起，露地 7 月末到 8 月中旬"
+    },
+    "osaka-mikan": {
+      "name": "大阪府内蜜柑采摘期（観光農園案内，るるぶ等）",
+      "url": "https://rurubu.jp/andmore/article/3966",
+      "note": "大阪府内 10 月初到 12 月中旬；和全国的「蜜柑」（11–1 月）同 id 合并，关西 10 月到 1 月都能买到，名称不再写「大阪」"
+    },
+    "maff-botan": {
+      "name": "农林水产省 aff 2008 年「丹波篠山のぼたん鍋」；兵库县狩猎期间（野猪、鹿延长到 3/15）",
+      "url": "https://www.maff.go.jp/j/pr/aff/2008/food02.html",
+      "note": "猎野猪解禁的 11 月中旬到 3 月中旬各店供应；兵库县狩猎期 11/15–2/15，野猪和鹿延长到 3/15（https://web.pref.hyogo.lg.jp/nk20/press/20251112.html）"
+    },
+    "kamo-nagahama": {
+      "name": "滋贺长浜的鸭寿喜烧（Serai、dancyu 介绍）；农林水产省「冬は合鴨」",
+      "url": "https://www.maff.go.jp/j/pr/aff/1612/spe1_06.html",
+      "note": "长浜冬天吃鸭寿喜烧是老习惯，野生真鸭冬季限定（琵琶湖禁猎，店家从新潟进货）；时段按一般狩猎期 11/15–2/15"
+    },
+    "jma-osaka": {
+      "name": "大阪管区気象台 生物季節観測（平年値 1991–2020）",
+      "url": "https://www.data.jma.go.jp/osaka/kansoku/seibutsukisetsu.html",
+      "note": "平年值：うめ開花 2/13，さくら開花 3/27・満開 4/4，あじさい開花 6/7，すすき開花 9/8，いちょう黄葉 11/22・落葉 12/4，かえで紅葉 12/1・落葉 12/13"
+    },
+    "keihan-banpaku": {
+      "name": "京阪電車 花情報 万博記念公園",
+      "url": "https://www.keihan.co.jp/hana/spot/banpaku.html",
+      "note": "花しょうぶ 6 月上旬起（已打开页面核对）；バラフェスタ例年 5 月中旬～6 月上旬（来自搜索摘要）"
+    },
+    "todaiji": {
+      "name": "東大寺 修二会",
+      "url": "https://www.todaiji.or.jp/information/shunie/"
+    },
+    "osaka-info-ebisu": {
+      "name": "OSAKA-INFO 今宮戎神社 十日戎",
+      "url": "https://osaka-info.jp/event/imamiyaebisu-tokaebisu/",
+      "note": "日期来自搜索摘要（1/9 宵戎、1/10 本戎、1/11 残り戎）；神社官网 https://www.imamiya-ebisu.jp/"
+    },
+    "osaka-info-tenjin": {
+      "name": "OSAKA-INFO 天神祭",
+      "url": "https://osaka-info.jp/event/tenjinmatsuri2026/",
+      "note": "日期来自搜索摘要（7/24 宵宮、7/25 本宮）"
+    },
+    "kyoto-travel-gion": {
+      "name": "京都観光Navi 祇園祭",
+      "url": "https://ja.kyoto.travel/event/major/gion/",
+      "note": "日期来自搜索摘要（7/1～31，山鉾巡行 7/17 前祭、7/24 後祭）"
+    },
+    "kyoto-travel-gozan": {
+      "name": "京都観光Navi 五山送り火",
+      "url": "https://ja.kyoto.travel/event/single.php?event_id=12218",
+      "note": "日期来自搜索摘要（每年 8/16 20 时起）"
+    },
+    "keihan-daikon": {
+      "name": "京阪電車 京都 12 月の行事（了徳寺 大根焚き）",
+      "url": "https://www.keihan.co.jp/navi/kyoto_tsu/tsu201512.html",
+      "note": "日期来自搜索摘要（每年 12/9～10）"
+    },
+    "walkerplus-minoh": {
+      "name": "ウォーカープラス 紅葉名所 箕面公園",
+      "url": "https://koyo.walkerplus.com/detail/ar0727e13007/data.html",
+      "note": "例年见顷 11 月中旬～12 月上旬（搜索摘要，第三方）"
+    },
+    "osaka-mon-panf": {
+      "name": "大阪府 大阪産（もん）宣传册",
+      "url": "https://www.pref.osaka.lg.jp/documents/24550/web_osakamon_panf.pdf",
+      "note": "大阪小松菜 10 月～3 月（ChatGPT 审查提供，未打开核对）"
+    }
+  },
+  "items": [
+    {"id": "shirasu", "category": "seafood", "name": "吻仔鱼", "name_ja": "シラス", "from": "04-01", "to": "11-30", "source": "osaka-mon", "checked": true},
+    {"id": "akou", "category": "seafood", "name": "云纹石斑", "name_ja": "アコウ", "from": "05-01", "to": "08-31", "source": "osaka-mon", "checked": true},
+    {"id": "maanago", "category": "seafood", "name": "星鳗", "name_ja": "マアナゴ", "from": "05-01", "to": "07-31", "source": "osaka-mon", "checked": true},
+    {"id": "suzuki", "category": "seafood", "name": "鲈鱼", "from": "06-01", "to": "10-31", "source": "osaka-mon", "checked": true},
+    {"id": "madako", "category": "seafood", "name": "章鱼", "name_ja": "マダコ", "from": "06-01", "to": "11-30", "source": "osaka-mon", "checked": true},
+    {"id": "maiwashi", "category": "seafood", "name": "沙丁鱼", "from": "09-01", "to": "11-30", "source": "osaka-mon", "checked": true},
+    {"id": "sawara", "category": "seafood", "name": "鲅鱼", "name_ja": "サワラ", "from": "10-01", "to": "12-31", "source": "osaka-mon", "checked": true},
+    {"id": "gazami", "category": "seafood", "name": "梭子蟹", "name_ja": "ガザミ", "from": "11-01", "to": "05-31", "source": "osaka-mon", "checked": true},
+    {"id": "akashita", "category": "seafood", "name": "舌鳎", "name_ja": "アカシタ", "from": "11-01", "to": "05-31", "source": "osaka-mon", "checked": true},
+    {"id": "shijimi", "category": "seafood", "name": "蚬子", "from": "06-01", "to": "07-31", "source": "osaka-mon", "checked": true},
+    {"id": "senshu-mizunasu", "category": "vegetable", "name": "泉州水茄子", "from": "04-01", "to": "10-31", "source": "osaka-mon", "checked": true},
+    {"id": "yao-wakagobo", "category": "vegetable", "name": "八尾嫩牛蒡", "from": "02-01", "to": "03-31", "source": "osaka-mon", "checked": true},
+    {"id": "osaka-nasu", "category": "vegetable", "name": "大阪茄子", "from": "04-01", "to": "07-31", "source": "osaka-mon", "checked": true},
+    {"id": "osaka-kyuri", "category": "vegetable", "name": "大阪黄瓜", "from": "09-01", "to": "11-30", "source": "osaka-mon", "checked": true},
+    {"id": "shungiku", "category": "vegetable", "name": "茼蒿", "from": "10-01", "to": "03-31", "source": "osaka-mon", "checked": true},
+    {"id": "edamame", "category": "vegetable", "name": "大阪毛豆", "from": "07-01", "to": "08-31", "source": "osaka-mon", "checked": true},
+    {"id": "komatsuna", "category": "vegetable", "name": "大阪小松菜", "from": "10-01", "to": "03-31", "source": "osaka-mon", "checked": true},
+    {"id": "senshu-cabbage", "category": "vegetable", "name": "泉州卷心菜", "from": "12-01", "to": "03-31", "source": "osaka-mon", "checked": true},
+    {"id": "osaka-fuki", "category": "vegetable", "name": "大阪蜂斗菜", "name_ja": "ふき", "from": "03-01", "to": "05-31", "source": "osaka-mon", "checked": true},
+    {"id": "ichigo", "category": "fruit", "name": "草莓", "from": "12-01", "to": "05-31", "source": "osaka-mon", "checked": true},
+    {"id": "takanotsume", "category": "vegetable", "name": "堺 鹰爪辣椒", "from": "08-01", "to": "10-31", "source": "osaka-mon", "checked": true},
+    {"id": "nanbanegi", "category": "vegetable", "name": "难波葱", "from": "12-01", "to": "02-28", "source": "osaka-mon", "checked": true},
+    {"id": "tennoji-kabu", "category": "vegetable", "name": "天王寺芜菁", "from": "11-01", "to": "01-31", "source": "osaka-mon", "checked": true},
+    {"id": "tanabe-daikon", "category": "vegetable", "name": "田边萝卜", "from": "11-01", "to": "01-31", "source": "osaka-mon", "checked": true},
+    {"id": "usui-endo", "category": "vegetable", "name": "碓井豌豆", "from": "04-01", "to": "05-31", "source": "osaka-mon", "checked": true},
+    {"id": "kotsuma-kabocha", "category": "vegetable", "name": "胜间南瓜", "from": "07-01", "to": "08-31", "source": "osaka-mon", "checked": true},
+    {"id": "senshu-tamanegi", "category": "vegetable", "name": "泉州黄洋葱", "from": "04-01", "to": "05-31", "source": "osaka-mon", "checked": true},
+    {"id": "suita-kuwai", "category": "vegetable", "name": "吹田慈姑", "from": "12-01", "to": "12-31", "source": "osaka-mon", "checked": true},
+    {"id": "kema-kyuri", "category": "vegetable", "name": "毛马黄瓜", "from": "07-01", "to": "07-31", "source": "osaka-mon", "checked": true},
+    {"id": "torikai-nasu", "category": "vegetable", "name": "鸟饲茄子", "from": "07-01", "to": "09-30", "source": "osaka-mon", "checked": true},
+    {"id": "delaware", "category": "fruit", "name": "特拉华葡萄", "from": "05-01", "to": "08-15", "source": "osaka-pref-budo", "checked": true},
+    {"id": "kyoho", "category": "fruit", "name": "巨峰葡萄", "from": "06-01", "to": "08-31", "source": "osaka-mon", "checked": true},
+    {"id": "pione", "category": "fruit", "name": "比奥奈葡萄", "from": "07-01", "to": "08-31", "source": "osaka-mon", "checked": true},
+    {"id": "shine-muscat", "category": "fruit", "name": "阳光玫瑰葡萄", "from": "08-01", "to": "09-30", "source": "osaka-mon", "checked": true},
+    {"id": "ichijiku", "category": "fruit", "name": "大阪无花果", "from": "08-01", "to": "09-30", "source": "osaka-mon", "checked": true},
+    {"id": "momo", "category": "fruit", "name": "大阪桃子", "from": "06-01", "to": "07-31", "source": "osaka-mon", "checked": true},
+    {"id": "nose-kuri", "category": "fruit", "name": "能势栗子", "from": "09-01", "to": "10-31", "source": "osaka-mon", "checked": true},
+    {"id": "mikan", "category": "fruit", "name": "蜜柑", "from": "10-01", "to": "12-15", "source": "osaka-mikan", "checked": true},
+    {"id": "ume", "category": "view", "name": "梅花", "from": "02-10", "to": "03-10", "source": "jma-osaka", "note": "大阪平年开花 2/13；日期为按平年值估计的常见时段，不是实时观测", "checked": true},
+    {"id": "sakura", "category": "view", "name": "樱花", "from": "03-24", "to": "04-10", "source": "jma-osaka", "note": "大阪平年开花 3/27、满开 4/4；日期为按平年值估计的常见时段，不是实时观测", "checked": true},
+    {"id": "rose-banpaku", "category": "view", "name": "玫瑰（万博公园）", "from": "05-15", "to": "06-10", "source": "keihan-banpaku", "checked": false},
+    {"id": "hanashobu-banpaku", "category": "view", "name": "花菖蒲（万博公园）", "from": "06-01", "to": "06-20", "source": "keihan-banpaku", "checked": true},
+    {"id": "ajisai", "category": "view", "name": "绣球花", "from": "06-01", "to": "06-30", "source": "jma-osaka", "note": "大阪平年开花 6/7；日期为按平年值估计的常见时段，不是实时观测", "checked": true},
+    {"id": "susuki", "category": "view", "name": "芒草", "from": "09-08", "to": "10-31", "source": "jma-osaka", "note": "大阪平年开花 9/8；日期为按平年值估计的常见时段，不是实时观测", "checked": true},
+    {"id": "icho", "category": "view", "name": "银杏转黄", "from": "11-15", "to": "12-04", "source": "jma-osaka", "note": "大阪平年黄叶 11/22、落叶 12/4；日期为按平年值估计的常见时段，不是实时观测", "checked": true},
+    {"id": "momiji", "category": "view", "name": "红叶", "from": "11-11", "to": "12-10", "source": "jma-osaka", "note": "大阪平年红叶 12/1、落叶 12/13；箕面公园往年见顷 11 月中旬～12 月上旬（walkerplus-minoh）；日期为按平年值估计的常见时段，不是实时观测", "checked": true},
+    {"id": "toka-ebisu", "category": "custom", "name": "十日戎（今宫戎神社）", "from": "01-09", "to": "01-11", "source": "osaka-info-ebisu", "checked": false},
+    {"id": "omizutori", "category": "custom", "name": "东大寺修二会·取水", "from": "03-01", "to": "03-14", "source": "todaiji", "checked": true},
+    {"id": "gion", "category": "custom", "name": "祇园祭（京都）", "from": "07-01", "to": "07-31", "source": "kyoto-travel-gion", "note": "山鉾巡行 7/17、7/24", "checked": false},
+    {"id": "tenjin", "category": "custom", "name": "天神祭（大阪天满宫）", "from": "07-24", "to": "07-25", "source": "osaka-info-tenjin", "checked": false},
+    {"id": "gozan", "category": "custom", "name": "五山送火（京都）", "from": "08-16", "to": "08-16", "source": "kyoto-travel-gozan", "checked": false},
+    {"id": "daikon-daki", "category": "custom", "name": "大根焚（京都了德寺）", "from": "12-09", "to": "12-10", "source": "keihan-daikon", "checked": false},
+    {"id": "botan-nabe", "category": "custom", "name": "丹波篠山牡丹锅", "name_ja": "ぼたん鍋", "from": "11-15", "to": "03-15", "source": "maff-botan", "checked": true},
+    {"id": "kamo-nabe", "category": "custom", "name": "鸭锅（长浜鸭寿喜烧）", "name_ja": "鴨すき", "from": "11-15", "to": "02-15", "source": "kamo-nagahama", "checked": true}
+  ]
+}

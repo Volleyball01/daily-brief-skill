@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>synthetic tenki.jp 10days page (test fixture)</title></head><body>
+<section class="section-wrap"><div class="forecast10days-wrap"><dl class="forecast10days-list">
+    <dt class="forecast10days-title">10日間天気</dt>
+    <dd class="forecast10days-actab">
+      <div class="days">11月21日(<span class="saturday">土</span>)</div>
+      <div class="forecast"><img src="x.png" alt="曇一時雨" title="曇一時雨" width="47" height="30"><span class="forecast-telop">曇一時雨</span></div>
+      <div class="temp"><span class="high-temp">11&#8451;</span><span class="low-temp">2&#8451;</span></div>
+      <div class="prob-precip">60%</div>      <div class="precip">0mm</div>
+      <div class="forecast10days-actab-content"><dl class="forecast10days-actab-content-list"><dt class="time">時刻</dt><dd class="time-item"><span>00</span></dd></dl></div>
+    </dd>
+    <dd class="forecast10days-actab">
+      <div class="days">11月22日(<span class="saturday">日</span>)</div>
+      <div class="forecast"><img src="x.png" alt="晴時々曇" title="晴時々曇" width="47" height="30"><span class="forecast-telop">晴時々曇</span></div>
+      <div class="temp"><span class="high-temp">12&#8451;</span><span class="low-temp">1&#8451;</span></div>
+      <div class="prob-precip">20%</div>      <div class="precip">0mm</div>
+      <div class="forecast10days-actab-content"><dl class="forecast10days-actab-content-list"><dt class="time">時刻</dt><dd class="time-item"><span>00</span></dd></dl></div>
+    </dd>
+</dl></div></section></body></html>

@@ -26,6 +26,7 @@
 | [Monthly knowledge](monthly-knowledge-design.md) | 二阶月度知识 JSONL |
 | [Notification](notification-contract.md) | 回顾通知渠道与 fallback |
 | [Writer worker](writer-worker-contract.md) | optional pipeline writer 契约 |
+| [Local columns](local-columns.md) | 周四活动、周日音乐与热搜：Collector 与 Writer 按需读取 |
 | [Script calls](../scripts/调用方式.md) | 脚本调用细节 |
 
 真正的 task execution authority 是 [SKILL 路由的 prompt](../SKILL.md#task-routing)，

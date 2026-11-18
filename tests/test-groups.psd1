@@ -29,9 +29,12 @@
         @{ Name = "test-daily-brief-optimization"; Tier = "Slow"; Covers = @("SKILL.md", "config/*", "prompt/*", "templates/*", "examples/*", "docs/*") }
         @{ Name = "test-doctor"; Tier = "Slow"; Covers = @("scripts/lib/*") }
         @{ Name = "test-documentation"; Tier = "Fast"; Covers = @("README.md", "SKILL.md", "docs/*", "prompt/*") }
+        @{ Name = "test-jp-holidays"; Tier = "Fast"; Covers = @("scripts/lib/jp-holidays.ps1") }
         @{ Name = "test-knowledge-append"; Tier = "Slow" }
         @{ Name = "test-knowledge-contract"; Tier = "Fast"; Covers = @("docs/*knowledge*", "prompt/*") }
         @{ Name = "test-knowledge-validate"; Tier = "Integration" }
+        @{ Name = "test-local-columns-check"; Tier = "Integration"; Covers = @("tests/lib/*") }
+        @{ Name = "test-local-columns-fetch"; Tier = "Integration"; Covers = @("tests/fixtures/local-columns/*", "scripts/lib/weather-sources.ps1", "tests/lib/*") }
         @{ Name = "test-news-sources"; Tier = "Integration"; Covers = @("config/news-source-catalog.json") }
         @{ Name = "test-no-machine-paths"; Tier = "Fast"; Always = $true }
         @{ Name = "test-profile-switch"; Tier = "Integration"; Covers = @("config/profiles/*") }
@@ -39,6 +42,7 @@
         @{ Name = "test-reminder-contract"; Tier = "Fast"; Covers = @("prompt/*", "config/*") }
         @{ Name = "test-run-tests"; Tier = "Integration"; Covers = @("tests/run-tests.ps1", "tests/test-groups.psd1", "tests/lib/*") }
         @{ Name = "test-runtime-paths"; Tier = "Integration"; Covers = @("runtime.local.example.json") }
+        @{ Name = "test-seasonal-line"; Tier = "Integration"; Covers = @("config/seasonal/*", "scripts/lib/solar-terms.ps1", "scripts/lib/jp-holidays.ps1", "tests/lib/*") }
         @{ Name = "test-settings-engine"; Tier = "Integration"; Covers = @("scripts/settings/*", "config/*") }
         @{ Name = "test-settings-server"; Tier = "Slow"; Covers = @("scripts/settings/*", "config/*") }
         @{ Name = "test-settings-ui"; Tier = "Integration"; Covers = @("scripts/settings/*", "prompt/*") }
@@ -46,6 +50,7 @@
         @{ Name = "test-stage2-3-contract"; Tier = "Fast" }
         @{ Name = "test-status-update-contract"; Tier = "Fast" }
         @{ Name = "test-validator-expression-guard"; Tier = "Integration" }
+        @{ Name = "test-weekend-weather"; Tier = "Integration"; Covers = @("tests/fixtures/weekend-weather/*", "config/places/*", "scripts/lib/jp-holidays.ps1", "scripts/lib/weather-sources.ps1", "tests/lib/*") }
         @{ Name = "test-weather-extras"; Tier = "Slow"; Covers = @("tests/lib/*") }
         @{ Name = "test-weather-fetch"; Tier = "Integration"; Covers = @("tests/fixtures/weather-sources/*") }
         @{ Name = "test-weekly-mixed-profile"; Tier = "Integration"; Covers = @("config/profiles/*", "prompt/weekly-runtime.md") }

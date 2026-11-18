@@ -7,6 +7,8 @@ Collector 每次运行完整读取本文件。运行状态（status JSON）字�
 
 ## Evidence File Schemas
 
+周四、周日的栏目文件见 `docs/local-columns.md`。
+
 ### weather.json
 
 Unified single/multi-location schema: one entry per location in config

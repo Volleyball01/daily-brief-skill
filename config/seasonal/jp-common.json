@@ -1,0 +1,88 @@
+{
+  "region": "jp-common",
+  "display_name": "日本通用",
+  "status": "draft",
+  "note": "全日本通用：在关西生活时这段时间常见、能买到的应季食材（含进口水果，如美国樱桃、澳洲葡萄），以及节气与风物。地区文件同 id 条目覆盖本文件条目。节气由 scripts/lib/solar-terms.ps1 按年计算（日本时间），不需要每年补数据。checked 只是备注，不影响显示。anchor 条目没有固定日期，按当年节气推算：日期 = 节气日 + offset，持续 days 天。",
+  "sources": {
+    "general": {
+      "name": "日本固定日期的年中行事（通识）",
+      "url": null,
+      "note": "日期是固定公历日的年中行事，未逐条找官方来源，待审核或补来源"
+    },
+    "general-food": {
+      "name": "全国常见应季食材（通识）",
+      "url": null,
+      "note": "没有找到按月份列出全国常见食材的官方总表（农水省、JA 全农、全渔联、ALIC 均未见）；时段为通识，待审核"
+    },
+    "maff-wwc": {
+      "name": "农林水产省 和食ワールドチャレンジ「日本の四季と食材」",
+      "url": "https://www.maff.go.jp/j/yusyutu_kokusai/washoku-world-challenge/learning_06.html",
+      "note": "提到春季的竹笋、蜂斗菜芽、油菜花、樱鲷，只说春季、未给月份"
+    },
+    "maff-takenoko": {
+      "name": "农林水产省 aff 2021年3月号「これからが旬！たけのこ」",
+      "url": "https://www.maff.go.jp/j/pr/aff/2103/spe1_02.html",
+      "note": "常见的孟宗竹 3 月～5 月为旬"
+    },
+    "import-fruit": {
+      "name": "进口水果的店头时期（2026-11-18 整理）",
+      "url": null,
+      "note": "美国樱桃：加州产 5 月上旬起、华盛顿和俄勒冈产到 7 月（macaro-ni.jp、大阪税关关空 2013 年资料）；澳洲葡萄：对日出口集中在 2–4 月（澳洲鲜食葡萄协会 ATGA 2026 年发布）；山竹：泰国产 5 月下旬到 7 月（macaro-ni.jp、日本食粮新闻 2023）；荔枝：台湾产地 5 月下旬到 7 月中旬，日本店头时期未找到直接资料；加州脐橙：加州和亚利桑那 11–6 月采收（新奇士日本官网），进口的应季 11–4 月（macaro-ni.jp）"
+    },
+    "beaujolais": {
+      "name": "薄酒莱新酒（Beaujolais Nouveau）解禁日",
+      "url": null,
+      "note": "法国规定每年 11 月第三个周四解禁；日本的超市、便利店当天开卖"
+    },
+    "naoj": {
+      "name": "节气日期（按太阳视黄经计算，与国立天文台暦要項对照一致）",
+      "url": null,
+      "note": "依附节气的条目，日期由 scripts/lib/solar-terms.ps1 按年计算（日本时间），不需要每年的数据"
+    }
+  },
+  "terms": { "computed": "scripts/lib/solar-terms.ps1", "utc_offset_hours": 9 },
+  "items": [
+    {"id": "shogatsu", "category": "custom", "name": "正月", "from": "01-01", "to": "01-03", "source": "general", "checked": false},
+    {"id": "beaujolais", "category": "custom", "name": "薄酒莱新酒解禁", "nth": {"month": 11, "weekday": 4, "n": 3, "days": 1}, "source": "beaujolais", "checked": true},
+    {"id": "setsubun", "category": "custom", "name": "节分（撒豆、惠方卷）", "anchor": {"term": "立春", "offset": -1, "days": 1}, "source": "naoj", "checked": true},
+    {"id": "hinamatsuri", "category": "custom", "name": "女儿节", "from": "03-03", "to": "03-03", "source": "general", "checked": false},
+    {"id": "kodomo", "category": "custom", "name": "端午·儿童节", "from": "05-05", "to": "05-05", "source": "general", "checked": false},
+    {"id": "tanabata", "category": "custom", "name": "七夕", "from": "07-07", "to": "07-07", "source": "general", "checked": false},
+    {"id": "obon", "category": "custom", "name": "盂兰盆节", "from": "08-13", "to": "08-16", "source": "general", "checked": false},
+    {"id": "shichigosan", "category": "custom", "name": "七五三参拜", "from": "11-01", "to": "11-15", "source": "general", "note": "正日 11/15，实际多在 10～11 月的周末", "checked": false},
+    {"id": "yuzuyu", "category": "custom", "name": "冬至柚子汤", "anchor": {"term": "冬至", "offset": 0, "days": 1}, "source": "naoj", "checked": true},
+    {"id": "omisoka", "category": "custom", "name": "除夕·跨年荞麦面", "from": "12-31", "to": "12-31", "source": "general", "checked": false},
+    {"id": "hakusai", "category": "vegetable", "name": "白菜", "from": "11-01", "to": "02-28", "source": "general-food", "checked": false},
+    {"id": "daikon", "category": "vegetable", "name": "白萝卜", "from": "11-01", "to": "02-28", "source": "general-food", "checked": false},
+    {"id": "horenso", "category": "vegetable", "name": "菠菜", "from": "11-01", "to": "02-28", "source": "general-food", "checked": false},
+    {"id": "renkon", "category": "vegetable", "name": "莲藕", "from": "11-01", "to": "02-28", "source": "general-food", "checked": false},
+    {"id": "nanohana", "category": "vegetable", "name": "油菜花", "from": "02-01", "to": "04-15", "source": "maff-wwc", "note": "来源只说春季，月份为估计", "checked": true},
+    {"id": "takenoko", "category": "vegetable", "name": "竹笋", "from": "03-01", "to": "05-31", "source": "maff-takenoko", "checked": true},
+    {"id": "shintamanegi", "category": "vegetable", "name": "新洋葱", "from": "04-01", "to": "05-31", "source": "general-food", "checked": false},
+    {"id": "tomato", "category": "vegetable", "name": "番茄", "from": "06-01", "to": "08-31", "source": "general-food", "checked": false},
+    {"id": "kyuri", "category": "vegetable", "name": "黄瓜", "from": "06-01", "to": "08-31", "source": "general-food", "checked": false},
+    {"id": "corn", "category": "vegetable", "name": "玉米", "from": "07-01", "to": "08-31", "source": "general-food", "checked": false},
+    {"id": "satsumaimo", "category": "vegetable", "name": "红薯", "from": "09-01", "to": "11-30", "source": "general-food", "checked": false},
+    {"id": "satoimo", "category": "vegetable", "name": "芋头", "from": "09-01", "to": "11-30", "source": "general-food", "checked": false},
+    {"id": "kinoko", "category": "vegetable", "name": "菌菇（松茸等）", "from": "09-15", "to": "11-15", "source": "general-food", "checked": false},
+    {"id": "biwa", "category": "fruit", "name": "枇杷", "from": "05-15", "to": "06-30", "source": "general-food", "checked": false},
+    {"id": "sakuranbo", "category": "fruit", "name": "樱桃", "from": "06-01", "to": "07-15", "source": "general-food", "checked": false},
+    {"id": "california-navel", "category": "fruit", "name": "加州脐橙", "from": "11-01", "to": "04-30", "source": "import-fruit", "checked": true},
+    {"id": "american-cherry", "category": "fruit", "name": "美国樱桃", "from": "05-05", "to": "07-31", "source": "import-fruit", "checked": true},
+    {"id": "australia-grape", "category": "fruit", "name": "澳洲葡萄", "from": "02-01", "to": "04-30", "source": "import-fruit", "checked": true},
+    {"id": "mangosteen", "category": "fruit", "name": "山竹", "from": "05-20", "to": "07-31", "source": "import-fruit", "checked": true},
+    {"id": "lychee", "category": "fruit", "name": "荔枝", "from": "05-25", "to": "07-15", "source": "import-fruit", "checked": false},
+    {"id": "suika", "category": "fruit", "name": "西瓜", "from": "07-01", "to": "08-31", "source": "general-food", "checked": false},
+    {"id": "nashi", "category": "fruit", "name": "日本梨", "from": "08-01", "to": "10-15", "source": "general-food", "checked": false},
+    {"id": "kaki", "category": "fruit", "name": "柿子", "from": "10-01", "to": "11-30", "source": "general-food", "checked": false},
+    {"id": "ringo", "category": "fruit", "name": "苹果", "from": "10-01", "to": "01-31", "source": "general-food", "checked": false},
+    {"id": "mikan", "category": "fruit", "name": "蜜柑", "from": "11-01", "to": "01-31", "source": "general-food", "checked": false},
+    {"id": "sakuradai", "category": "seafood", "name": "樱鲷（春天的真鲷）", "from": "03-01", "to": "05-15", "source": "maff-wwc", "note": "来源只说春季，月份为估计", "checked": true},
+    {"id": "hatsugatsuo", "category": "seafood", "name": "初鲣", "from": "04-01", "to": "05-31", "source": "general-food", "checked": false},
+    {"id": "modorigatsuo", "category": "seafood", "name": "回游鲣", "from": "09-01", "to": "10-31", "source": "general-food", "checked": false},
+    {"id": "sanma", "category": "seafood", "name": "秋刀鱼", "from": "09-01", "to": "10-31", "source": "general-food", "checked": false},
+    {"id": "kanburi", "category": "seafood", "name": "寒鰤", "from": "12-01", "to": "02-28", "source": "general-food", "checked": false},
+    {"id": "kaki-oyster", "category": "seafood", "name": "牡蛎", "from": "11-01", "to": "03-31", "source": "general-food", "checked": false},
+    {"id": "zuwaigani", "category": "seafood", "name": "松叶蟹", "from": "11-06", "to": "03-20", "source": "general-food", "note": "日本海捕捞期，待找官方来源", "checked": false}
+  ]
+}

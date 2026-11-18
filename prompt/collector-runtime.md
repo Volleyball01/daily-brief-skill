@@ -40,8 +40,9 @@ pwsh -NoProfile -File "<skill_root>/scripts/resolve-stage-context.ps1" -Stage co
 1. 天气：打开最终天气来源页面，记录完整天气证据。
 2. 新闻：发现 → 粗排 → 核验 → 排序 → 停止（§5）。
 3. 写入**完整可消费证据集**（§8）：weather.json + news.json + deep_reading.json（初始 `item=null`）+ sources.json（初始 `deep_reading_sources=[]`），然后 `evidence_written=true`。
-4. Deep Reading（§6）；`deep_reading.enabled=false` 时跳过，保留 `item=null`，`deep_reading_attempted=false`，`stop_reason` 记 `deep_reading_disabled`。找到合格材料则原子替换 deep_reading.json 并同步 sources.json；失败或无结果则不改已写文件。
-5. 写 collector-status.json 并更新状态，`collector_status=DONE`。
+4. 周四、周日：生活栏目（§6.5）。
+5. Deep Reading（§6）；`deep_reading.enabled=false` 时跳过，保留 `item=null`，`deep_reading_attempted=false`，`stop_reason` 记 `deep_reading_disabled`。找到合格材料则原子替换 deep_reading.json 并同步 sources.json；失败或无结果则不改已写文件。
+6. 写 collector-status.json 并更新状态，`collector_status=DONE`。
 
 ## 4. 天气
 
@@ -118,6 +119,10 @@ pwsh -NoProfile -File "<skill_root>/scripts/fetch-weather.ps1" -Date <ctx.date>
 - 查询是开放的主题入口：`deep_reading.preferred_sources` 与查询中的期刊、机构名只是质量线索，不是白名单。
 - `article_type` 写明证据状态：同行评审论文 / 预印本（未经同行评审）/ 研究机构报告 / 科研解读 / 观点或分析文章（判定见 research policy）。
 - `reason` 写清这篇内容本身为什么值得读、帮读者理解什么；研究类优先说明研究问题、主要发现与重要局限，必要时简述方法；不把预印本、相关性或模型估计写成已确立的结论。`use_case` 写它服务哪个学习方向。
+
+## 6.5 生活栏目
+
+周四、周日完整读取 `docs/local-columns.md` 按其「Collector」一节执行，其他日子跳过。
 
 ## 7. 搜索预算、Throttle 与时间预算
 
