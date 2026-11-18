@@ -233,7 +233,7 @@ try {
     Assert-True ($deprecatedJob.enabled -eq $false) "Deprecated studio_job_62 must remain disabled."
     Assert-True ($deprecatedJob.label -match "DEPRECATED") "Deprecated studio_job_62 label must warn against re-enabling."
     Assert-True ($config.validator.command_contract -match "-ExpectedDate") "Validator command contract must use -ExpectedDate."
-    Assert-True ($config.email.command_contract -match "--subject <subject> --body-file <output_file> --markdown") "Email command contract must use GNU long options."
+    Assert-True ($config.email.command_contract -match "--subject <subject> --body-file <output_file> --html-file " -and $config.email.command_contract -match "--markdown") "Email command contract must use GNU long options: rendered HTML, plain --markdown fallback."
     # Issue #67: finalize writes the season icon, so the weather icon keys are gone
     # from config and never reach the writer stage.
     foreach ($key in 'icon_policy', 'icon_map', 'icon_allowed_aliases') {

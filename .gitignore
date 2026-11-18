@@ -37,3 +37,7 @@ config/profiles/.backup/
 # 本机运行配置（machine-local，不进 Git；模板见 runtime.local.example.json）
 runtime.local.json
 
+
+# Python
+__pycache__/
+*.pyc

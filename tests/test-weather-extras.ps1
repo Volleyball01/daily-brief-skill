@@ -255,7 +255,7 @@ try {
     $cfg = Get-Content -LiteralPath (Join-Path $repoRoot "config/daily-brief.config.json") -Raw -Encoding UTF8 | ConvertFrom-Json
     $cfg.timezone = "Asia/Tokyo"; $cfg.validator_timezone_id = "Asia/Tokyo"
     $cfg.weather.locations = @([pscustomobject]@{ display_area = "大阪·八尾"; latitude = 34.63; longitude = 135.61 })
-    $cfg.news.count_min = 1; $cfg.deep_reading.enabled = $false; $cfg.send_if_ready.enabled = $true
+    $cfg.news.count_min = 1; $cfg.deep_reading.enabled = $false; $cfg.send_if_ready.enabled = $true; $cfg.email.cover = "none"  # no Bing request in tests
     $briefCfg = Join-Path $tempRoot "finalize-config.json"
     [IO.File]::WriteAllText($briefCfg, ($cfg | ConvertTo-Json -Depth 20), $utf8NoBom)
     [IO.File]::WriteAllText((Join-Path $evid "news.json"), ([ordered]@{ items = @([ordered]@{ title = "测试新闻"; url = "https://example.com/news" }) } | ConvertTo-Json -Depth 4), $utf8NoBom)
@@ -284,7 +284,7 @@ try {
         $env:DAILY_BRIEF_TEST_OPEN_METEO = (New-Seam)
         $out = (Invoke-ScriptInProcess -Path $finalize -Arguments @('-Date', "2026-06-21", '-ConfigPath', $briefCfg, '-Mode', 'Approve')).Lines
         Assert-True ($LASTEXITCODE -eq 0 -and [IO.File]::ReadAllText($fbrief) -eq $afterCheck) "Approve sends the reviewed brief unchanged: $(($out | Select-Object -Last 5) -join ' ')"
-        Assert-True ((Get-Content -LiteralPath $mailLog -Raw) -match "--markdown\|--theme\|daily-brief") "the mail tool still gets the daily-brief layout arguments"
+        Assert-True ((Get-Content -LiteralPath $mailLog -Raw) -match "--html-file\|.*email\.html|\|--markdown") "the mail tool gets the rendered HTML (or the plain fallback)"
         Assert-True ((Get-Content -LiteralPath (Join-Path $statusDir "2026-06-21.json") -Raw | ConvertFrom-Json).email_sent -eq $true) "status records the send"
 
         Write-Output "[14] a schema-2 (HJ 633) snapshot: Approve leaves the reviewed brief alone, Check rebuilds"

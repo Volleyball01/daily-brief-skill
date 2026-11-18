@@ -7,7 +7,8 @@ Daily Brief 是可移植、vendor-neutral 的 Agent skill：收集当地天气�
 Core 不要求某个 Agent 或模型。**Windows + PowerShell 7 是已验证参考实现**；
 macOS / Linux 目前需要 Agent 协助适配，不宣称已正式验证。执行 Agent 需要
 持续访问本地文件、运行脚本、搜索和打开网页；自动运行还需要外部 scheduler，
-邮件发送需要本机邮件工具。
+邮件发送需要本机邮件工具。邮件的 HTML 版式由本仓库的 `email-theme/` 渲染
+（需要 Python 的 `markdown` 库），邮件工具只负责发送；渲染不了时退回普通版式照常发送。
 
 ## 第一次开始
 

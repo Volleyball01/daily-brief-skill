@@ -36,7 +36,7 @@ $profileIds = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot "config/profiles
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) "daily-brief-config-authority-$PID"
 if (Test-Path -LiteralPath $tempRoot) { Remove-Item -LiteralPath $tempRoot -Recurse -Force }
 New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
-$savedEnv = @{ cfg = $env:DAILY_BRIEF_RUNTIME_CONFIG; roots = $env:DAILY_BRIEF_TEST_ROOTS }
+$savedEnv = @{ cfg = $env:DAILY_BRIEF_RUNTIME_CONFIG; roots = $env:DAILY_BRIEF_TEST_ROOTS; render = $env:DAILY_BRIEF_RENDER_EMAIL; tmp = $env:TMP; temp = $env:TEMP }
 
 $failures = New-Object System.Collections.Generic.List[string]
 function Assert-True {
@@ -197,10 +197,46 @@ try {
     New-Item -ItemType Directory -Path $month, $statusDir -Force | Out-Null
     $marker = Join-Path $tempRoot "mail-sent.txt"
     $mailTool = Join-Path $tempRoot "fake-mail.ps1"
-    [IO.File]::WriteAllText($mailTool, "[System.IO.File]::WriteAllText('$marker', (`$args -join '|'), [System.Text.UTF8Encoding]::new(`$false)); exit 0", $utf8NoBom)
+    $mailCalls = Join-Path $tempRoot "mail-call-count.txt"
+    [IO.File]::WriteAllText($mailTool, "[System.IO.File]::AppendAllText('$mailCalls', 'call' + [Environment]::NewLine); [System.IO.File]::WriteAllText('$marker', (`$args -join '|'), [System.Text.UTF8Encoding]::new(`$false)); exit 0", $utf8NoBom)
+    function Get-MailCalls { return @(Get-Content -LiteralPath $mailCalls -ErrorAction SilentlyContinue | Where-Object { $_ }).Count }
+    function Reset-Mail { Remove-Item -LiteralPath $marker, $mailCalls -Force -ErrorAction SilentlyContinue }
+    # send-if-ready renders into its own folder under the temp directory and
+    # removes it afterwards; a private temp directory makes that checkable.
+    $scratchTmp = Join-Path $tempRoot "tmp"
+    New-Item -ItemType Directory -Path $scratchTmp -Force | Out-Null
+    $env:TMP = $scratchTmp; $env:TEMP = $scratchTmp
+    function Get-RenderLeftovers { return @(Get-ChildItem -LiteralPath $scratchTmp -Force -ErrorAction SilentlyContinue).Count }
     $runtimeFile = Join-Path $tempRoot "runtime.local.json"
     [IO.File]::WriteAllText($runtimeFile, ([ordered]@{ schema_version = 1; machine_id = "authority-test"; data_root = $data; tools = [ordered]@{ email_command = $mailTool } } | ConvertTo-Json -Depth 4), $utf8NoBom)
     $env:DAILY_BRIEF_RUNTIME_CONFIG = $runtimeFile
+    # Stand-in for email-theme/render_email.py (no network): logs its
+    # arguments, writes the HTML, and a cover when --cover-file is given.
+    # FAKE_RENDER_MODE: fail = exit 1 at once; partial = cover written and
+    # announced, then exit 1; ghostcover = HTML written, a cover announced
+    # that does not exist.
+    $renderLog = Join-Path $tempRoot "render-args.txt"
+    $fakeRender = Join-Path $tempRoot "fake_render.py"
+    [IO.File]::WriteAllText($fakeRender, @"
+import os, sys
+from pathlib import Path
+a = sys.argv[1:]
+Path(r'$renderLog').write_text('|'.join(a), encoding='utf-8')
+mode = os.environ.get('FAKE_RENDER_MODE', '')
+if mode == 'fail':
+    print('[ERROR] boom', file=sys.stderr); sys.exit(1)
+c = Path(a[a.index('--cover-out') + 1] + '.jpg')
+if mode == 'partial':
+    c.write_bytes(b'\xff\xd8'); print('COVER_FILE=' + str(c)); print('[ERROR] died after the cover', file=sys.stderr); sys.exit(1)
+if '--cover-file' in a:
+    c.write_bytes(b'\xff\xd8'); print('COVER_FILE=' + str(c))
+if mode == 'ghostcover':
+    print('COVER_FILE=' + str(c.with_name('missing.jpg')))
+out = Path(a[a.index('--out') + 1]); out.parent.mkdir(parents=True, exist_ok=True)
+out.write_text('<html><img src="cid:daily-brief-cover"></html>', encoding='utf-8')
+"@, $utf8NoBom)
+    $env:DAILY_BRIEF_RENDER_EMAIL = $fakeRender
+    $emailHtml = Join-Path $data "evidence/2026-06-05/email.html"
 
     $date = "2026-06-05"
     $briefPath = Join-Path $month "$date-早间简报.md"
@@ -284,9 +320,13 @@ try {
     if (Test-Path -LiteralPath $marker) {
         $sentArgs = [IO.File]::ReadAllText($marker, $utf8NoBom)
         Assert-True ($sentArgs -match '--subject\|AUTHORITY 2026-06-05\|--body-file') "the subject must follow config email.subject_format, got '$sentArgs'"
-        Assert-True ($sentArgs -match '\|--markdown\|--theme\|daily-brief\|--palette\|amber$') "the brief must request the daily-brief layout with config email.palette (Bing cover = tool default), got '$sentArgs'"
+        Assert-True ($sentArgs -match '\|--html-file\|[^|]*daily-brief-email-[0-9a-f]{32}[\\/]email\.html$') "the email tool must get this call's own rendered HTML (no cover when the renderer had none), got '$sentArgs'"
+        Assert-True ((Get-MailCalls) -eq 1 -and (Get-RenderLeftovers) -eq 0) "one send, and the render folder is removed afterwards: calls=$(Get-MailCalls) leftovers=$(Get-RenderLeftovers)"
+        $renderArgs = [IO.File]::ReadAllText($renderLog, $utf8NoBom)
+        Assert-True ($renderArgs -match '--palette\|amber$') "the renderer must get config email.palette and no cover option (Bing = renderer default), got '$renderArgs'"
+        Assert-True (($out -join ' ') -match 'EMAIL_LAYOUT=html-file' -and (Test-Path -LiteralPath $emailHtml)) "a rendered send reports EMAIL_LAYOUT=html-file and keeps evidence/<date>/email.html: $($out -join ' ')"
     }
-    Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
+    Reset-Mail
 
     # email.palette / email.cover follow config (settings panel)
     function New-LookConfig([string]$Palette, [string]$Cover) {
@@ -300,27 +340,69 @@ try {
     New-Sendable
     $null = & $pwshPath -NoProfile -File $send -Date $date -ConfigPath (New-LookConfig "teal" "none") 2>&1
     $sentArgs = if (Test-Path -LiteralPath $marker) { [IO.File]::ReadAllText($marker, $utf8NoBom) } else { "" }
-    Assert-True ($sentArgs -match '\|--palette\|teal\|--no-cover$') "email.palette=teal, email.cover=none must reach the email tool, got '$sentArgs'"
-    Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
+    $renderArgs = [IO.File]::ReadAllText($renderLog, $utf8NoBom)
+    Assert-True ($renderArgs -match '--palette\|teal\|--no-cover$' -and $sentArgs -match '\|--html-file\|' -and $sentArgs -notmatch 'inline-image') "email.palette=teal, email.cover=none must reach the renderer and send without a cover, got '$renderArgs' / '$sentArgs'"
+    Reset-Mail
     $coverDir = Join-Path $data "covers"
     New-Item -ItemType Directory -Path $coverDir -Force | Out-Null
     [IO.File]::WriteAllBytes((Join-Path $coverDir "a.jpg"), [byte[]](0xFF, 0xD8, 0xFF))
     New-Sendable
     $null = & $pwshPath -NoProfile -File $send -Date $date -ConfigPath (New-LookConfig "amber" "local") 2>&1
     $sentArgs = if (Test-Path -LiteralPath $marker) { [IO.File]::ReadAllText($marker, $utf8NoBom) } else { "" }
-    Assert-True ($sentArgs -match '\|--cover-file\|.*covers[\\/]a\.jpg$') "email.cover=local must pass a picture from <data_root>/covers, got '$sentArgs'"
+    $renderArgs = [IO.File]::ReadAllText($renderLog, $utf8NoBom)
+    Assert-True ($renderArgs -match '\|--cover-file\|.*covers[\\/]a\.jpg$') "email.cover=local must pass a picture from <data_root>/covers to the renderer, got '$renderArgs'"
+    $coverSent = if ($sentArgs -match '\|--inline-image\|daily-brief-cover=(.+)$') { $Matches[1] } else { $null }
+    Assert-True ($coverSent -and -not (Test-Path -LiteralPath $coverSent)) "the cover must be sent as --inline-image daily-brief-cover=<file> and deleted afterwards, got '$sentArgs'"
     Remove-Item -LiteralPath $coverDir -Recurse -Force
     New-Sendable
     $out = & $pwshPath -NoProfile -File $send -Date $date -ConfigPath (New-LookConfig "amber" "local") 2>&1
     $sentArgs = if (Test-Path -LiteralPath $marker) { [IO.File]::ReadAllText($marker, $utf8NoBom) } else { "" }
-    Assert-True ($sentArgs -match '\|--no-cover$' -and ($out -join ' ') -match 'COVER_LOCAL_EMPTY') "email.cover=local with no pictures must send without a cover, got '$sentArgs'"
+    $renderArgs = [IO.File]::ReadAllText($renderLog, $utf8NoBom)
+    Assert-True ($renderArgs -match '\|--no-cover$' -and ($out -join ' ') -match 'COVER_LOCAL_EMPTY') "email.cover=local with no pictures must render without a cover, got '$renderArgs'"
     Assert-True ((Read-Json $statusFile).email_sent -eq $true) "a successful send must set email_sent=true"
-    Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
+    Assert-True ((Test-Path -LiteralPath $emailHtml) -and [IO.File]::ReadAllText($emailHtml) -match 'cid:daily-brief-cover') "a rendered send keeps a copy in evidence/<date>/email.html"
+    Reset-Mail
 
-    # an older email tool without --theme: one call only, no retry, failure recorded for Recovery
+    # renderer problems: EMAIL_RENDER_FAILED, exactly one send with the plain
+    # Markdown layout, the earlier evidence email.html removed, nothing left in temp
+    $coverDir = Join-Path $data "covers"
+    New-Item -ItemType Directory -Path $coverDir -Force | Out-Null
+    [IO.File]::WriteAllBytes((Join-Path $coverDir "a.jpg"), [byte[]](0xFF, 0xD8, 0xFF))
+    foreach ($mode in 'fail', 'partial', 'ghostcover') {
+        $env:FAKE_RENDER_MODE = $mode
+        New-Sendable
+        $out = & $pwshPath -NoProfile -File $send -Date $date -ConfigPath (New-LookConfig "amber" "local") 2>&1
+        $sendExit = $LASTEXITCODE
+        $env:FAKE_RENDER_MODE = $null
+        $sentArgs = if (Test-Path -LiteralPath $marker) { [IO.File]::ReadAllText($marker, $utf8NoBom) } else { "" }
+        Assert-True ($sendExit -eq 0 -and (Get-MailCalls) -eq 1 -and $sentArgs -match '\|--body-file\|[^|]*\|--markdown$') "render $mode : exactly one send with --markdown, got exit=$sendExit calls=$(Get-MailCalls) '$sentArgs'"
+        Assert-True (($out -join ' ') -match 'EMAIL_RENDER_FAILED' -and ($out -join ' ') -match 'EMAIL_LAYOUT=markdown-fallback') "render $mode must be reported: $($out -join ' ')"
+        Assert-True (-not (Test-Path -LiteralPath $emailHtml) -and (Get-RenderLeftovers) -eq 0) "render $mode : no stale evidence email.html and nothing left in temp (leftovers=$(Get-RenderLeftovers))"
+        Reset-Mail
+    }
+    Remove-Item -LiteralPath $coverDir -Recurse -Force
+
+    # the real renderer (no cover, so no network) writes the evidence HTML
+    $null = & python -c "import markdown" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $env:DAILY_BRIEF_RENDER_EMAIL = $null
+        New-Sendable
+        $out = & $pwshPath -NoProfile -File $send -Date $date -ConfigPath (New-LookConfig "indigo" "none") 2>&1
+        $env:DAILY_BRIEF_RENDER_EMAIL = $fakeRender
+        $sentArgs = if (Test-Path -LiteralPath $marker) { [IO.File]::ReadAllText($marker, $utf8NoBom) } else { "" }
+        $page = if (Test-Path -LiteralPath $emailHtml) { [IO.File]::ReadAllText($emailHtml, $utf8NoBom) } else { "" }
+        Assert-True ($sentArgs -match '\|--html-file\|' -and (Get-MailCalls) -eq 1 -and $page -match 'class="db-card"' -and ($out -join ' ') -match 'EMAIL_LAYOUT=html-file') "the real renderer must produce the daily-brief HTML: $($out -join ' ')"
+        Reset-Mail
+    }
+    else { Write-Output "  (skip) python cannot import markdown; real renderer not exercised" }
+
+    # an older email tool without --html-file: one call only, no retry, failure recorded for Recovery
     $mailToolSource = [IO.File]::ReadAllText($mailTool, $utf8NoBom)
     $callLog = Join-Path $tempRoot "mail-calls.txt"
-    [IO.File]::WriteAllText($mailTool, "[System.IO.File]::AppendAllText('$callLog', (`$args -join '|') + [Environment]::NewLine); if (`$args -contains '--theme') { Write-Output 'send_mail.py: error: unrecognized arguments: --theme daily-brief'; exit 2 }; [System.IO.File]::WriteAllText('$marker', (`$args -join '|'), [System.Text.UTF8Encoding]::new(`$false)); exit 0", $utf8NoBom)
+    # like an old send_mail.py: a native process writes the argparse error to stderr and exits 2
+    $oldTool = Join-Path $tempRoot "old_send_mail.py"
+    [IO.File]::WriteAllText($oldTool, "import sys`nsys.stderr.write('usage: send_mail.py ...\nsend_mail.py: error: unrecognized arguments: --html-file x.html\n')`nsys.exit(2)`n", $utf8NoBom)
+    [IO.File]::WriteAllText($mailTool, "[System.IO.File]::AppendAllText('$callLog', (`$args -join '|') + [Environment]::NewLine); if (`$args -contains '--html-file') { & python '$oldTool'; exit `$LASTEXITCODE }; [System.IO.File]::WriteAllText('$marker', (`$args -join '|'), [System.Text.UTF8Encoding]::new(`$false)); exit 0", $utf8NoBom)
     New-Sendable
     $out = & $pwshPath -NoProfile -File $send -Date $date -ConfigPath (New-ScratchBriefConfig) 2>&1
     $sendExit = $LASTEXITCODE
@@ -329,7 +411,7 @@ try {
     Assert-True ($sendExit -eq 1 -and $calls.Count -eq 1 -and -not (Test-Path -LiteralPath $marker)) "an incompatible email tool must be called exactly once and never retried: exit=$sendExit calls=$($calls.Count) $($out -join ' ')"
     Assert-True ($st.email_sent -eq $false -and $st.delivery_allowed -eq $true -and $st.error -match '^EMAIL_TOOL_INCOMPATIBLE') "an incompatible email tool must leave an EMAIL_TOOL_INCOMPATIBLE error and keep the approval for Recovery, got '$($st.error)'"
 
-    # any other non-zero exit (here 2 without the --theme message) is also not retried
+    # any other non-zero exit (here 2 without the --html-file message) is also not retried
     Remove-Item -LiteralPath $callLog -Force -ErrorAction SilentlyContinue
     [IO.File]::WriteAllText($mailTool, "[System.IO.File]::AppendAllText('$callLog', 'call' + [Environment]::NewLine); Write-Output 'some other failure'; exit 2", $utf8NoBom)
     New-Sendable
@@ -349,6 +431,10 @@ try {
 finally {
     $env:DAILY_BRIEF_RUNTIME_CONFIG = $savedEnv.cfg
     $env:DAILY_BRIEF_TEST_ROOTS = $savedEnv.roots
+    $env:DAILY_BRIEF_RENDER_EMAIL = $savedEnv.render
+    $env:FAKE_RENDER_MODE = $null
+    $env:TMP = $savedEnv.tmp
+    $env:TEMP = $savedEnv.temp
     if (-not $KeepTemp) { Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue }
 }
 

@@ -29,6 +29,7 @@
         @{ Name = "test-daily-brief-optimization"; Tier = "Slow"; Covers = @("SKILL.md", "config/*", "prompt/*", "templates/*", "examples/*", "docs/*") }
         @{ Name = "test-doctor"; Tier = "Slow"; Covers = @("scripts/lib/*") }
         @{ Name = "test-documentation"; Tier = "Fast"; Covers = @("README.md", "SKILL.md", "docs/*", "prompt/*") }
+        @{ Name = "test-email-theme"; Tier = "Fast"; Covers = @("email-theme/*", "tests/email-theme/*") }
         @{ Name = "test-jp-holidays"; Tier = "Fast"; Covers = @("scripts/lib/jp-holidays.ps1") }
         @{ Name = "test-knowledge-append"; Tier = "Slow" }
         @{ Name = "test-knowledge-contract"; Tier = "Fast"; Covers = @("docs/*knowledge*", "prompt/*") }

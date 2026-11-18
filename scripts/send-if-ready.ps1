@@ -73,6 +73,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+# Native command exit codes are read and classified below; never let a
+# non-zero exit become an exception (PowerShell 7.3+ preference).
+$PSNativeCommandUseErrorActionPreference = $false
 
 . (Join-Path (Join-Path $PSScriptRoot "lib") "runtime-paths.ps1")
 
@@ -249,6 +252,7 @@ $emailCommand = $senderRuntime.email.command
 # Look of the email (settings panel): colour palette and cover picture.
 # email.cover: bing = today's Bing picture, local = a picture from
 # <data_root>/covers (one per day, rotating), none = no cover.
+# These go to the skill's own renderer (email-theme/render_email.py).
 $palette = [string]$config.email.palette
 if ($palette -notin @('amber', 'teal', 'indigo')) { $palette = 'amber' }
 $layoutArgs = @('--palette', $palette)
@@ -264,28 +268,84 @@ switch ([string]$config.email.cover) {
             $layoutArgs += '--no-cover'
         }
     }
-    default {}  # bing (the email tool's default)
+    default {}  # bing (the renderer's default)
 }
 
+# Render the HTML here (skill-owned layout); the email tool only sends it.
+# Each call renders into its own temp folder (HTML + cover) and sends from
+# there, so two overlapping calls never read or delete each other's files;
+# the folder is removed at the end. A copy of the HTML is kept as evidence in
+# <evidence>/<date>/email.html (its cid: cover does not show in a browser).
+# Decided before any SMTP call: if rendering fails for any reason, send once
+# with the email tool's plain --markdown layout instead (EMAIL_RENDER_FAILED)
+# - a layout problem must never stop the brief.
+$renderScript = Join-Path (Split-Path -Parent $PSScriptRoot) 'email-theme/render_email.py'
+# Tests only: a stand-in renderer with the same arguments (no network).
+if ($env:DAILY_BRIEF_RENDER_EMAIL) { $renderScript = $env:DAILY_BRIEF_RENDER_EMAIL }
+$evidenceHtml = Join-Path (Join-Path $runtime.evidence.root $Date) 'email.html'
+$renderDir = Join-Path ([IO.Path]::GetTempPath()) ("daily-brief-email-" + [guid]::NewGuid().ToString('N'))
+$sendArgs = @('--markdown')
+$emailLayout = 'markdown-fallback'
+$renderProblem = $null
 try {
-    # Exactly one send attempt, with the dedicated "daily-brief" HTML layout.
+    New-Item -ItemType Directory -Path $renderDir -Force | Out-Null
+    $renderHtml = Join-Path $renderDir 'email.html'
+    $renderOutput = @(& python $renderScript --brief $briefPath --out $renderHtml --cover-out (Join-Path $renderDir 'cover') @layoutArgs 2>&1 | ForEach-Object { "$_" })
+    $renderExit = $LASTEXITCODE
+    $coverLine = $renderOutput | Where-Object { $_ -like 'COVER_FILE=*' } | Select-Object -Last 1
+    $coverFile = if ($coverLine) { $coverLine.Substring('COVER_FILE='.Length) } else { $null }
+    if ($renderExit -ne 0) { $renderProblem = "render_email.py exit $renderExit. $(($renderOutput | Select-Object -Last 3) -join ' / ')" }
+    elseif (-not ((Test-Path -LiteralPath $renderHtml -PathType Leaf) -and (Get-Item -LiteralPath $renderHtml).Length -gt 0)) { $renderProblem = 'render_email.py wrote no HTML' }
+    elseif ($coverFile -and -not ((Test-Path -LiteralPath $coverFile -PathType Leaf) -and (Get-Item -LiteralPath $coverFile).Length -gt 0)) { $renderProblem = "cover file missing: $coverFile" }
+    else {
+        $sendArgs = @('--html-file', $renderHtml)
+        if ($coverFile) { $sendArgs += @('--inline-image', "daily-brief-cover=$coverFile") }
+        $emailLayout = 'html-file'
+        $renderOutput | Where-Object { $_ -like '`[WARN`]*' } | ForEach-Object { Write-Output $_ }
+    }
+}
+catch {
+    $renderProblem = $_.Exception.Message
+}
+# The evidence copy always matches what this call sends: the rendered HTML,
+# or nothing (no stale file from an earlier attempt). Never blocks the send.
+try {
+    if ($emailLayout -eq 'html-file') {
+        New-Item -ItemType Directory -Path (Split-Path -Parent $evidenceHtml) -Force | Out-Null
+        Copy-Item -LiteralPath $renderHtml -Destination $evidenceHtml -Force
+    }
+    else { Remove-Item -LiteralPath $evidenceHtml -Force -ErrorAction SilentlyContinue }
+}
+catch { Write-Output "[WARN] could not update the evidence copy of the email HTML: $($_.Exception.Message)" }
+if ($renderProblem) { Write-Output "EMAIL_RENDER_FAILED: $renderProblem; sending the plain Markdown layout." }
+Write-Output "EMAIL_LAYOUT=$emailLayout"
+
+$exitCode = 1
+try {
+    # Exactly one send attempt.
     # No automatic retry: an exit code alone cannot prove that nothing was sent,
     # so any failure is recorded and left to Recovery (never sent twice here).
-    $sendOutput = @(& $emailCommand --subject $subject --body-file $briefPath --markdown --theme daily-brief @layoutArgs 2>&1)
+    $sendOutput = @(& $emailCommand --subject $subject --body-file $briefPath @sendArgs 2>&1 | ForEach-Object { "$_" })
     $sendExitCode = $LASTEXITCODE
     $sendOutput | ForEach-Object { Write-Output $_ }
     if ($sendExitCode -eq 0) {
         Write-Output "Email sent successfully."
-
-        # Update status
-        $status.email_sent = $true
-        $status.sent_at = (Get-Date -Format "o")
-        $status.error = $null
-        $status.updated_at = (Get-Date -Format "o")
-        $json = $status | ConvertTo-Json -Depth 3
-        [System.IO.File]::WriteAllText($statusFile, $json, [System.Text.UTF8Encoding]::new($false))
-        Write-Output "Status updated: email_sent=true, sent_at=$(Get-Date -Format 'o')"
-        exit 0
+        # The mail is out: a failure to save that fact must not be reported
+        # as a send failure (that would invite a second send).
+        try {
+            $status.email_sent = $true
+            $status.sent_at = (Get-Date -Format "o")
+            $status.error = $null
+            $status.updated_at = (Get-Date -Format "o")
+            $json = $status | ConvertTo-Json -Depth 3
+            [System.IO.File]::WriteAllText($statusFile, $json, [System.Text.UTF8Encoding]::new($false))
+            Write-Output "Status updated: email_sent=true, sent_at=$(Get-Date -Format 'o')"
+            $exitCode = 0
+        }
+        catch {
+            Write-Output "EMAIL_SENT_STATUS_NOT_SAVED: the email was sent but email_sent=true could not be written to $statusFile ($($_.Exception.Message)). Do not resend; fix the status file by hand."
+            $exitCode = 1
+        }
     }
     else {
         # Transport failure: persist status BEFORE reporting the failure.
@@ -294,10 +354,10 @@ try {
         # gate_status=SENDABLE. delivery_allowed only expresses content
         # approval; it must not be reset on send-layer failure so a later
         # stage (Recovery) can resend.
-        $incompatible = ($sendOutput -join "`n") -match 'unrecognized arguments: .*--(theme|palette|cover-file|no-cover)|invalid choice: .(daily-brief|amber|teal|indigo).'
+        $incompatible = $sendExitCode -eq 2 -and ($sendOutput -join "`n") -match '(?m)unrecognized arguments:.*--(html-file|inline-image)(?=[\s=]|$)'
         $status.email_sent = $false
         $status.error = if ($incompatible) {
-            "EMAIL_TOOL_INCOMPATIBLE: email-notify 不支持日报版式参数（--theme daily-brief / --palette / --cover-file）。不要手动重发或修改发送参数；升级 email-notify 后由 Recovery 补发。"
+            "EMAIL_TOOL_INCOMPATIBLE: email-notify 不支持发送现成 HTML 的参数（--html-file / --inline-image）。不要手动重发或修改发送参数；升级 email-notify 后由 Recovery 补发。"
         }
         else {
             "Email send failed with exit code $sendExitCode"
@@ -307,7 +367,7 @@ try {
         [System.IO.File]::WriteAllText($statusFile, $json, [System.Text.UTF8Encoding]::new($false))
         if ($incompatible) { Write-Output $status.error }
         Write-Output "EMAIL_COMMAND_FAILED: exit code $sendExitCode"
-        exit 1
+        $exitCode = 1
     }
 }
 catch {
@@ -318,5 +378,9 @@ catch {
     $json = $status | ConvertTo-Json -Depth 3
     [System.IO.File]::WriteAllText($statusFile, $json, [System.Text.UTF8Encoding]::new($false))
     Write-Output "EMAIL_SEND_EXCEPTION: $($_.Exception.Message)"
-    exit 1
+    $exitCode = 1
 }
+finally {
+    Remove-Item -LiteralPath $renderDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+exit $exitCode

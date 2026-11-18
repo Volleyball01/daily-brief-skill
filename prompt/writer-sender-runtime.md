@@ -63,7 +63,7 @@ pwsh -NoProfile -File "<skill_root>/scripts/resolve-stage-context.ps1" -Stage wr
 
    发现可修的 P0/P1 就在同一文件修正一次并回到第 1 步；仍有 P0/P1 或无法修正 → 失败路径。P2/P3（措辞、格式小问题）不阻断，也不触发额外搜索或重写。
 4. **批准与发送**：`& '<ctx.paths.finalize>' -Date '<ctx.date>' -Mode Approve`。脚本重新检查，持久化完整 SENDABLE 状态（含 `brief_path`），再通过 `send-if-ready.ps1` 发送。不要自己写状态 patch，不直接调用邮件命令。
-   - exit 0：已发送，结束。
+   - exit 0：已发送，结束。输出里有 `EMAIL_RENDER_FAILED` / `EMAIL_LAYOUT=markdown-fallback` 时，邮件已用普通版式发出，在报告里如实写一句，不要重发。
    - exit 3 `DELIVERY_DISABLED_BY_CONFIG`：用户关闭了自动发送（`send_if_ready.enabled=false`），这是选择不是失败；不重试、不改状态，正常结束。
    - exit 1 且输出含 `FINALIZE_APPROVE: NOT_APPROVED`：检查未通过，回到第 1 步。
    - exit 1 的其他情况（发送层失败）：内容批准已保留，不重试、不把 `delivery_allowed` 改回 false，留给 Stage 3 / Stage 4 补发。状态 `error` 为 `EMAIL_TOOL_INCOMPATIBLE` 时同样如此：不要手动调用邮件工具、不要去掉或修改发送参数，报告原文，等用户升级 email-notify。

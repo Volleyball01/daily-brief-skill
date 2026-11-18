@@ -369,6 +369,17 @@ catch {
 try {
     $null = Resolve-DailyBriefRuntime -Stage 'sender'
     Add-Check 'resolve (sender stage)' 'PASS' 'email tool available'
+    # send-if-ready renders the HTML with email-theme/render_email.py, using `python` and the markdown package.
+    # No python at all also stops the email tool's own wrapper; a missing markdown package only loses the layout.
+    if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
+        Add-Check 'email layout renderer' 'WARN' 'python not found on PATH: neither the layout renderer nor the email tool (notify_email.ps1 runs python) can run.'
+    }
+    else {
+        $mdVersion = $null
+        try { $mdVersion = (& python -c "import markdown; print(markdown.__version__)" 2>$null | Select-Object -Last 1) } catch { $mdVersion = $null }
+        if ($LASTEXITCODE -eq 0 -and $mdVersion) { Add-Check 'email layout renderer' 'PASS' "python markdown $mdVersion" }
+        else { Add-Check 'email layout renderer' 'WARN' 'python cannot import markdown; briefs will be sent in the plain layout (the email tool brings its own copy). Install: python -m pip install --user markdown' }
+    }
 }
 catch {
     Add-Check 'resolve (sender stage)' 'WARN' "formal delivery and recap reminder emails disabled on this machine: $($_.Exception.Message)"
