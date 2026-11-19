@@ -327,6 +327,10 @@ Google 日本过去 7 天搜索量上升最多的话题里挑了三个：
    - 天气：箕面市｜1/2（六）☀️ 晴 1–9℃ 降水 10%｜1/3（日）☀️ 晴 0–8℃ 降水 0%｜[tenki.jp 箕面市](https://tenki.jp/forecast/6/30/6200/27220/10days.html)
 2. **初売り市**（新年市集）— 1/2（六）–1/3（日）10:00 · 大阪市北区 · 某街。说明。需预约：网上预约。[活动页](https://www.walkerplus.com/event/y/)
    - 天气：大阪市北区｜1/2（六）☀️ 晴 2–10℃ 降水 10%｜1/3（日）☀️ 晴 1–9℃ 降水 0%｜[tenki.jp 大阪市北区](https://tenki.jp/forecast/6/30/6200/27127/10days.html)
+3. **冬の展示**（冬季展览）— ～1/3（周日・祝，各馆时间不同）· 京都市上京区 · 某馆。说明。[活动页](https://www.walkerplus.com/event/z/)
+   - 天气：京都市上京区｜1/2（六）☀️ 晴 1–8℃ 降水 10%｜1/3（日）☀️ 晴 0–7℃ 降水 0%｜[tenki.jp 京都市上京区](https://tenki.jp/forecast/6/29/6110/26102/10days.html)
+4. **新年マルシェ**（新年市集二）— 1/2（周六・休）–1/3（日）10:00 · 大阪市北区 · 某广场。说明。[活动页](https://www.walkerplus.com/event/w/)
+   - 天气：大阪市北区｜1/2（六）☀️ 晴 2–10℃ 降水 10%｜1/3（日）☀️ 晴 1–9℃ 降水 0%｜[tenki.jp 大阪市北区](https://tenki.jp/forecast/6/30/6200/27127/10days.html)
 
 """
         page = render(md_text[:i] + section + md_text[i:])
@@ -339,6 +343,24 @@ Google 日本过去 7 天搜索量上升最多的话题里挑了三个：
         second = page.split("新年市集", 1)[1].split("活动详情 →", 1)[0]
         self.assertIn("需预约", second)
         self.assertIn(">2–3</div>", second)
+        third = page.split("冬季展览", 1)[1].split("活动详情 →", 1)[0]
+        self.assertIn(">开放中</div>", third, "「～1/3」 is running already")
+        self.assertIn(">至 1/3</div>", third)
+        fourth = page.split("新年市集二", 1)[1].split("活动详情 →", 1)[0]
+        self.assertIn(">2–3</div>", fourth, "a longer weekday part 「（周六・休）」 still reads as a range")
+        # The event's line lacks 1/2 (no forecast), but the table starts on 1/2: it opens on
+        # the weekend, so not 「开放中」.
+        table = "- 周末天气：tenki.jp 预报｜[tenki.jp 近畿 2周天气](https://tenki.jp/week/6/)\n- 天气·大阪：1/2（六）☀️ 晴 2–10℃ 降水 10%｜1/3（日）☀️ 晴 1–9℃ 降水 0%\n\n"
+        gap = section.replace("1/2–1/3 · 新年第一个周末。\n\n", "1/2–1/3 · 新年第一个周末。\n\n" + table).replace(
+            "   - 天气：大阪市北区｜1/2（六）☀️ 晴 2–10℃ 降水 10%｜1/3（日）☀️ 晴 1–9℃ 降水 0%｜[tenki.jp 大阪市北区](https://tenki.jp/forecast/6/30/6200/27127/10days.html)\n\n",
+            "   - 天气：大阪市北区｜1/3（日）☀️ 晴 1–9℃ 降水 0%｜[tenki.jp 大阪市北区](https://tenki.jp/forecast/6/30/6200/27127/10days.html)\n\n")
+        self.assertNotEqual(gap, section)
+        fourth = render(md_text[:i] + gap + md_text[i:]).split("新年市集二", 1)[1].split("活动详情 →", 1)[0]
+        self.assertNotIn(">开放中</div>", fourth, "opens on the table's first day though its own line starts on 1/3")
+        self.assertIn(">2–3</div>", fourth)
+        listed = render(md_text[:i] + section.replace("1/2（周六・休）–1/3（日）", "1/2（六）・3（日）") + md_text[i:])
+        fourth = listed.split("新年市集二", 1)[1].split("活动详情 →", 1)[0]
+        self.assertIn(">2·3</div>", fourth, "listed days show both days")
         self.assertEqual(text.count("需预约  "), 1)
 
     def test_season_panel(self) -> None:

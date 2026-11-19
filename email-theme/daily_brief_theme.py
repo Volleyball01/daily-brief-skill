@@ -646,9 +646,9 @@ _WEEKEND_DAY_RE = re.compile(
 _MD_LINK_RE_FULL = re.compile(r"\[([^\]]+)\]\((https?://[^\s)]+)\)")
 
 
-_EVENT_DATE_RE = re.compile(
-    r"^(\d{1,2})/(\d{1,2})（(.)）(?:\s*[–~-]\s*(?:(\d{1,2})/)?(\d{1,2})（(.)）)?"
-)
+# An event's 时间: a range 「11/21（六）–11/23（周一・祝）」, or 「～11/23（一）」 on until a day.
+_EVENT_RANGE_RE = re.compile(r"^(\d{1,2})/(\d{1,2})（[^）]*）\s*[–~～-]\s*(?:(\d{1,2})/)?(\d{1,2})（[^）]*）")
+_EVENT_UNTIL_RE = re.compile(r"^[～~]\s*(\d{1,2})/(\d{1,2})（[^）]*）")
 
 
 def parse_weather_days(text: str) -> Tuple[Dict[str, Tuple[str, str, str, str, str, str]], Optional[Tuple[str, str]]]:
@@ -1564,7 +1564,7 @@ class _Renderer:
         )
 
     def _event_tile(self, days: Dict[str, Tuple[str, str, str, str, str, str]],
-                    link: Optional[Tuple[str, str]], when: str) -> str:
+                    link: Optional[Tuple[str, str]], when: str, first_day: Optional[str] = None) -> str:
         """Right column of an event card: the date in calendar style plus that day's weather.
 
         One weekend day: month, big day, weekday, 「🌤 13°/5° 40%」 and the description.
@@ -1577,7 +1577,8 @@ class _Renderer:
         month = first.split("/")[0]
         big = first.split("/")[1]
         label = f"{month}月"
-        dm = _EVENT_DATE_RE.match(when.strip())
+        dm = _EVENT_RANGE_RE.match(when.strip())
+        um = _EVENT_UNTIL_RE.match(when.strip())
         first_month = int(month)
 
         def key(d: str) -> Tuple[int, int, int]:
@@ -1585,15 +1586,21 @@ class _Renderer:
             m, dd = (int(x) for x in d.split("/"))
             return (-1 if m - first_month > 6 else 1 if first_month - m > 6 else 0, m, dd)
 
-        if dm and dm.group(5):
+        if um:  # 「～11/23」: running already, until that day
+            label, big = "开放中", f"至 {um.group(1)}/{um.group(2)}"
+        elif dm:
             start = f"{dm.group(1)}/{dm.group(2)}"
-            end = f"{dm.group(4) or dm.group(1)}/{dm.group(5)}"
-            if key(start) < key(first):  # already running before the weekend
+            end = f"{dm.group(3) or dm.group(1)}/{dm.group(4)}"
+            if key(start) < key(first_day or first):  # already running before the weekend
                 label, big = "开放中", f"至 {end}"
             else:
                 big = f"{start.split('/')[1]}–{end.split('/')[1]}"
                 if end.split("/")[0] != month:
                     label = f"{month}–{end.split('/')[0]}月"
+        elif len(dates) > 1:  # listed days 「11/21（六）・22（日）」: the days it is on, rows below show each
+            big = "·".join(d.split("/")[1] for d in dates) if len(dates) == 2 else f"{first.split('/')[1]}–{last.split('/')[1]}"
+            if last.split("/")[0] != month:
+                label = f"{month}–{last.split('/')[0]}月"
         long_run = label == "开放中"
         sans = f"font-family:{FONT_SANS};"
         inner = (
@@ -1665,6 +1672,9 @@ class _Renderer:
         intro, items, footer = split_list_section(kept)
         if not items:
             return self.generic_body(kept)
+        # First day the weather covers (the table's first column): an event that starts
+        # before it is 「开放中」, even when its own line lacks that day's forecast.
+        first_day = next(iter(cities[0][1]), None) if cities else None
         out = ""
         if intro:
             span, sep, rest = intro[0].partition(" · ")
@@ -1724,7 +1734,7 @@ class _Renderer:
             if note:
                 inner += (f'<div class="db-text" style="font-family:{FONT_SANS};font-size:15px;line-height:1.8;'
                           f'color:{C["text"]};margin-top:8px;">{self.inline(note)}</div>')
-            tile = self._event_tile(item_wx[index][1], item_wx[index][2], when) if index in item_wx else ""
+            tile = self._event_tile(item_wx[index][1], item_wx[index][2], when, first_day) if index in item_wx else ""
             button = self._pill_link("活动详情 →", link[1]) if link else ""
             if tile or button:
                 # Left cell spans both rows; on the right the tile is centred in the

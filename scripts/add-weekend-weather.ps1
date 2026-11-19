@@ -2,13 +2,18 @@
 <#
 .SYNOPSIS
   Writes the Thursday weekend weather into the brief's 本周末活动 section:
-  a 连休 line, a small table of cities for Saturday and Sunday, and under each
-  event the weather of its city on the weekend days it is on.
+  a 连休 line, a small table of cities for the days off, and under each
+  event the weather of its city on the days off it is on.
 
 .DESCRIPTION
   Only on Thursdays (the -Date weekday); Saturday and Sunday are -Date + 2 and
-  + 3 days. Other weekdays, and a brief without a 本周末活动 section, only
-  remove lines an earlier run wrote. The writing agent never writes these lines.
+  + 3 days. The days covered are Saturday and Sunday, or, when the days off
+  around the weekend are more than two (连休), every day of the 连休 after
+  -Date. Each line shows at most two days: the city table its first two
+  covered days, an event the first two covered days it is on (an event only
+  on the holiday Monday gets the Monday). Other weekdays,
+  and a brief without a 本周末活动 section, only remove lines an earlier run
+  wrote. The writing agent never writes these lines.
 
   Configuration: the first weather.locations[] entry with
   local_columns.weekend_weather:
@@ -27,10 +32,14 @@
   law (no yearly data); 年末年始 12/29–1/3 counts as days off.
 
   An event's days are its dates (from 「— <时间> · <地点>」 of the item) that
-  are this Saturday or Sunday; its city is the longest place name of the
+  are among the days covered: one day, a range 「11/21（六）–11/23（一）」,
+  listed days 「11/21（六）・11/22（日）」, 「～11/23（一）」 (on until) or
+  「11/21（六）～」 (on from); the weekday part may be longer, 「（周一・祝）」.
+  Its city is the longest place name of the
   places file that the 地点 starts with (prefecture names dropped, simplified
-  characters such as 东/户/丰 read as 東/戸/豊). No date, no weekend day or no
-  known place: no weather line for that event.
+  characters such as 东/户/丰 read as 東/戸/豊). No date, no covered day or no
+  known place: no weather line for that event. A day without a value is left
+  out of the event line (and reported); a city row needs all its days.
 
   Weather: tenki.jp's 10-day forecast page of each place (the page the email
   links to, so the numbers match): weather, highest and lowest temperature and
@@ -80,7 +89,9 @@ $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 . (Join-Path $PSScriptRoot 'lib/weather-sources.ps1')   # Invoke-WsFetch (fixed host tenki.jp)
 . (Join-Path $PSScriptRoot 'lib/jp-holidays.ps1')
 
-$SnapshotSchema = 'daily-brief/weekend-weather@1'
+# @2: 连休 days and the two-day rule. A Frozen run that finds an @1 snapshot (Check by
+# the older script) leaves the reviewed lines as they are instead of redoing them by new rules.
+$SnapshotSchema = 'daily-brief/weekend-weather@2'
 $SectionPattern = '^##\s.*本周末活动'
 $OwnLinePattern = '^([-*]\s+(周末天气|连休|天气·[^：:]+)[：:]|\s+[-*]\s+天气[：:])'
 $ItemPattern = '^\s*\d+[.、]\s+'
@@ -90,6 +101,7 @@ $KanjiMap = @{ '东' = '東'; '户' = '戸'; '丰' = '豊'; '宫' = '宮'; '姬'
     '广' = '広'; '岛' = '島'; '阳' = '陽'; '关' = '関'; '边' = '辺'; '叶' = '葉'; '乡' = '郷'; '县' = '県'; '门' = '門'; '桥' = '橋'
     '泷' = '滝'; '驿' = '駅'; '荣' = '栄'; '贺' = '賀'; '纪' = '紀'; '轮' = '輪'; '鸟' = '鳥'; '马' = '馬'; '筱' = '篠'; '园' = '園'
     '盐' = '塩'; '摄' = '摂'; '库' = '庫'; '乐' = '楽'; '凉' = '涼'; '织' = '織'; '绫' = '綾'; '丹' = '丹'; '宝' = '宝'; '芦' = '芦'; '尼' = '尼' }
+$MaxDays = 2   # days shown per line (city row or event): a 连休 adds days an event can be on, not columns
 $PrefPrefix = '^(大阪府|京都府|兵庫県|兵库县|滋賀県|滋贺县|奈良県|奈良县|和歌山県|和歌山县)\s*'
 
 function Get-WxIcon([string]$Telop) {
@@ -137,19 +149,48 @@ function Find-Place([string]$Text, $Places) {
     return @{ Place = $hits[0]; Shown = $raw.Substring(0, $len) }
 }
 
-function Resolve-EventDays([string]$When, [datetime]$Sat) {
-    # Weekend days (Sat/Sun) on which an event of 「11/21（六）–11/23（一）…」 is on.
-    if ($When -notmatch '^\s*(\d{1,2})/(\d{1,2})（.）(?:\s*[–~\-]\s*(?:(\d{1,2})/)?(\d{1,2})（.）)?') { return @() }
+function Resolve-EventDays([string]$When, [datetime[]]$Span) {
+    # The days of $Span (the weekend, or the whole 连休) on which an event is on.
+    # The weekday part may be one character 「（一）」 or longer 「（周一・祝）」.
+    #   11/22（日）                    one day
+    #   11/21（六）–11/23（一）         a range (– ~ ～ -; the end month may be left out)
+    #   11/21（六）・11/22（日）         listed days (・ 、 , ，), each may carry hours:
+    #   11/21（六）11:00–16:00、11/23（一）10:00
+    #   ～11/23（一）                   open start: on until 11/23
+    #   11/21（六）～                   open end: on from 11/21 (only when nothing follows the ～)
+    $md = '(\d{1,2})/(\d{1,2})（[^）]*）'
+    $hours = '(?:\s*\d{1,2}:\d{2}(?:\s*[–~～\-]\s*\d{1,2}:\d{2})?)?'
     $toDate = {
         param([int]$m, [int]$d)
-        try { $x = [datetime]::new($Sat.Year, $m, $d) } catch { return $null }
-        if (($x - $Sat).TotalDays -gt 180) { $x = $x.AddYears(-1) } elseif (($Sat - $x).TotalDays -gt 180) { $x = $x.AddYears(1) }
+        try { $x = [datetime]::new($Span[0].Year, $m, $d) } catch { return $null }
+        if (($x - $Span[0]).TotalDays -gt 180) { $x = $x.AddYears(-1) } elseif (($Span[0] - $x).TotalDays -gt 180) { $x = $x.AddYears(1) }
         return $x
     }
-    $start = & $toDate ([int]$Matches[1]) ([int]$Matches[2])
-    $end = if ($Matches[4]) { & $toDate ([int]$(if ($Matches[3]) { $Matches[3] } else { $Matches[1] })) ([int]$Matches[4]) } else { $start }
+    $w = $When.Trim()
+    $start = $null; $end = $null
+    if ($w -match "^[～~]\s*$md") {
+        $start = [datetime]::MinValue; $end = & $toDate ([int]$Matches[1]) ([int]$Matches[2])
+    }
+    elseif ($w -match "^$md\s*[–~～\-]\s*(?:(\d{1,2})/)?(\d{1,2})（[^）]*）") {
+        $start = & $toDate ([int]$Matches[1]) ([int]$Matches[2])
+        $end = & $toDate ([int]$(if ($Matches[3]) { $Matches[3] } else { $Matches[1] })) ([int]$Matches[4])
+    }
+    elseif ($w -match "^$md\s*[～~]\s*$") {
+        $start = & $toDate ([int]$Matches[1]) ([int]$Matches[2]); $end = [datetime]::MaxValue
+    }
+    elseif ($w -match "^$md$hours(?:\s*[・、,，]\s*(?:\d{1,2}/)?\d{1,2}（[^）]*）$hours)*") {
+        # One day or listed days; a day without a month is in the month written before it.
+        $dates = @(); $month = 0
+        foreach ($x in [regex]::Matches($Matches[0], '(?:(\d{1,2})/)?(\d{1,2})（[^）]*）')) {
+            if ($x.Groups[1].Success) { $month = [int]$x.Groups[1].Value }
+            $dt = & $toDate $month ([int]$x.Groups[2].Value)
+            if ($null -ne $dt) { $dates += $dt }
+        }
+        return @($Span | Where-Object { $dates -contains $_ })
+    }
+    else { return @() }
     if ($null -eq $start -or $null -eq $end) { return @() }
-    return @(@($Sat, $Sat.AddDays(1)) | Where-Object { $_ -ge $start -and $_ -le $end })
+    return @($Span | Where-Object { $_ -ge $start -and $_ -le $end })
 }
 
 function Read-Tenki10Days([string]$Html) {
@@ -224,16 +265,26 @@ try {
         $placesFile = Join-Path $PlacesDir "$($ww.places).json"
         $places = @((Get-Content -LiteralPath $placesFile -Raw -Encoding UTF8 | ConvertFrom-Json).places)
 
-        # Items and their weekend days / places.
+        # The days covered: Saturday and Sunday, or every day of a longer 连休 after today.
+        $run = $null
+        $span = @($sat, $sat.AddDays(1))
+        try {
+            $run = Get-JpLongWeekend $sat
+            if ($run.Days -gt 2) { $span = @(for ($x = $run.Start; $x -le $run.End; $x = $x.AddDays(1)) { if ($x -gt $day) { $x } }) }
+        }
+        catch { $report += "WEEKEND_WEATHER: 连休 skipped ($($_.Exception.Message))" }
+        $tableDays = @($span | Select-Object -First $MaxDays)
+
+        # Items and their days / places.
         $items = @()
         for ($i = $start + 1; $i -lt $end; $i++) {
             if ($lines[$i] -notmatch $ItemPattern) { continue }
             $item = @{ Index = $i; No = $items.Count + 1; Days = @(); Match = $null; Reason = $null }
             if ($lines[$i] -match '—\s*([^·]+?)\s*·\s+([^·。]+)') {   # 「（日）· 地点」 and 「（日） · 地点」 alike
-                $item.Days = @(Resolve-EventDays $Matches[1] $sat)
+                $item.Days = @(Resolve-EventDays $Matches[1] $span | Select-Object -First $MaxDays)
                 $found = Find-Place $Matches[2] $places
                 if ($found.Place) { $item.Match = $found } else { $item.Reason = $found.Reason }
-                if (-not $item.Days.Count) { $item.Reason = 'not on this Saturday or Sunday (or no M/D（X） date)' }
+                if (-not $item.Days.Count) { $item.Reason = "not on $(Format-Day $span[0])–$(Format-Day $span[-1]) (or no M/D（X） date)" }
             }
             else { $item.Reason = 'no 「— 时间 · 地点」 part' }
             $items += $item
@@ -278,9 +329,10 @@ try {
         $wrote = 0
         foreach ($it in @($items | Sort-Object { $_.Index } -Descending)) {
             if (-not $it.Match -or -not $it.Days.Count) { $report += "WEEKEND_WEATHER: item $($it.No) without weather: $($it.Reason)"; continue }
-            $segs = @()
-            foreach ($d in $it.Days) { $v = & $dayValue $it.Match.Place $d; if ($v) { $segs += (Format-WxDay $d $v) } }
-            if ($segs.Count -ne $it.Days.Count) { $report += "WEEKEND_WEATHER: item $($it.No) without weather: no values for $($it.Match.Place.name)"; continue }
+            $segs = @(); $gaps = @()
+            foreach ($d in $it.Days) { $v = & $dayValue $it.Match.Place $d; if ($v) { $segs += (Format-WxDay $d $v) } else { $gaps += (Format-Md $d) } }
+            if (-not $segs.Count) { $report += "WEEKEND_WEATHER: item $($it.No) without weather: no values for $($it.Match.Place.name)"; continue }
+            if ($gaps.Count) { $report += "WEEKEND_WEATHER: item $($it.No): no values for $($gaps -join ', ')" }
             $url = "https://tenki.jp$($it.Match.Place.tenki)10days.html"
             $lines.Insert($it.Index + 1, "   - 天气：$($it.Match.Shown)｜$($segs -join '｜')｜[tenki.jp $($it.Match.Place.name)]($url)")
             $wrote++
@@ -288,15 +340,13 @@ try {
 
         # Head lines before the first item.
         $head = @()
-        try {
-            $run = Get-JpLongWeekend $sat
-            if ($run.Days -gt 2) { $head += (Format-HolidayLine $run) }
-        }
-        catch { $report += "WEEKEND_WEATHER: 连休 skipped ($($_.Exception.Message))" }
+        if ($run -and $run.Days -gt 2) { $head += (Format-HolidayLine $run) }
         $rows = @()
         foreach ($c in $cities) {
-            $a = & $dayValue $c.Place $sat; $b = & $dayValue $c.Place $sat.AddDays(1)
-            if ($a -and $b) { $rows += "- 天气·$($c.Label)：$(Format-WxDay $sat $a)｜$(Format-WxDay $sat.AddDays(1) $b)" }
+            # A city row needs every table day: a gap would leave a hole in the email's grid.
+            $segs = @(foreach ($d in $tableDays) { $v = & $dayValue $c.Place $d; if ($v) { Format-WxDay $d $v } })
+            if ($segs.Count -eq $tableDays.Count) { $rows += "- 天气·$($c.Label)：$($segs -join '｜')" }
+            else { $report += "WEEKEND_WEATHER: city $($c.Label) without a row: no values for some of the days" }
         }
         if ($rows.Count) { $head += "- 周末天气：tenki.jp 预报｜[$($ww.overview.name)]($($ww.overview.url))"; $head += $rows }
         if ($head.Count) {
