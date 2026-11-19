@@ -74,11 +74,8 @@ Unified single/multi-location schema: one entry per location in config
 }
 ```
 
-`attempts[]` 对每次请求分开记录请求、解析、数据有效、时效四项和总体状态
-（`ok` / `attention` / `failed` / `unconfirmed`）。JMA r8 每类警报只保留最新一份报告，
-报告日期旧不算过期（`timely=n/a`）；部分报告结构不完整时（`coverage=partial`）没找到警报只能算 `unconfirmed`。
-代码表里没有的 JMA 代码保留为 `verified=false`，不单独作为结论：有 tenki 时用 tenki，否则为 `unconfirmed`。
-`unconfirmed` 的警报不能写成"无"。同一来源连续两次 `failed` 才降级 24 小时。
+`unconfirmed` 的警报不能写成"无"。`attempts[]` 怎样判定来源（四项判定、JMA r8 的时效与 `coverage`、
+`verified=false`、降级）见 `docs/weather-fallback.md`，核实警报时才需要。
 
 ### news.json
 

@@ -37,7 +37,7 @@ pwsh -NoProfile -File "<skill_root>/scripts/resolve-stage-context.ps1" -Stage co
 
 天气 + 新闻优先落盘；Deep Reading 是随后增强，不得推迟基础证据可见：
 
-1. 天气：打开最终天气来源页面，记录完整天气证据。
+1. 天气：按 §4 先运行天气脚本，记录完整天气证据。
 2. 新闻：发现 → 粗排 → 核验 → 排序 → 停止（§5）。
 3. 写入**完整可消费证据集**（§8）：weather.json + news.json + deep_reading.json（初始 `item=null`）+ sources.json（初始 `deep_reading_sources=[]`），然后 `evidence_written=true`。
 4. 周四、周日：生活栏目（§6.5）。
@@ -52,16 +52,11 @@ pwsh -NoProfile -File "<skill_root>/scripts/resolve-stage-context.ps1" -Stage co
 pwsh -NoProfile -File "<skill_root>/scripts/fetch-weather.ps1" -Date <ctx.date>
 ```
 
-它只写 `<evidence_dir>/weather-fetch.json`；**`weather.json` 只由你写**。脚本失败（退出码非 0）就走搜索流程，不重试、不修脚本。
+它只写 `<evidence_dir>/weather-fetch.json`；**`weather.json` 只由你写**。
 
-读 weather-fetch.json：`scripted=true` 的地点采用 `forecast` 的天气、气温、分时段降水概率（日文译成中文，降水照抄 `precipitation.text`）；`missing` 的字段（来源全失败时即全部）先开配置的来源页面补齐，仍缺就用该地点的 `search_queries` 按搜索流程补。警报 `active` 写名称，`none` 写无发布中；`unconfirmed` 按下面的警报规则人工核实一次（见 `note`；`verified=false` 的代码不能直接写进简报），`not_configured` 按搜索流程查一次；仍取不到写"未能确认"。来源用 `sources`；带伞建议和显著风险由你判断。`scripted=false` 按搜索流程。有 `rainbow.text` 就照抄进 weather.json 的 `rainbow`。
+读 weather-fetch.json：`scripted=true` 的地点采用 `forecast` 的天气、气温、分时段降水概率（日文译成中文，降水照抄 `precipitation.text`）；`missing` 的字段（来源全失败时即全部）先开配置的来源页面补齐；人工打开来源时看数据的发布/现况时刻，HTTP 200 不等于数据有效。警报 `active` 写名称，`none` 写无发布中；`verified=false` 的代码不能直接写进简报。来源用 `sources`；带伞建议和显著风险由你判断。有 `rainbow.text` 就照抄进 weather.json 的 `rainbow`。
 
-搜索流程：按 `weather.locations[]` 逐地点采集：使用条目的 `location` / `display_area`、`forecast_sources` / `warning_sources` 中的页面（有的话先开）和 `search_queries`（`nearby_reference` 只用于搜索定位，不写入简报）。每个地点打开最终来源页面，记录：天气状况、最高/最低气温、**分时段**降水概率、带伞建议、警报/注意报，以及会改变当天行动的显著风险（酷热、强风、雷雨、大的早晚温差）。
-
-**警报/注意报取数**：看数据的发布/现况时刻，HTTP 200 不等于数据有效；取不到不等于没有警报，此时如实写"未能确认"，并在 collector-status 记录原因与所用来源。人工核实 JMA 警报时：
-- 旧路径 `bosai/warning/data/warning/`（含 `map.json`）自 2026-05 下旬起停更，不要使用；JMA 没有市町村级的 JSON 文件，不要猜 URL；JMA 警报网页靠 JS 渲染，无法直接读取。
-- 现行数据：`https://www.jma.go.jp/bosai/warning/data/r8/{府県コード}.json`（如大阪 `270000`）。它是一个数组，每个 `dataTypeCode` 只保留一份最新报告，不按时间排序。逐份在 `warning.class20Items` 中按 7 位市町村码（如八尾 `2721200`）汇总 `status` 为 `発表`/`継続` 的 kinds；`解除` 或 `発表警報・注意報はなし` 表示该类当前没有。某份报告日期较旧只说明该类近期没有新发布，不代表数据过时。
-- code 含义不确定时，以 tenki.jp 市町村警报页（`tenki_warning` 来源）的名称为准；r8 失败时改用该页，并记录降级原因。
+**以下情况完整读取 `docs/weather-fallback.md` 按其执行，其他情况不读**：脚本失败（退出码非 0，不重试、不修脚本）、地点 `scripted=false`、`missing` 的字段开配置来源页面后仍缺或无法确认、警报为 `unconfirmed` 或 `not_configured`。取不到不等于没有警报：仍取不到就写"未能确认"，并在 collector-status 记录原因与所用来源。
 
 ## 5. 新闻
 

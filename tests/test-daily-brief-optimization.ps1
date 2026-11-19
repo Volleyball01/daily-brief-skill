@@ -1034,13 +1034,23 @@ try {
     Assert-True ($collectorContent -match '条件补充搜索|supplement_queries') "collector-runtime must define conditional supplement queries."
     Assert-True ($collectorContent -match '最多执行 `news\.supplement_queries\.max_queries` 条') "collector-runtime must cap supplement queries by the configured key."
     Assert-True ($collectorContent -match '预算安全') "collector-runtime must define budget safety check."
+    # Weather exceptions load on demand: the Collector reads docs/weather-fallback.md
+    # only when the script fails, a location is not scripted, fields stay missing,
+    # or a warning is unconfirmed / not configured.
+    $weatherFallback = Get-Content (Join-Path $repoRoot "docs/weather-fallback.md") -Raw -Encoding UTF8
+    $fallbackPointer = [regex]::Match($collectorContent, '[^\n]*docs/weather-fallback\.md[^\n]*').Value
+    Assert-True ($fallbackPointer -match '其他情况不读' -and $fallbackPointer -match '脚本失败' -and $fallbackPointer -match '`scripted=false`' -and $fallbackPointer -match '`missing`' -and $fallbackPointer -match '`unconfirmed`' -and $fallbackPointer -match '`not_configured`') "collector-runtime must load weather-fallback.md only on the listed exception conditions."
+    Assert-True ($collectorContent -match '取不到不等于没有警报[^\n]*未能确认') "collector-runtime must keep 'cannot fetch is not no warning' on the normal path."
+    Assert-True ($collectorContent -match '人工打开来源时看数据的发布/现况时刻，HTTP 200 不等于数据有效') "collector-runtime must keep the data-time check for manually opened sources on the normal path."
+    Assert-True ($fallbackPointer -match '仍缺或无法确认') "collector-runtime must load weather-fallback.md when a manually opened source cannot confirm a field."
     # JMA warnings: current r8 data, the frozen data/warning/ path retired
-    Assert-True ($collectorContent -match 'bosai/warning/data/r8/') "collector-runtime must point JMA warnings at the r8 data."
+    Assert-True ($weatherFallback -match 'bosai/warning/data/r8/') "weather-fallback must point JMA warnings at the r8 data."
+    Assert-True ($collectorContent -notmatch 'bosai/warning/data/') "JMA URL details must stay out of the normal-path Collector prompt."
     # Scripted locations fall back to search: missing fields (all of them when
     # every fixed source failed) and an unconfigured warning source.
-    Assert-True ($collectorContent -match '`missing` 的字段（来源全失败时即全部）[^。]*`search_queries`') "collector-runtime must send fields the fixed sources could not fill to the search flow."
-    Assert-True ($collectorContent -match '`not_configured` 按搜索流程') "collector-runtime must search warnings when no warning source is configured."
-    Assert-True ($collectorContent -match 'bosai/warning/data/warning/`[^\n]*停更') "collector-runtime must retire the frozen data/warning/ path."
+    Assert-True ($weatherFallback -match '`missing` 的字段（来源全失败时即全部）[^。]*`search_queries`') "weather-fallback must send fields the fixed sources could not fill to the search flow."
+    Assert-True ($weatherFallback -match '`not_configured` 按搜索流程') "weather-fallback must search warnings when no warning source is configured."
+    Assert-True ($weatherFallback -match 'bosai/warning/data/warning/`[^\n]*停更') "weather-fallback must retire the frozen data/warning/ path."
     # New: Pre-verification rough sort
     Assert-True ($collectorContent -match '核验前粗排|pre.verification') "collector-runtime must define pre-verification rough sort."
     Assert-True ($collectorContent -match '核验前禁止|禁止.*搜索摘要') "collector-runtime must forbid treating snippets as facts."

@@ -17,6 +17,7 @@
 | [Daily artifact schema](daily-artifact-schema.md) | Evidence 文件字段与数据形状 |
 | [Daily status schema](daily-status-schema.md) | 运行状态 JSON 字段（脚本、Supervisor、维护） |
 | [Evidence repair](evidence-repair.md) | Writer 按需的一轮有界 evidence 修复 |
+| [Weather fallback](weather-fallback.md) | Collector 按需：天气脚本失败、未脚本化地点、字段仍缺、警报需核实时的搜索与 JMA 核实 |
 | [Four-stage contract](four-stage-runtime-design.md) | 阶段边界与机械 Recovery 维护契约 |
 | [Style policy](brief-style-policy.md) | 晨报写作与编辑标准、Polish Pass |
 | [Monthly overview](monthly-recap-design.md) | Monthly/Archive 当前边界，路由执行 prompt |
