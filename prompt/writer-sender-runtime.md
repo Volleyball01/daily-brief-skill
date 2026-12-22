@@ -19,10 +19,12 @@
 运行一次（`<skill_root>` = `SKILL.md` 所在目录）：
 
 ```powershell
-pwsh -NoProfile -File "<skill_root>/scripts/resolve-stage-context.ps1" -Stage writer
+pwsh -NoProfile -File "<skill_root>/scripts/resolve-stage-context.ps1" -Stage writer -RunId <RunId>
 ```
 
-输出 JSON 记为 `ctx`；执行环境不可靠回传 stdout 时追加 `-OutFile "<唯一临时 JSON 路径>"` 再读取。退出码非 0 或输出 `RUNTIME_CONFIG_ERROR`：立即停止并报告原文，不猜测路径或设置。
+`<RunId>` 由你在运行前写定，格式 `<yyyyMMdd>-writer-<HHmmss>`（当前日期时间，如 `20261222-writer-080512`）；每次调用都换新的。脚本建好本次临时目录 `$env:TEMP\daily-brief\<RunId>\`，并把结果写成其中的 `ctx.json`；用读文件工具读取它，记为 `ctx`；工具不展开 `$env:TEMP` 时要写绝对路径，可用 Bash 执行 `cygpath -w "$TEMP"` 查到。退出码非 0、输出 `RUNTIME_CONFIG_ERROR` 或没有生成 `ctx.json`：立即停止并报告原文，不猜测路径或设置。
+
+**临时文件**：下载的网页、中间 JSON、临时脚本、命令输出等一律写入 `ctx.paths.tmp_dir`，不写进工作区、仓库或其他目录。不用自己删除，脚本会清理 3 天前的目录。唯一例外是 Evidence Repair 的原子写入临时文件，仍与正式证据文件同目录。
 
 然后完整读取：`docs/brief-style-policy.md`、`templates/daily-brief.md`，以及 `ctx.paths.evidence_dir` 下的 `weather.json`、`news.json`、`deep_reading.json`（周四、周日可能另有 `local_columns.json`）。设置只用 `ctx.config`（键名与 canonical config 相同）。不读取完整 config、research policy、状态 schema 或 content policy（失败路径才读）。`writer_pipeline.mode` 为 `pipeline` 时另加载 `docs/writer-worker-contract.md` 按其链执行；`inline` 时自己写。
 
@@ -31,7 +33,7 @@ pwsh -NoProfile -File "<skill_root>/scripts/resolve-stage-context.ps1" -Stage wr
 - `OK` → 写作（§3）。
 - `ANOMALY`（局部缺陷）→ 读取 `docs/evidence-repair.md`，只对 `ctx.evidence.issues` 点名的条目做一轮 Evidence Repair，修复后再写作。
 - `UNUSABLE`（系统性不可信，含新闻少于 config 下限 `NEWS_BELOW_MIN`）→ 不修、不写，走失败路径（§5），交 Stage 3。
-- `MISSING`（证据缺失）→ 若 `ctx.evidence.collector_status` 为空或 `PENDING`，Collector 可能仍在运行：短暂等待后重新运行一次 stage context；仍缺失则走失败路径。不从记忆生成内容。
+- `MISSING`（证据缺失）→ 若 `ctx.evidence.collector_status` 为空或 `PENDING`，Collector 可能仍在运行：短暂等待后换新的 `<RunId>` 重新运行一次 stage context；仍缺失则走失败路径。不从记忆生成内容。
 
 `ctx.evidence.notes` 只是说明（例如新闻少于目标但不低于下限，是合法的降级结果），不触发修复，也不凑数。
 
@@ -68,11 +70,13 @@ pwsh -NoProfile -File "<skill_root>/scripts/resolve-stage-context.ps1" -Stage wr
    - exit 1 且输出含 `FINALIZE_APPROVE: NOT_APPROVED`：检查未通过，回到第 1 步。
    - exit 1 的其他情况（发送层失败）：内容批准已保留，不重试、不把 `delivery_allowed` 改回 false，留给 Stage 3 / Stage 4 补发。状态 `error` 为 `EMAIL_TOOL_INCOMPATIBLE` 时同样如此：不要手动调用邮件工具、不要去掉或修改发送参数，报告原文，等用户升级 email-notify。
 
+**运行记忆**：运行平台要求你读写自己的跨次记忆时适用，没有就跳过。记忆只作参考，与本文件冲突时以本文件为准。写入保持简短：本次结果一行，有新经验才改对应的一条；不写当日新闻和天气内容，不整篇重写。
+
 ## 5. 失败路径（按需）
 
 只有机械检查修复一次后仍 FAIL、自检发现无法修正的 P0/P1，或 evidence 为 `UNUSABLE` / `MISSING` 时才进入：
 
-- evidence `UNUSABLE` / `MISSING`：用 `ctx.paths.status_update` 写入 patch `{"writer_status":"BLOCKED","delivery_allowed":false,"blocked_at":"<当前时间 ISO>","blocked_reason":"<evidence.status 与主要 issue code>"}`（patch 先写入一个唯一临时 JSON 文件，再 `-Date '<ctx.date>' -StatusRoot '<ctx.paths.status_root>' -PatchJsonFile <该文件>`），不写简报，交 Supervisor（`schedule.supervisor`）。
+- evidence `UNUSABLE` / `MISSING`：用 `ctx.paths.status_update` 写入 patch `{"writer_status":"BLOCKED","delivery_allowed":false,"blocked_at":"<当前时间 ISO>","blocked_reason":"<evidence.status 与主要 issue code>"}`（patch 先写入 `ctx.paths.tmp_dir` 下的 JSON 文件，再 `-Date '<ctx.date>' -StatusRoot '<ctx.paths.status_root>' -PatchJsonFile <该文件>`），不写简报，交 Supervisor（`schedule.supervisor`）。
 - 内容门禁失败：此时读取 `docs/daily-content-policy.md` 的 Failure Policy，生成故障报告、写入 BLOCKED 状态；故障邮件使用 `ctx.paths.email_command`，为 null 时不发故障邮件，只在状态 `error` 中注明。
 
 ## 6. 禁止操作

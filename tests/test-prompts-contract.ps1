@@ -72,6 +72,11 @@ Write-Output "=== Issue #52: normal-path runtime context stays small and stage-s
 $collectorContent = Get-Content -LiteralPath (Join-Path $repoRoot "prompt\collector-runtime.md") -Raw -Encoding UTF8
 foreach ($prompt in @(@{ Name = 'collector'; Text = $collectorContent }, @{ Name = 'writer'; Text = $writerContent })) {
     Assert-True ($prompt.Text -match "resolve-stage-context\.ps1`" -Stage $($prompt.Name)") "$($prompt.Name) must start from resolve-stage-context.ps1 -Stage $($prompt.Name)"
+    Assert-True ($prompt.Text -match "-Stage $($prompt.Name) -RunId <RunId>") "$($prompt.Name) must start with a -RunId so the script owns the temp directory"
+    Assert-True ($prompt.Text -match '一律写入 `ctx\.paths\.tmp_dir`，不写进工作区') "$($prompt.Name) must keep temporary files in ctx.paths.tmp_dir"
+    Assert-True ($prompt.Text -match '唯一例外是[^\n]*原子写入临时文件') "$($prompt.Name) must exempt atomic evidence writes from tmp_dir"
+    Assert-True ($prompt.Text -match '\*\*运行记忆\*\*[^\n]*没有就跳过[^\n]*以本文件为准[^\n]*不整篇重写') "$($prompt.Name) must keep any run memory optional, short and subordinate to the prompt"
+    Assert-True (-not ($prompt.Text -match '-OutFile')) "$($prompt.Name) must not choose its own -OutFile path"
     Assert-True (-not ($prompt.Text -match '完整读取 `docs/daily-run-contract\.md`|daily-status-schema\.md')) "$($prompt.Name) normal path must not read the run contract or status schema"
     Assert-True (-not ($prompt.Text -match '读取 `config/daily-brief\.config\.json`')) "$($prompt.Name) must use the stage config projection, not the full config"
     Assert-True (($prompt.Text.IndexOf('## 1. 你的任务') -ge 0) -and ($prompt.Text.IndexOf('## 1. 你的任务') -lt $prompt.Text.IndexOf('## 2. 开始'))) "$($prompt.Name) must put the mission before the interface"

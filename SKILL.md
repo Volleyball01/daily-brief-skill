@@ -34,6 +34,7 @@ pwsh -NoProfile -File "<skill_root>/scripts/resolve-runtime.ps1" -Stage <stage>
 Use only resolver JSON paths (`<runtime.output.root>`, `<runtime.status.root>`,
 `<runtime.evidence.root>`, `<runtime.knowledge.*>`, `<runtime.email.command>`, etc.).
 Use a unique temporary `-OutFile` when stdout is unreliable, then remove it.
+Daily Collector/Writer instead start with `resolve-stage-context.ps1 -RunId` (their §2).
 Machine authority: explicit absolute `DAILY_BRIEF_RUNTIME_CONFIG`, otherwise
 `~/.daily-brief/runtime.local.json`. Invalid overrides never fall back.
 `RUNTIME_CONFIG_ERROR` / exit 2 means stop and report: never guess paths, use old

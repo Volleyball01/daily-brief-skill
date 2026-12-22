@@ -17,6 +17,7 @@ $finalizeScript = Join-Path $repoRoot 'scripts/finalize-daily-brief.ps1'
 $canonicalConfig = Join-Path $repoRoot 'config/daily-brief.config.json'
 $pwsh = (Get-Process -Id $PID).Path
 $previousRuntimeEnv = $env:DAILY_BRIEF_RUNTIME_CONFIG
+$previousTemp = $env:TEMP
 $utf8 = [System.Text.UTF8Encoding]::new($false)
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("daily-brief-stage-context-" + [guid]::NewGuid().ToString('N'))
@@ -345,8 +346,93 @@ try {
     $env:DAILY_BRIEF_RUNTIME_CONFIG = $runtimeConfig
     $r = Invoke-Script $contextScript @('-Stage', 'supervisor')
     Assert-True ($r.ExitCode -eq 2) 'unknown stage is rejected'
+
+    Write-Output '=== Case 11: -RunId owns the temp directory and expires old runs ==='
+    $env:TEMP = Join-Path $tmp 'temp'
+    $runRoot = Join-Path $env:TEMP 'daily-brief'
+    New-Item -ItemType Directory -Path $env:TEMP -Force | Out-Null
+    $r = Invoke-Script $contextScript @('-Stage', 'collector', '-Date', $date)
+    Assert-True ($r.ExitCode -eq 0 -and -not (Test-Path -LiteralPath $runRoot)) 'without -RunId nothing is created'
+    Assert-True (-not ($r.Text | ConvertFrom-Json).paths.PSObject.Properties['tmp_dir']) 'without -RunId there is no tmp_dir'
+
+    $old = [DateTime]::UtcNow.AddDays(-4)
+    $outside = Join-Path $tmp 'outside'
+    Write-Text (Join-Path $outside 'keep.txt') 'keep'
+    foreach ($name in '20261001-collector-075000', '20261001-writer-080500', '20261002-writer-080500', 'my-notes') { Write-Text (Join-Path (Join-Path $runRoot $name) 'a.txt') 'x' }
+    New-Item -ItemType Junction -Path (Join-Path $runRoot '20261001-collector-075000/link') -Target $outside | Out-Null
+    New-Item -ItemType Junction -Path (Join-Path $runRoot '20261001-collector-075001') -Target $outside | Out-Null
+    foreach ($name in '20261001-collector-075000', '20261001-writer-080500', 'my-notes') { [IO.Directory]::SetCreationTimeUtc((Join-Path $runRoot $name), $old) }
+    [IO.Directory]::SetCreationTimeUtc($outside, $old)
+    $locked = [IO.File]::Open((Join-Path $runRoot '20261001-writer-080500/a.txt'), 'Open', 'Read', 'None')
+    try { $r = Invoke-Script $contextScript @('-Stage', 'collector', '-Date', $date, '-RunId', '20261006-collector-075000') -Child }
+    finally { $locked.Dispose() }
+    $runDir = Join-Path $runRoot '20261006-collector-075000'
+    Assert-True ($r.ExitCode -eq 0) "a failed cleanup must not block the stage: $($r.Text)"
+    $c = Get-Content -LiteralPath (Join-Path $runDir 'ctx.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert-True ($c.paths.tmp_dir -eq $runDir -and $c.date -eq $date) 'ctx.json is in the run directory and names it'
+    Assert-True (@($c.warnings | Where-Object { $_ -match '^TEMP_CLEANUP: .*20261001-writer-080500' }).Count -eq 1) 'a failed cleanup is reported as a warning'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $runRoot '20261001-collector-075000'))) 'an expired run is removed'
+    Assert-True (Test-Path -LiteralPath (Join-Path $runRoot '20261002-writer-080500')) 'age is the creation time, not the date in the name'
+    Assert-True (Test-Path -LiteralPath (Join-Path $runRoot 'my-notes')) 'names that are not run ids are kept'
+    Assert-True (Test-Path -LiteralPath (Join-Path $outside 'keep.txt')) 'links are never followed'
+    Assert-True (Test-Path -LiteralPath (Join-Path $runRoot '20261001-collector-075001')) 'a linked run directory is skipped'
+
+    # Expired links: reading or setting a junction's creation time follows it,
+    # so expire everything instead (KeepDays 0) and call the function directly.
+    . (Join-Path $repoRoot 'scripts/lib/stage-context.ps1')
+    Start-Sleep -Milliseconds 50
+    Clear-DailyBriefExpiredRuns -RunDir (New-DailyBriefRunTempDir -RunId '20261006-writer-080501' -Stage writer) -KeepDays 0 | Out-Null
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $runRoot '20261002-writer-080500'))) 'KeepDays 0 expires every ordinary run'
+    Assert-True (Test-Path -LiteralPath (Join-Path $runRoot '20261001-collector-075001')) 'an expired linked run directory is still skipped'
+    Assert-True (Test-Path -LiteralPath (Join-Path $runRoot '20261006-writer-080501')) 'the current run is never expired'
+    Assert-True (Test-Path -LiteralPath (Join-Path $outside 'keep.txt')) 'expiring never reaches a link target'
+
+    Write-Text (Join-Path $runDir 'ctx.json') '{"stale":true}'
+    $r = Invoke-Script $contextScript @('-Stage', 'collector', '-Date', $date, '-RunId', '20261006-collector-075000')
+    $c = Get-Content -LiteralPath (Join-Path $runDir 'ctx.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert-True ($r.ExitCode -eq 0 -and $c.date -eq $date -and -not $c.PSObject.Properties['stale']) 'a reused run id replaces the old ctx.json'
+    Assert-True (@(Get-ChildItem -LiteralPath $runDir -Filter '*.part').Count -eq 0) 'no partial file is left'
+    $r = Invoke-Script $contextScript @('-Stage', 'collector', '-Date', 'bad', '-RunId', '20261006-collector-075000')
+    Assert-True ($r.ExitCode -eq 2 -and -not (Test-Path -LiteralPath (Join-Path $runDir 'ctx.json'))) 'a failed call leaves no earlier ctx.json to misread'
+
+    Write-Text (Join-Path $runDir 'ctx.json') '{"stale":true}'
+    $env:DAILY_BRIEF_RUNTIME_CONFIG = Join-Path $tmp 'missing-runtime.local.json'
+    $r = Invoke-Script $contextScript @('-Stage', 'collector', '-Date', $date, '-RunId', '20261006-collector-075000')
+    $env:DAILY_BRIEF_RUNTIME_CONFIG = $runtimeConfig
+    Assert-True ($r.ExitCode -eq 2 -and -not (Test-Path -LiteralPath (Join-Path $runDir 'ctx.json'))) 'a broken runtime config leaves no earlier ctx.json either'
+
+    # Overlaps are judged by real paths and stop before anything is removed.
+    $overlapRun = New-DailyBriefRunTempDir -RunId '20261006-writer-080502' -Stage writer
+    $victim = Join-Path $runRoot '20261003-writer-080500/data'
+    Write-Text (Join-Path $victim 'keep.txt') 'keep'
+    $alias = Join-Path $tmp 'data-alias'
+    New-Item -ItemType Junction -Path $alias -Target $victim | Out-Null
+    $tempAlias = Join-Path $tmp 'temp-alias'
+    New-Item -ItemType Junction -Path $tempAlias -Target $env:TEMP | Out-Null
+    $aliasRun = Join-Path $tempAlias 'daily-brief/20261006-writer-080502'
+    foreach ($case in @(
+            @{ Name = 'data below the run root'; Run = $overlapRun; Root = $victim },
+            @{ Name = 'data reached through a link'; Run = $overlapRun; Root = $alias },
+            @{ Name = 'data below a link, not created yet'; Run = $overlapRun; Root = (Join-Path $alias 'later/evidence') },
+            @{ Name = 'TEMP reached through a link'; Run = $aliasRun; Root = $victim })) {
+        $threw = $false
+        try { Clear-DailyBriefExpiredRuns -RunDir $case.Run -ProtectedRoots @($case.Root) -KeepDays 0 | Out-Null } catch { $threw = $_.Exception.Message -match 'must not contain each other' }
+        Assert-True ($threw -and (Test-Path -LiteralPath (Join-Path $victim 'keep.txt'))) "$($case.Name) is rejected before cleanup"
+    }
+    foreach ($bad in '..', '20261006-writer-075000', '20261006-collector-075000/../../x', 'x') {
+        $r = Invoke-Script $contextScript @('-Stage', 'collector', '-Date', $date, '-RunId', $bad)
+        Assert-True ($r.ExitCode -eq 2 -and $r.Text -match '^RUNTIME_CONFIG_ERROR: .*invalid -RunId|invalid -RunId') "run id '$bad' is rejected"
+    }
+    $r = Invoke-Script $contextScript @('-Stage', 'collector', '-RunId', '20261006-collector-075002', '-OutFile', (Join-Path $tmp 'both.json'))
+    Assert-True ($r.ExitCode -eq 2) '-RunId and -OutFile together are rejected'
+    foreach ($badTemp in 'relative', (Join-Path $tmp 'no-such-dir'), (Join-Path $dataRoot 'evidence')) {
+        $env:TEMP = $badTemp
+        $r = Invoke-Script $contextScript @('-Stage', 'writer', '-Date', $date, '-RunId', '20261006-writer-080500')
+        Assert-True ($r.ExitCode -eq 2 -and $r.Text -match 'TEMP') "TEMP '$badTemp' is rejected"
+    }
 }
 finally {
+    $env:TEMP = $previousTemp
     $env:DAILY_BRIEF_RUNTIME_CONFIG = $previousRuntimeEnv
     if (-not $KeepTemp) { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 }

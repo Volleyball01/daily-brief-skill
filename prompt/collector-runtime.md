@@ -23,10 +23,12 @@
 运行一次（`<skill_root>` = `SKILL.md` 所在目录）：
 
 ```powershell
-pwsh -NoProfile -File "<skill_root>/scripts/resolve-stage-context.ps1" -Stage collector
+pwsh -NoProfile -File "<skill_root>/scripts/resolve-stage-context.ps1" -Stage collector -RunId <RunId>
 ```
 
-输出 JSON 记为 `ctx`；执行环境不可靠回传 stdout 时追加 `-OutFile "<唯一临时 JSON 路径>"` 再读取。退出码非 0 或输出 `RUNTIME_CONFIG_ERROR`：立即停止并报告原文，不猜测路径或设置。
+`<RunId>` 由你在运行前写定，格式 `<yyyyMMdd>-collector-<HHmmss>`（当前日期时间，如 `20261222-collector-075051`）；每次调用都换新的。脚本建好本次临时目录 `$env:TEMP\daily-brief\<RunId>\`，并把结果写成其中的 `ctx.json`；用读文件工具读取它，记为 `ctx`；工具不展开 `$env:TEMP` 时要写绝对路径，可用 Bash 执行 `cygpath -w "$TEMP"` 查到。退出码非 0、输出 `RUNTIME_CONFIG_ERROR` 或没有生成 `ctx.json`：立即停止并报告原文，不猜测路径或设置。
+
+**临时文件**：下载的网页、中间 JSON、临时脚本、命令输出等一律写入 `ctx.paths.tmp_dir`，不写进工作区、仓库或其他目录。不用自己删除，脚本会清理 3 天前的目录。唯一例外是 §8 的 evidence 原子写入临时文件和 `collector-patch.json`，仍按 §8 放在证据目录。
 
 - 日期只用 `ctx.date`；所有日期字段、窗口和路径都用它。
 - 设置只用 `ctx.config`（键名与 canonical config 相同，下文按键名引用，数值以 config 为准）。
@@ -149,6 +151,8 @@ pwsh -NoProfile -File "<skill_root>/scripts/fetch-weather.ps1" -Date <ctx.date>
 ```
 
 （两个计数填实际值；发生 throttle 时同时写 `throttle_triggered`、`degraded_mode`、`rate_limit_events`。）collector-status.json 的完整性字段（`discovery_languages_attempted`、`news_verified_count`、`deep_reading_attempted`、`stop_reason`）只写在 collector-status.json 本身。
+
+**运行记忆**：运行平台要求你读写自己的跨次记忆时适用，没有就跳过。记忆只作参考，与本文件冲突时以本文件为准。写入保持简短：本次结果一行，有新经验才改对应的一条；不写当日新闻和天气内容，不整篇重写。
 
 ## 9. 失败交接
 

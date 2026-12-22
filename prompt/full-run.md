@@ -11,7 +11,7 @@
 ## 2. 开始前
 
 1. 本文件只编排：进入 A 时读取 Collector 及其明确必读文件，进入 B 时读取 Writer 及其明确必读文件。已读的共享契约不重复读取；不预读完整 SKILL、部署或维护总览。
-2. 每个步骤开始时按该阶段 prompt 运行一次 `pwsh -NoProfile -File "<skill_root>/scripts/resolve-stage-context.ps1"`（`<skill_root>` = `SKILL.md` 所在目录；A 用 `-Stage collector`，B 用 `-Stage writer`）：日期、路径与该阶段需要的设置都来自它，两次输出的 `date` 必须相同。退出码非 0 或输出 `RUNTIME_CONFIG_ERROR`：立即停止并报告原文；不得猜测路径、不得回退历史路径、不得自建替代目录。
+2. 每个步骤开始时按该阶段 prompt 运行一次 `pwsh -NoProfile -File "<skill_root>/scripts/resolve-stage-context.ps1"`（`<skill_root>` = `SKILL.md` 所在目录；A 用 `-Stage collector`，B 用 `-Stage writer`；`-RunId`、读取 `ctx.json` 和临时文件都按该 prompt §2）：日期、路径与该阶段需要的设置都来自它，两次输出的 `date` 必须相同。退出码非 0 或输出 `RUNTIME_CONFIG_ERROR`：立即停止并报告原文；不得猜测路径、不得回退历史路径、不得自建替代目录。
 3. 用户偏好与运行参数只来自 config（stage context 按键名投影），不自行设定数值。
 4. 如果当天状态已经是 `email_sent=true`：什么都不做，结束。
 

@@ -355,6 +355,95 @@ function Test-DailyBriefEvidence {
     return $result
 }
 
+function Get-DailyBriefRealPath {
+    # Full path with every directory link (junction or symlink) on the way
+    # resolved. Parts that do not exist yet are kept as written.
+    param([string]$Path, [int]$Depth = 0)
+    if ($Depth -gt 16) { throw "too many nested links in '$Path'." }
+    $full = [IO.Path]::GetFullPath($Path)
+    $current = [IO.Path]::GetPathRoot($full)
+    $parts = @($full.Substring($current.Length).Split([IO.Path]::DirectorySeparatorChar, [StringSplitOptions]::RemoveEmptyEntries))
+    for ($i = 0; $i -lt $parts.Count; $i++) {
+        $next = Join-Path $current $parts[$i]
+        $item = Get-Item -LiteralPath $next -Force -ErrorAction Ignore
+        if ($item -and $item.LinkType -in 'Junction', 'SymbolicLink') {
+            $target = @($item.Target)[0]
+            if ([string]::IsNullOrWhiteSpace($target)) { throw "cannot resolve the link '$next'." }
+            if (-not [IO.Path]::IsPathFullyQualified($target)) { $target = Join-Path $current $target }
+            $rest = @($parts | Select-Object -Skip ($i + 1))
+            return Get-DailyBriefRealPath -Path (@($target) + $rest -join [IO.Path]::DirectorySeparatorChar) -Depth ($Depth + 1)
+        }
+        $current = $next
+    }
+    return [IO.Path]::TrimEndingDirectorySeparator($current)
+}
+
+function New-DailyBriefRunTempDir {
+    <#
+    .SYNOPSIS
+      Create <TEMP>/daily-brief/<RunId>/ for one stage call, drop an earlier
+      ctx.json in it, and return the path. Needs no runtime config, so an
+      earlier result is gone even when the config turns out to be broken.
+    #>
+    param([string]$RunId, [string]$Stage)
+    if ($Stage -notin $script:DailyBriefStageContextStages -or $RunId -cnotmatch "^\d{8}-$Stage-\d{6}\z") {
+        throw (New-DailyBriefRuntimeError "invalid -RunId '$RunId' (expected <yyyyMMdd>-<stage>-<HHmmss> for stage '$Stage').")
+    }
+    $temp = $env:TEMP
+    if ([string]::IsNullOrWhiteSpace($temp) -or -not [IO.Path]::IsPathFullyQualified($temp) -or -not (Test-Path -LiteralPath $temp -PathType Container)) {
+        throw (New-DailyBriefRuntimeError "TEMP is not an existing absolute directory: '$temp'.")
+    }
+    $root = [IO.Path]::GetFullPath((Join-Path $temp 'daily-brief'))
+    $path = Join-Path $root $RunId
+    try {
+        foreach ($d in $root, $path) {
+            if ([IO.Directory]::CreateDirectory($d).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "'$d' is a link." }
+        }
+        # A reused run id must never leave an earlier ctx.json to be read as
+        # this call's result: the agent may not see the exit code.
+        $stale = Join-Path $path 'ctx.json'
+        if (Test-Path -LiteralPath $stale) { Remove-Item -LiteralPath $stale -Force -ErrorAction Stop }
+    }
+    catch { throw (New-DailyBriefRuntimeError "cannot create the run temp directory: $($_.Exception.Message)") }
+    return $path
+}
+
+function Clear-DailyBriefExpiredRuns {
+    <#
+    .SYNOPSIS
+      Remove run directories older than KeepDays next to RunDir. Returns
+      cleanup warnings; throws RUNTIME_CONFIG_ERROR, before removing anything,
+      when the run root and a protected root contain each other.
+    .DESCRIPTION
+      Real paths are compared, so a link in TEMP or in a data path cannot hide
+      an overlap. Only direct children named like run ids are removed. Links
+      are skipped, and a link inside a run directory is removed without
+      touching its target (tests/test-stage-context.ps1).
+    #>
+    param([string]$RunDir, [string[]]$ProtectedRoots = @(), [int]$KeepDays = 3)
+    $root = Split-Path -Parent $RunDir
+    $sep = [IO.Path]::DirectorySeparatorChar
+    foreach ($p in $ProtectedRoots | Where-Object { $_ }) {
+        try { $a = (Get-DailyBriefRealPath $root) + $sep; $b = (Get-DailyBriefRealPath $p) + $sep }
+        catch { throw (New-DailyBriefRuntimeError "cannot compare TEMP with '$p': $($_.Exception.Message)") }
+        if ($a.StartsWith($b, [StringComparison]::OrdinalIgnoreCase) -or $b.StartsWith($a, [StringComparison]::OrdinalIgnoreCase)) {
+            throw (New-DailyBriefRuntimeError "TEMP run directories and '$p' must not contain each other.")
+        }
+    }
+    $warnings = [System.Collections.Generic.List[string]]::new()
+    $cutoff = [DateTime]::UtcNow.AddDays(-$KeepDays)
+    try {
+        foreach ($dir in [IO.DirectoryInfo]::new($root).GetDirectories()) {
+            if ($dir.FullName -eq $RunDir -or $dir.Name -cnotmatch '^\d{8}-(collector|writer)-\d{6}\z' -or
+                ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $dir.CreationTimeUtc -ge $cutoff) { continue }
+            try { Remove-Item -LiteralPath $dir.FullName -Recurse -Force -ErrorAction Stop }
+            catch { $warnings.Add("TEMP_CLEANUP: could not remove '$($dir.Name)': $($_.Exception.Message)") }
+        }
+    }
+    catch { $warnings.Add("TEMP_CLEANUP: $($_.Exception.Message)") }
+    return $warnings.ToArray()
+}
+
 function Resolve-DailyBriefStageContext {
     <#
     .SYNOPSIS
