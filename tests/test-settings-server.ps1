@@ -10,6 +10,7 @@ param()
 # multi-window service lifetime.
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "lib/test-config.ps1")
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $server = Join-Path $repoRoot "scripts/settings/settings-server.ps1"
@@ -155,14 +156,14 @@ function New-Workspace {
     param([string]$Name)
     $dst = Join-Path $tempRoot $Name
     New-Item -ItemType Directory -Path $dst -Force | Out-Null
-    Copy-Item -Path (Join-Path $repoRoot "config/*") -Destination $dst -Recurse -Exclude ".backup"
+    $null = New-TestConfigRoot $dst
     return $dst
 }
 
 
 try {
     New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
-    Copy-Item -Path (Join-Path $repoRoot "config") -Destination $tempRoot -Recurse
+    $null = New-TestConfigRoot $ws
     if (Test-Path -LiteralPath (Join-Path $ws ".backup")) { Remove-Item -LiteralPath (Join-Path $ws ".backup") -Recurse -Force }
 
     $winPrefs = Join-Path $tempRoot "window\settings-window.json"
@@ -528,7 +529,7 @@ try {
     $dataRoot = Join-Path $tempRoot "data-root"
     New-Item -ItemType Directory -Path (Join-Path $dataRoot "status") -Force | Out-Null
     $rtFile = Join-Path $tempRoot "src-runtime.local.json"
-    [IO.File]::WriteAllText($rtFile, (ConvertTo-Json @{ schema_version = 1; machine_id = "test"; data_root = $dataRoot; tools = @{ email_command = $null } }), $utf8NoBom)
+    [IO.File]::WriteAllText($rtFile, (ConvertTo-Json @{ schema_version = 1; machine_id = "test"; data_root = $dataRoot; config_root = (New-TestConfigRoot "$dataRoot-config"); tools = @{ email_command = $null } }), $utf8NoBom)
     $newsSeam = Join-Path $tempRoot "news-seam"
     New-Item -ItemType Directory -Path $newsSeam -Force | Out-Null
     # The feed's newest item is 3 hours old at test time: fresh under the 24-hour rule
@@ -588,8 +589,8 @@ try {
     # ---------------------------------------------------------------
     $jpWs = New-Workspace "window-jp"
     $cnWs = New-Workspace "window-cn"
-    $sw = & pwsh -NoProfile -File (Join-Path $repoRoot "scripts/switch-profile.ps1") -Profile china-home -ConfigRoot $cnWs -ProfileRoot (Join-Path $cnWs "profiles") 2>&1
-    Assert-True ($LASTEXITCODE -eq 0) "test setup: switch scratch copy to china-home. $($sw -join ' ')"
+    $sw = & pwsh -NoProfile -File (Join-Path $repoRoot "scripts/switch-profile.ps1") -Profile test-shanghai -ConfigRoot $cnWs -ProfileRoot (Join-Path $cnWs "profiles") 2>&1
+    Assert-True ($LASTEXITCODE -eq 0) "test setup: switch scratch copy to test-shanghai. $($sw -join ' ')"
     $cases = @(
         @{ ws = $jpWs; clock = "2026-10-01T22:59:59Z"; inWindow = $false; label = "Tokyo 07:59:59" },
         @{ ws = $jpWs; clock = "2026-10-01T23:00:00Z"; inWindow = $true;  label = "Tokyo 08:00" },
@@ -609,9 +610,9 @@ try {
         if ($c.inWindow) {
             $r = Invoke-Api POST "/api/save" @{ base = (Get-Base $st); writes = @{ "daily-brief.config.json" = [string]$st.files["daily-brief.config.json"].text } }
             Assert-True ($r.Status -eq 423 -and $r.Json.code -eq "run_window" -and $r.Json.message -match '08:31') "$($c.label): save must be 423 run_window and name 08:31. $($r.Content)"
-            $r = Invoke-Api POST "/api/switch-profile" @{ profile = "japan-osaka"; base = (Get-Base $st) }
+            $r = Invoke-Api POST "/api/switch-profile" @{ profile = "test-osaka"; base = (Get-Base $st) }
             Assert-True ($r.Status -eq 423) "$($c.label): switch must be 423. $($r.Content)"
-            $r = Invoke-Api POST "/api/profile/delete" @{ id = "china-home"; base = (Get-Base $st); dirs = @($st.dirs) }
+            $r = Invoke-Api POST "/api/profile/delete" @{ id = "test-shanghai"; base = (Get-Base $st); dirs = @($st.dirs) }
             Assert-True ($r.Status -eq 423) "$($c.label): deleting an environment must be 423. $($r.Content)"
             $r = Invoke-Api POST "/api/profile/create" @{ id = "x-env"; files = @{ "daily-brief.config.json" = "{}" }; base = (Get-Base $st); dirs = @($st.dirs) }
             Assert-True ($r.Status -eq 423) "$($c.label): creating an environment must be 423. $($r.Content)"

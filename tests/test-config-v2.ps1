@@ -66,7 +66,7 @@ try {
     }
     # Reminder: config-only authority, runtime email tool, read-only, no stale double runs.
     $reminder = Get-Content "$repo/prompt/recap-reminder.md" -Raw
-    foreach ($needle in @('唯一配置权威是 `<skill_root>/config/daily-brief.config.json`', 'resolve-runtime.ps1" -Stage reminder', '<runtime.email.command>', '`trigger=scheduled`（含缺省） | 立即结束，不发邮件', '`enabled=false` | 立即结束', 'list-weekly-brief-paths.ps1', '本任务只读', '任务正文不得复制规则、时区、时刻、数据/工具路径或邮箱', '只预览')) {
+    foreach ($needle in @('唯一配置权威是 `<config_root>/daily-brief.config.json`', 'resolve-runtime.ps1" -Stage reminder', '<runtime.email.command>', '`trigger=scheduled`（含缺省） | 立即结束，不发邮件', '`enabled=false` | 立即结束', 'list-weekly-brief-paths.ps1', '本任务只读', '任务正文不得复制规则、时区、时刻、数据/工具路径或邮箱', '只预览')) {
         if (-not $reminder.Contains($needle)) { throw "Reminder contract absent: $needle" }
     }
     if ($reminder -match '(?<![A-Za-z0-9])[A-Za-z]:[\\/]|@[A-Za-z0-9-]+\.[A-Za-z]{2,}|daily-runtime\.config') { throw 'Reminder prompt must not embed machine paths, email addresses or a second config.' }

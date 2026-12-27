@@ -8,8 +8,12 @@
   whole local runtime and prints the resolved paths and check results.
 
   - skill_root is self-discovered and never written to the file.
-  - Only data_root and external tool paths are stored; status / evidence /
-    knowledge / archive are derived from data_root at run time.
+  - Only data_root, config_root and external tool paths are stored; status /
+    evidence / knowledge / archive are derived from data_root at run time.
+  - A machine that was never initialized gets a copy of examples/config as its
+    personal config. It works in the settings window, but formal runs refuse
+    it until you switch to an environment of your own. On an initialized
+    machine a missing config is an error; it is never recreated here.
   - Idempotent: when the existing file is already valid and nothing changed,
     it is left untouched (reported as UNCHANGED). Valid existing values are
     kept; only missing/invalid values are asked for or taken from parameters.
@@ -29,6 +33,11 @@
 .PARAMETER DataRoot
   Absolute path of the Daily Brief data directory (the folder that holds
   YYYY-MM/, status/, evidence/, knowledge/, archive/).
+
+.PARAMETER ConfigRoot
+  Absolute path of the personal config folder (daily-brief.config.json and
+  profiles/), outside the skill. Default: existing value, else
+  <user home>/.daily-brief/config on a machine without runtime.local.json.
 
 .PARAMETER EmailCommand
   Absolute path of the email tool script (notify_email.ps1 or equivalent).
@@ -59,6 +68,7 @@
 
 param(
     [string]$DataRoot,
+    [string]$ConfigRoot,
     [string]$EmailCommand,
     [switch]$NoEmail,
     [string]$MachineId,
@@ -180,6 +190,44 @@ if (Test-DailyBriefPathInside -Child $resolvedDataRoot -Parent $skillRoot) {
 }
 Write-Output "  data_root: $resolvedDataRoot [$candidateSource]"
 
+# --- config_root ----------------------------------------------------------------
+$existingConfigRoot = [string](Get-ExistingProperty $existing 'config_root')
+if (-not [string]::IsNullOrWhiteSpace($ConfigRoot)) {
+    $configCandidate = $ConfigRoot.Trim().Trim('"')
+    $configSource = 'parameter'
+}
+elseif (-not [string]::IsNullOrWhiteSpace($existingConfigRoot)) {
+    $configCandidate = $existingConfigRoot
+    $configSource = 'existing'
+}
+elseif ($null -eq $existing) {
+    $configCandidate = Join-Path (Split-Path -Parent $location.Authority) 'config'
+    $configSource = 'default'
+}
+else {
+    Fail-Init "existing runtime.local.json has no config_root. Move your daily-brief.config.json and profiles/ to a folder outside the skill, then pass -ConfigRoot <that folder> -Update. The example config is not used on an initialized machine."
+}
+if (-not (Test-DailyBriefAbsolutePath $configCandidate)) {
+    Fail-Init "config_root must be an absolute path without placeholders, got '$configCandidate'."
+}
+$resolvedConfigRoot = Get-NormalizedDir $configCandidate
+if (Test-DailyBriefPathInside -Child $resolvedConfigRoot -Parent $skillRoot) {
+    Fail-Init "config_root '$resolvedConfigRoot' is inside the skill directory '$skillRoot'. Keep personal config outside the Git working tree."
+}
+$seedConfigPending = $false
+if (-not (Test-Path -LiteralPath (Join-Path $resolvedConfigRoot 'daily-brief.config.json') -PathType Leaf)) {
+    if ($null -ne $existing) {
+        Fail-Init "no daily-brief.config.json in config_root '$resolvedConfigRoot'. This machine is already initialized, so the config is not recreated: restore it from a backup or pass the right -ConfigRoot."
+    }
+    if (@(Get-ChildItem -LiteralPath $resolvedConfigRoot -Force -ErrorAction SilentlyContinue).Count -gt 0) {
+        Fail-Init "config_root '$resolvedConfigRoot' is not empty but has no daily-brief.config.json. Nothing was overwritten."
+    }
+    $configGuard = Test-DailyBriefWriteTarget -Path (Join-Path $resolvedConfigRoot 'daily-brief.config.json') -Roots $roots -Context $context
+    if (-not $configGuard.Allowed) { Fail-Init "refusing to write: $($configGuard.Reason)" }
+    $seedConfigPending = $true
+}
+Write-Output "  config_root: $resolvedConfigRoot [$configSource]"
+
 # --- email tool -----------------------------------------------------------------
 $existingTools = Get-ExistingProperty $existing 'tools'
 $existingEmailDeclared = ($null -ne $existingTools -and $existingTools -is [System.Management.Automation.PSCustomObject] -and $null -ne $existingTools.PSObject.Properties['email_command'])
@@ -251,6 +299,7 @@ $desired = [ordered]@{
     schema_version = $script:DailyBriefRuntimeSchemaVersion
     machine_id     = $resolvedMachineId
     data_root      = $resolvedDataRoot
+    config_root    = $resolvedConfigRoot
     tools          = [ordered]@{ email_command = $resolvedEmail }
     created_at     = $createdAt
     updated_at     = $now
@@ -259,18 +308,19 @@ $desired = [ordered]@{
 $needsWrite = $true
 if ($null -ne $existing) {
     $existingKeys = @($existing.PSObject.Properties.Name | Where-Object { -not $_.StartsWith('_') })
-    $allowedKeys = @('schema_version', 'machine_id', 'data_root', 'tools', 'created_at', 'updated_at')
+    $allowedKeys = @('schema_version', 'machine_id', 'data_root', 'config_root', 'tools', 'created_at', 'updated_at')
     $hasForeignKeys = @($existingKeys | Where-Object { $allowedKeys -notcontains $_ }).Count -gt 0
     $existingToolKeys = if ($null -ne $existingTools -and $existingTools -is [System.Management.Automation.PSCustomObject]) { @($existingTools.PSObject.Properties.Name | Where-Object { -not $_.StartsWith('_') }) } else { @() }
     $hasForeignToolKeys = @($existingToolKeys | Where-Object { $_ -ne 'email_command' }).Count -gt 0
     $existingDataRoot = [string](Get-ExistingProperty $existing 'data_root')
     $sameDataRoot = (-not [string]::IsNullOrWhiteSpace($existingDataRoot)) -and (Test-DailyBriefAbsolutePath $existingDataRoot) -and ((Get-NormalizedDir $existingDataRoot) -eq $resolvedDataRoot)
+    $sameConfigRoot = (Test-DailyBriefAbsolutePath $existingConfigRoot) -and ((Get-NormalizedDir $existingConfigRoot) -eq $resolvedConfigRoot)
     $sameEmail = $existingEmailDeclared -and ([string]$existingEmail -eq [string]$resolvedEmail)
 
     $needsWrite = -not (
         $existing.schema_version -eq $script:DailyBriefRuntimeSchemaVersion -and
         [string]$existing.machine_id -eq $resolvedMachineId -and
-        $sameDataRoot -and $sameEmail -and
+        $sameDataRoot -and $sameConfigRoot -and $sameEmail -and
         -not $hasForeignKeys -and -not $hasForeignToolKeys
     )
 
@@ -285,6 +335,7 @@ if ($needsWrite -and $null -ne $existing -and -not $Update.IsPresent) {
     if ($existing.schema_version -ne $script:DailyBriefRuntimeSchemaVersion) { $changes.Add("schema_version -> $($script:DailyBriefRuntimeSchemaVersion)") }
     if ([string]$existing.machine_id -ne $resolvedMachineId) { $changes.Add("machine_id '$($existing.machine_id)' -> '$resolvedMachineId'") }
     if (-not $sameDataRoot) { $changes.Add("data_root '$existingDataRoot' -> '$resolvedDataRoot'") }
+    if (-not $sameConfigRoot) { $changes.Add("config_root '$existingConfigRoot' -> '$resolvedConfigRoot'") }
     if (-not $sameEmail) { $changes.Add("tools.email_command '$existingEmail' -> '$resolvedEmail'") }
     if ($hasForeignKeys -or $hasForeignToolKeys) { $changes.Add("drop keys that are not allowed") }
     Fail-Init "existing runtime.local.json would change ($($changes -join '; ')). It is not rewritten without -Update; re-run with -Update to apply (a backup is kept next to it)."
@@ -293,6 +344,12 @@ if ($needsWrite -and $null -ne $existing -and -not $Update.IsPresent) {
 if ($createDataRootPending) {
     New-Item -ItemType Directory -Path $resolvedDataRoot -Force | Out-Null
     Write-Output "  created data_root: $resolvedDataRoot"
+}
+
+if ($seedConfigPending) {
+    New-Item -ItemType Directory -Path $resolvedConfigRoot -Force | Out-Null
+    Get-ChildItem -LiteralPath (Join-Path (Join-Path $skillRoot 'examples') 'config') | Copy-Item -Destination $resolvedConfigRoot -Recurse
+    Write-Output "  created config_root from examples/config: $resolvedConfigRoot"
 }
 
 $writeState = 'UNCHANGED'
@@ -359,7 +416,7 @@ if ($location.Overridden) {
 
 $runtime = $null
 try {
-    $runtime = Resolve-DailyBriefRuntime -Stage 'core'
+    $runtime = Resolve-DailyBriefRuntime -Stage 'core' -SkipConfigCheck
     Add-Check 'resolve (core stages)' 'PASS' 'collector / writer / supervisor / recovery / weekly / monthly / archive'
 }
 catch {
@@ -367,7 +424,7 @@ catch {
 }
 
 try {
-    $null = Resolve-DailyBriefRuntime -Stage 'sender'
+    $null = Resolve-DailyBriefRuntime -Stage 'sender' -SkipConfigCheck
     Add-Check 'resolve (sender stage)' 'PASS' 'email tool available'
     # send-if-ready renders the HTML with email-theme/render_email.py, using `python` and the markdown package.
     # No python at all also stops the email tool's own wrapper; a missing markdown package only loses the layout.
@@ -402,7 +459,13 @@ if ($null -ne $runtime) {
     foreach ($cfgFile in @($runtime.config.brief)) {
         try {
             $cfg = Get-Content -LiteralPath $cfgFile -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
-            Add-Check "config: $(Split-Path -Leaf $cfgFile)" 'PASS' "profile=$($cfg.profile.id) timezone=$($cfg.timezone)"
+            if (Test-DailyBriefExampleConfig $cfg) {
+                Add-Check "config: $(Split-Path -Leaf $cfgFile)" 'WARN' (Get-DailyBriefExampleConfigMessage $cfgFile)
+            }
+            else {
+                Assert-DailyBriefFormalConfig -ConfigRoot $runtime.config.root
+                Add-Check "config: $(Split-Path -Leaf $cfgFile)" 'PASS' "profile=$($cfg.profile.id) timezone=$($cfg.timezone)"
+            }
             try {
                 $null = [System.TimeZoneInfo]::FindSystemTimeZoneById([string]$cfg.validator_timezone_id)
                 Add-Check "timezone id: $(Split-Path -Leaf $cfgFile)" 'PASS' $cfg.validator_timezone_id
@@ -426,6 +489,7 @@ if ($null -ne $runtime) {
         'skill_root'              = $runtime.skill_root
         'data_root / output.root' = $runtime.output.root
         'output.archive_root'     = $runtime.output.archive_root
+        'config.root'             = $runtime.config.root
         'status.root'             = $runtime.status.root
         'evidence.root'           = $runtime.evidence.root
         'knowledge.root'          = $runtime.knowledge.root

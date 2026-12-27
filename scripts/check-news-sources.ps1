@@ -29,7 +29,7 @@
 .PARAMETER ConfigPath
   Default: the runtime's brief config.
 .PARAMETER CatalogPath
-  Default: news-source-catalog.json next to the brief config.
+  Default: the skill's config/news-source-catalog.json (public data).
 .PARAMETER HealthPath
   Default: <status root>/source-health.json.
 .PARAMETER NoWrite
@@ -74,7 +74,7 @@ try {
         if ([string]::IsNullOrWhiteSpace($ConfigPath)) { $ConfigPath = $runtime.config.brief }
         if ([string]::IsNullOrWhiteSpace($HealthPath)) { $HealthPath = Join-Path $runtime.status.root 'source-health.json' }
     }
-    if ([string]::IsNullOrWhiteSpace($CatalogPath)) { $CatalogPath = Join-Path (Split-Path -Parent $ConfigPath) 'news-source-catalog.json' }
+    if ([string]::IsNullOrWhiteSpace($CatalogPath)) { $CatalogPath = Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) 'config') 'news-source-catalog.json' }
     $config = Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
     $catalog = Get-Content -LiteralPath $CatalogPath -Raw -Encoding UTF8 | ConvertFrom-Json
 }

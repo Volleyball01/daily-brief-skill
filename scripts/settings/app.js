@@ -1905,14 +1905,13 @@ function renderEng() {
     info("info", "发送门禁", "格式校验（validator）通过" + (selfCheck ? "、运行的 Agent 完成发送前自检" : "") + "，才会发送邮件。");
   }
   if (h && !h.error) {
-    info("info", "保存与历史", "保存前先在副本上校验，写入失败会自动恢复到保存前的样子；不保留备份副本，以前的设置从 Git 历史找回。");
-    if (h.git) info("info", "Git 记录", "这个窗口保存只改文件，不会自动提交到 Git。" + (h.git.changedFiles ? "现在 config/ 有 " + h.git.changedFiles + " 个文件改过但还没提交；需要同步到其他电脑或留存历史时，可以让 Agent 帮你提交。" : "现在 config/ 没有未提交的改动。"));
+    info("info", "保存与历史", "保存前先在副本上校验，写入失败会自动恢复到保存前的样子。每次改动前的设置另存一份在配置文件夹旁边的“-backups”文件夹，保留最近 10 份。");
   }
 
   p.append(
     section("运行环境", "这台电脑能否运行 Daily Brief：正常 / 需要注意 / 无法确认 / 异常。", envCard),
     section("来源可用性", "新闻优先来源和天气固定来源能不能取到、是否在更新。每天采集前检查一次；失效的来源只是排到最后再试，不会跳过核实。", sourceHealthCard()),
-    section("运行与保存", "简报由谁运行、按什么门禁发送，以及这个窗口保存设置的方式和 Git 状态。", el("div", { class: "card" }, el("ul", { class: "checks" }, items))));
+    section("运行与保存", "简报由谁运行、按什么门禁发送，以及这个窗口保存设置的方式。", el("div", { class: "card" }, el("ul", { class: "checks" }, items))));
 }
 
 // ---------------------------------------------------------------
@@ -2273,8 +2272,8 @@ function onNewProfile() {
 function onDeleteProfile(pr) {
   if (actionsBlocked() || needsCleanDraft()) return;
   openDialog(el("h2", null, "删除「" + pr.name + "」？"),
-    el("p", null, "这个环境的配置（时区 " + (pr.timezone || "—") + "、天气 " + (pr.areas.join("、") || "—") + "）会从 config/profiles/" + pr.id + "/ 删除。正在使用的环境不受影响。"),
-    el("p", { class: "small-print" }, "不保留备份；需要找回时可以从 Git 历史恢复。"),
+    el("p", null, "这个环境的配置（时区 " + (pr.timezone || "—") + "、天气 " + (pr.areas.join("、") || "—") + "）会从 profiles/" + pr.id + "/ 删除。正在使用的环境不受影响。"),
+    el("p", { class: "small-print" }, "删除前会自动备份；需要找回时，从配置文件夹旁边的“-backups”文件夹里复制回来。"),
     actions(el("button", { class: "btn ghost", type: "button", onclick: closeDialog }, "取消"),
       el("button", { class: "btn danger", type: "button", id: "env-delete-confirm", onclick: () => doProfileChange("delete", { id: pr.id }, "正在删除「" + pr.name + "」…", "已删除「" + pr.name + "」") }, "删除")));
 }

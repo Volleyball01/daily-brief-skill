@@ -40,7 +40,7 @@
   Optional yyyy-MM-dd. Default: today in the config timezone.
 
 .PARAMETER ConfigPath
-  Optional. Default: the skill's config/daily-brief.config.json.
+  Optional. Default: <config_root>/daily-brief.config.json (runtime.local.json).
 
 .PARAMETER OutFile
   Optional. Write the JSON (UTF-8, no BOM) to this new file instead of

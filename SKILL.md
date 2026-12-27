@@ -13,11 +13,14 @@ better than quota filling. Read the routed execution prompt, not every document.
 
 ## Config Authority
 
-`config/daily-brief.config.json` is the sole canonical preference/run config.
-`config/profiles/<id>/daily-brief.config.json` contains complete Profile snapshots.
+`<config_root>/daily-brief.config.json` is the sole canonical preference/run config.
+`<config_root>/profiles/<id>/daily-brief.config.json` contains complete Profile snapshots.
+`config_root` is personal, outside this repository, and set in `runtime.local.json`.
+`examples/config` only seeds a new machine: formal runs refuse it, and never
+fall back to it when the personal config is missing, damaged or invalid.
 `scripts/settings/config-rules.json` registers preferences and shared/profile
 boundaries; prompts name keys, never establish competing values. Settings writes
-all applicable copies after validation (rollback on failure, no backup copies). See [config and Settings](docs/config-settings-v2.md).
+all applicable copies after validation (rollback on failure, previous versions in `<config_root>-backups`). See [config and Settings](docs/config-settings-v2.md).
 Profiles change location/timezone, not machine paths. A switch replaces canonical
 with its snapshot; run one at a time, outside `schedule.collector` through the
 whole `schedule.recovery` minute. Do not edit config/templates during a run.

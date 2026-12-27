@@ -108,7 +108,7 @@ function rules(ctx, extra) {
     "## 必须遵守",
     "- 命令中的 <skill_root> 必须先替换为已核实的仓库绝对路径；不执行未替换的占位符，不以平台 cwd 代替。",
     "- 先读 SKILL.md、docs/deployment-modes.md、docs/portable-runtime-and-deployment.md，以仓库里的契约为准；文档和实际情况不一致时先告诉我，不要自行改文档。",
-    "- 用户偏好只改唯一 config/daily-brief.config.json（按 scripts/settings/config-rules.json 的 preferences 登记）及全部 config/profiles/*/ 快照；不重建独立运行配置，不改 config schema、Profile、状态 / 证据格式和工作流语义。",
+    "- 用户偏好只改唯一的 <config_root>/daily-brief.config.json（config_root 见 runtime.local.json；按 scripts/settings/config-rules.json 的 preferences 登记）及全部 <config_root>/profiles/*/ 快照；不重建独立运行配置，不改 config schema、Profile、状态 / 证据格式和工作流语义。",
     "- 共享文件不写机器路径；数据/工具路径只由 machine-local runtime（默认 ~/.daily-brief/runtime.local.json）和 resolver 决定。平台任务中的 skill 入口绝对路径仅用于 bootstrap，不是 runtime/data path authority。任何地方都不保存密码、令牌等密钥。",
     "- 不要在每日运行时段 " + runWindow(ctx) + " 内修改配置、迁移或改定时任务。",
     "- 发送真实邮件、新建 / 修改 / 删除定时任务、删除文件之前，先说明具体变更；已有授权覆盖时直接执行，否则等我确认。"
@@ -140,7 +140,7 @@ function settingsRequest(ctx, wish) {
     "",
     "## 请这样做",
     "1. 设置窗口里已经能直接改的项：新闻条数与时效、新闻搜索词（三语发现和补充查询）、深度阅读的关注主题（Topic Library）与推荐优先顺序、备用发现查询（通用 fallback）、当前环境的名称和时区、天气地点与固定来源（可测试）、天气搜索词和附近地名、新建和删除环境、「定期回顾」页的回顾与归档开关、触发方式（自动运行 / 提醒我）与时刻。先指出窗口里的位置；工程参数等窗口里没有的再由你协助修改。",
-    "2. 说明会改哪些键、有什么影响，我确认后再改。天气地点等 Profile 字段只改当前环境（canonical + 当前 config/profiles/<id>/ 快照）。",
+    "2. 说明会改哪些键、有什么影响，我确认后再改。天气地点等 Profile 字段只改当前环境（canonical + 当前 profiles/<id>/ 快照）。",
     "3. 改完运行 pwsh -NoProfile -File \"<skill_root>/tests/test-config-authority.ps1\"。",
     rules(ctx)
   ]);

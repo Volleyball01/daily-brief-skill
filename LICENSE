@@ -1,0 +1,126 @@
+有限个人使用许可 1.0
+Limited Personal Use License 1.0
+
+Copyright (c) 2026 Volleyball01
+保留所有未明确授予的权利。All rights not expressly granted are reserved.
+
+本项目公开源码，但不是开源软件。
+This project is source-available. It is not open source software.
+
+【中文】
+
+1. 定义
+“本项目”指本仓库中由作者享有权利的代码、文档和素材。
+“个人非商业使用”指自然人为自己的学习、研究或日常生活使用，
+不以获利为目的，也不为企业或其他组织的业务使用。
+学生将本项目用于自己的学业，属于个人非商业使用。
+
+2. 允许的使用
+在遵守本许可的前提下，作者授予你一项免费、非独占、不可转让、
+不可再许可的权利，你可以：
+(a) 阅读源码，用于学习和研究；
+(b) 为个人非商业使用而下载、安装、运行和复制本项目；
+(c) 为自己的个人非商业使用而修改和扩展本项目；
+(d) 分享原始 GitHub 项目的链接；
+(e) 仅为向本项目提交改进，在 GitHub 的 fork 中公开你的修改并提交
+    Pull Request。
+
+3. 未经许可不得进行的使用
+除第 2(a) 条、第 2(e) 条和第 5 条另有规定外，未经作者事先书面许可，你不得：
+(a) 重新分发、转载、发布本项目的原版或修改版，或将其向他人打包发行，
+    包括免费提供；为个人自用在本地打包不受此限；
+(b) 将本项目的代码集成到对外发布的软件或服务中；
+(c) 将本项目用于商业用途、收费服务或商业化部署；
+(d) 将本项目用于企业内部业务或其他组织用途；
+(e) 删除或篡改版权声明或本许可。
+
+4. 保留声明
+你制作的所有副本和修改版本，都必须保留原始版权声明和本许可全文。
+
+5. 法律、平台与第三方权利
+本许可不限制适用法律赋予你的、不能通过许可排除的权利，也不限制
+GitHub 服务条款已经赋予用户的权利，包括通过 GitHub 的功能查看和
+复刻（fork）公开仓库。除此以外，不因此授予其他权利。
+第三方依赖和素材适用其各自的许可，本许可不改变这些许可。
+
+6. 终止
+如果你违反本许可，本许可授予你的权利自动终止。你应停止使用本项目，
+并删除你控制的副本；法律或 GitHub 服务条款另行允许的除外。
+
+7. 免责声明与责任限制
+本项目按“现状”提供，不附带任何明示或默示的保证，包括适销性、
+特定用途适用性和不侵权的保证。在适用法律允许的最大范围内，作者不对
+因使用或无法使用本项目造成的任何损失负责，包括数据丢失。
+作者不承诺持续维护、更新或提供技术支持。
+
+8. 其他授权与语言
+需要本许可以外的授权，请先联系作者并取得书面许可。
+你向本项目提交贡献时，仍保留自己的版权，并授予作者一项免费、永久、
+不可撤销、全球范围的非独占权利，可以使用、修改、发布该贡献，
+并以本许可或其他许可再授权。你应确保自己有权提交该贡献。
+作者可以为以后的版本采用不同的许可。
+中英文版本不一致时，以中文版本为准。
+
+【English】
+
+1. Definitions
+"Project" means the code, documentation and assets in this repository in which
+the author holds rights. "Personal Noncommercial Use" means use by a natural
+person for their own study, research or daily life, not for profit and not for
+the operations of a company or other organization. A student's use of the
+Project for their own studies is Personal Noncommercial Use.
+
+2. Permitted Use
+Subject to this license, the author grants you a free, non-exclusive,
+non-transferable and non-sublicensable right to:
+(a) read the source code for study and research;
+(b) download, install, run and copy the Project for Personal Noncommercial Use;
+(c) modify and extend the Project for your own Personal Noncommercial Use;
+(d) share links to the original GitHub project; and
+(e) solely to submit improvements to the Project, publish your modifications in
+    a GitHub fork and open a pull request.
+
+3. Uses That Require Permission
+Except as stated in Sections 2(a), 2(e) and 5, without the author's prior
+written permission you may not:
+(a) redistribute, repost or publish the original or a modified version of the
+    Project, or package it for distribution to others, even free of charge;
+    packaging it locally for your own personal use is not restricted;
+(b) incorporate the Project's code into software or services released externally;
+(c) use the Project commercially, in a paid service or in a commercial deployment;
+(d) use the Project for a company's internal business or for any other
+    organizational purpose; or
+(e) remove or alter the copyright notice or this license.
+
+4. Notices
+Every copy and modified version you make must retain the original copyright
+notice and the full text of this license.
+
+5. Law, Platform and Third-Party Rights
+This license does not limit rights that applicable law gives you and that cannot
+be excluded by a license, or rights already granted to users by the GitHub Terms
+of Service, including viewing and forking public repositories through GitHub's
+functionality. No further rights are granted by this section. Third-party
+dependencies and assets remain under their own licenses.
+
+6. Termination
+If you breach this license, the rights it grants you end automatically. You must
+stop using the Project and delete the copies you control, except as applicable
+law or the GitHub Terms of Service otherwise allow.
+
+7. Disclaimer and Limitation of Liability
+The Project is provided "as is", without warranty of any kind, express or
+implied, including warranties of merchantability, fitness for a particular
+purpose and noninfringement. To the maximum extent permitted by applicable law,
+the author is not liable for any loss arising from the use of or inability to
+use the Project, including loss of data. The author makes no commitment to
+maintain, update or support the Project.
+
+8. Other Permissions and Language
+For any permission beyond this license, contact the author and obtain written
+permission first. When you submit a contribution to the Project, you keep your
+copyright and grant the author a free, perpetual, irrevocable, worldwide and
+non-exclusive right to use, modify and publish it, and to sublicense it under
+this license or other terms. You must have the right to submit it.
+The author may release future versions under different terms.
+If the Chinese and English versions differ, the Chinese version prevails.

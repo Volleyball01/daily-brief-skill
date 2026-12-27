@@ -6,8 +6,8 @@
 .DESCRIPTION
   Started by "Daily Brief 设置.cmd" in the skill root. Listens on 127.0.0.1
   only (random port), serves the settings UI from scripts/settings/ and opens
-  it as a Chrome (or Edge) app window, already bound to this skill's config/
-  folder. Exits by itself shortly after the window is closed.
+  it as a Chrome (or Edge) app window, bound to the personal config folder
+  (config_root in runtime.local.json; "config/" below means that folder). Exits by itself shortly after the window is closed.
 
   Every write goes through the same safety chain:
     1. external-change guard: the SHA-256 of every config file must still
@@ -16,20 +16,23 @@
        scripts/validate-config.ps1 (rules + canonical/snapshot consistency);
     3. files are written, read back byte-for-byte and the real config/ is
        validated again; any failure puts every file back from the original
-       bytes held in memory. No backup copy is kept; Git is the history.
+       bytes held in memory.
+  Before each change the previous config is copied to
+  <config_root>-backups/<time>/ (newest 10 kept): the folder is outside Git,
+  so this is its only history.
   Profile switching is delegated to scripts/switch-profile.ps1 (its own
   validate / replace / verify / rollback; its temporary copy is removed
   after the switch), after a pre-check that
   the canonicals still match their snapshot so a switch cannot drop edits.
   Creating or deleting an environment (config/profiles/<id>/) uses the same
   guards, validates a staged copy of config/, applies the change, validates
-  again and undoes it on failure; no backup copy is kept (Git is the record).
+  again and undoes it on failure.
   Two read-only helpers reach the network: the weather source 测试 button
   (fixed hosts only, lib/weather-sources.ps1) and the news source check
   (scripts/check-news-sources.ps1 -NoWrite). The stored source results in
   <status>/source-health.json are only read.
 
-  Nothing outside config/ is written, except the window's own machine-local
+  Nothing else outside config/ is written, except the window's own machine-local
   preferences (browser, where it opens, last position) in
   <user home>/.daily-brief/settings-window.json (scripts/lib/settings-window.ps1);
   they never go through the config safety chain. output/, status/, evidence/,
@@ -137,7 +140,7 @@ function Show-Fatal {
 }
 
 try {
-    if ([string]::IsNullOrWhiteSpace($ConfigRoot)) { $ConfigRoot = Join-Path $RepoRoot "config" }
+    if ([string]::IsNullOrWhiteSpace($ConfigRoot)) { $ConfigRoot = Get-DailyBriefConfigRoot }
     if (-not (Test-Path -LiteralPath $ConfigRoot -PathType Container)) { throw "找不到配置文件夹：$ConfigRoot" }
     $ConfigRoot = (Resolve-Path -LiteralPath $ConfigRoot).Path
     $Rules = [IO.File]::ReadAllText((Join-Path $SettingsDir "config-rules.json"), $Utf8NoBom) | ConvertFrom-Json -AsHashtable
@@ -298,7 +301,7 @@ function Get-Health {
         # What scripts/resolve-runtime.ps1 -Stage <stage> does, in this
         # process: exit 0, or exit 2 with a RUNTIME_CONFIG_ERROR line.
         $out = @(); $code = 0
-        try { $null = Resolve-DailyBriefRuntime -Stage $stage }
+        try { $null = Resolve-DailyBriefRuntime -Stage $stage -SkipConfigCheck }
         catch {
             $m = $_.Exception.Message
             if ($m -notmatch '^RUNTIME_CONFIG_ERROR') { $m = "RUNTIME_CONFIG_ERROR: $m" }
@@ -313,13 +316,7 @@ function Get-Health {
         $runtime[$stage] = [ordered]@{ ok = ($code -eq 0); status = $status; message = $message }
     }
 
-    $git = $null
-    if (Get-Command git -ErrorAction SilentlyContinue) {
-        $lines = @(& git -C $ConfigRoot status --porcelain -- . 2>$null)
-        if ($LASTEXITCODE -eq 0) { $git = [ordered]@{ changedFiles = @($lines | Where-Object { $_ }).Count } }
-    }
-
-    return (New-Result 200 ([ordered]@{ ok = $true; config = $config; runtime = $runtime; git = $git }))
+    return (New-Result 200 ([ordered]@{ ok = $true; config = $config; runtime = $runtime }))
 }
 
 # Structured Environment Doctor report (scripts/doctor.ps1, schema
@@ -337,6 +334,26 @@ function Get-Doctor {
         return (New-Result 500 ([ordered]@{ ok = $false; code = "doctor_failed"; message = "环境检查没有完成：DOCTOR_FAILED: $($_.Exception.Message)" }))
     }
     return (New-Result 200 ([ordered]@{ ok = $true; report = $report }))
+}
+
+# Copy of the config before a change, in <config_root>-backups/<time>/. Returns
+# $null, or the refusal to send when the copy could not be made.
+function Save-ConfigBackup {
+    $root = "$ConfigRoot-backups"
+    try {
+        $dir = Join-Path $root ([DateTime]::Now.ToString("yyyyMMdd-HHmmss-fff"))
+        foreach ($rel in Get-ConfigFileList) {
+            $dst = Get-FullPath $dir $rel
+            New-Item -ItemType Directory -Path (Split-Path -Parent $dst) -Force | Out-Null
+            Copy-Item -LiteralPath (Get-FullPath $ConfigRoot $rel) -Destination $dst -ErrorAction Stop
+        }
+        Get-ChildItem -LiteralPath $root -Directory | Where-Object { $_.Name -match '^\d{8}-\d{6}-\d{3}$' } | Sort-Object Name -Descending |
+            Select-Object -Skip 10 | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    catch {
+        return (New-Result 500 ([ordered]@{ ok = $false; code = "backup_failed"; message = "没有改动任何设置：改动前的备份没有写成功。原因：$($_.Exception.Message)" }))
+    }
+    return $null
 }
 
 function Invoke-Save {
@@ -385,11 +402,11 @@ function Invoke-Save {
     }
 
     # 2. Write, read back, validate. The original bytes are kept in memory
-    # only: on any failure every written file is put back from them. No
-    # backup copy is kept (Git is the history).
+    # too: on any failure every written file is put back from them.
     $oldBytes = @{}
     foreach ($rel in $writes.Keys) { $oldBytes[$rel] = [IO.File]::ReadAllBytes((Get-FullPath $ConfigRoot $rel)) }
     $written = [System.Collections.Generic.List[string]]::new()
+    $backupProblem = Save-ConfigBackup; if ($backupProblem) { return $backupProblem }
     try {
         foreach ($rel in $writes.Keys) {
             $target = Get-FullPath $ConfigRoot $rel
@@ -415,7 +432,7 @@ function Invoke-Save {
             }
             catch { $restored = $false }
         }
-        $msg = if ($restored) { "保存失败，已自动恢复到保存前的状态。原因：$reason" } else { "保存失败，且自动恢复不完整。请让 Agent 用 Git 恢复 config/。原因：$reason" }
+        $msg = if ($restored) { "保存失败，已自动恢复到保存前的状态。原因：$reason" } else { "保存失败，且自动恢复不完整。请从备份恢复配置文件夹。原因：$reason" }
         return (New-Result 500 ([ordered]@{ ok = $false; code = $(if ($restored) { "rolled_back" } else { "rollback_failed" }); message = $msg }))
     }
     return (New-Result 200 ([ordered]@{ ok = $true; files = @($writes.Keys) }))
@@ -442,6 +459,7 @@ function Invoke-Switch {
     $active = [string](Get-ActiveSettings).profile.id
     if ($active -eq $target) { return (New-Result 200 ([ordered]@{ ok = $true; profile = $target; unchanged = $true })) }
 
+    $backupProblem = Save-ConfigBackup; if ($backupProblem) { return $backupProblem }
     $out = @(& pwsh -NoProfile -File $Switcher -Profile $target -ConfigRoot $ConfigRoot -ProfileRoot $ProfilesRoot 2>&1 | ForEach-Object { [string]$_ })
     $code = $LASTEXITCODE
     $post = Invoke-Validator $ConfigRoot
@@ -480,8 +498,7 @@ function Get-ProfileDirs {
 # Same guards as a save (run window, external changes: files and the list of
 # environment folders), then: staged copy of config/ with the change must pass
 # validate-config, the change is applied, config/ is validated again and the
-# change is undone on any failure. Git history is the record; no backup copy
-# is kept.
+# change is undone on any failure.
 function Invoke-ProfileChange {
     param($Req, [string]$Op)
     $id = [string]$Req.id
@@ -534,6 +551,7 @@ function Invoke-ProfileChange {
     if (-not $staged.ok) { return (New-Result 422 ([ordered]@{ ok = $false; code = "invalid"; message = "改动后的配置没有通过校验，已停止，磁盘上没有任何变化。"; issues = $staged.issues })) }
 
     # 2. Apply, validate, undo on failure.
+    $backupProblem = Save-ConfigBackup; if ($backupProblem) { return $backupProblem }
     $hold = Join-Path $ProfilesRoot (".removing-$id-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
     try {
         if ($Op -eq "create") {
@@ -559,7 +577,7 @@ function Invoke-ProfileChange {
         }
         catch { $undone = $false }
         if ($undone -and -not (Invoke-Validator $ConfigRoot).ok) { $undone = $false }
-        $msg = if ($undone) { "没有完成，已撤销改动。原因：$reason" } else { "没有完成，且撤销不完整，请让 Agent 用 Git 恢复 config/profiles/。原因：$reason" }
+        $msg = if ($undone) { "没有完成，已撤销改动。原因：$reason" } else { "没有完成，且撤销不完整，请从备份恢复配置文件夹里的 profiles/。原因：$reason" }
         return (New-Result 500 ([ordered]@{ ok = $false; code = $(if ($undone) { "rolled_back" } else { "rollback_failed" }); message = $msg }))
     }
     return (New-Result 200 ([ordered]@{ ok = $true; op = $Op; id = $id }))
@@ -575,7 +593,7 @@ function ConvertTo-IsoText($Value) { if ($Value -is [datetime]) { return $Value.
 # <status>/source-health.json (news and weather sources). Read-only.
 function Get-SourceHealth {
     $path = $null
-    try { $path = Join-Path (Resolve-DailyBriefRuntime -Stage collector).status.root 'source-health.json' }
+    try { $path = Join-Path (Resolve-DailyBriefRuntime -Stage collector -SkipConfigCheck).status.root 'source-health.json' }
     catch { return (New-Result 200 ([ordered]@{ ok = $true; available = $false; message = "看不到本机运行配置，读不到每天运行时记录的结果。可以点「立即检查」。" })) }
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return (New-Result 200 ([ordered]@{ ok = $true; available = $false; message = "还没有记录：每天采集开始前会检查一次。" })) }
     try { $h = [IO.File]::ReadAllText($path, $Utf8NoBom) | ConvertFrom-Json -AsHashtable }

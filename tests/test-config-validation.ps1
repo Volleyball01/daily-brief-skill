@@ -13,6 +13,7 @@ param()
 #   - the caller's $LASTEXITCODE and console encoding survive.
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "lib/test-config.ps1")
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $validator = Join-Path $repoRoot "scripts/validate-config.ps1"
@@ -28,7 +29,7 @@ function New-Workspace {
     param([string]$Name)
     $dir = Join-Path $tempRoot $Name
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
-    Copy-Item -Path (Join-Path $repoRoot "config/*") -Destination $dir -Recurse -Force
+    $null = New-TestConfigRoot $dir
     $backup = Join-Path $dir ".backup"
     if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Recurse -Force }
     return $dir

@@ -25,13 +25,14 @@ param(
 # real data / config is touched.
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "lib/test-config.ps1")
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 $pwshPath = (Get-Process -Id $PID).Path
 $rules = [IO.File]::ReadAllText((Join-Path $repoRoot "scripts/settings/config-rules.json"), $utf8NoBom) | ConvertFrom-Json -AsHashtable
 $canonicalNames = @($rules.files.Keys | Sort-Object)
-$profileIds = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot "config/profiles") -Directory | Where-Object { -not $_.Name.StartsWith(".") } | Sort-Object Name | ForEach-Object Name)
+$profileIds = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot "examples/config/profiles") -Directory | Where-Object { -not $_.Name.StartsWith(".") } | Sort-Object Name | ForEach-Object Name)
 
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) "daily-brief-config-authority-$PID"
 if (Test-Path -LiteralPath $tempRoot) { Remove-Item -LiteralPath $tempRoot -Recurse -Force }
@@ -56,7 +57,7 @@ function Get-At {
 function Get-Files { param($Item) if ($Item.Contains("files")) { return @($Item.files) } return @($rules.preferences.default_files) }
 
 $items = @($rules.preferences.items)
-$brief = Read-Json (Join-Path $repoRoot "config/daily-brief.config.json")
+$brief = Read-Json (Join-Path $repoRoot "examples/config/daily-brief.config.json")
 
 try {
     # ===================================================================
@@ -69,7 +70,7 @@ try {
         $values = @{}
         foreach ($name in (Get-Files $item)) {
             Assert-True ($canonicalNames -contains $name) "preference $($item.id) lists unknown file $name"
-            foreach ($rel in @("config/$name") + @($profileIds | ForEach-Object { "config/profiles/$_/$name" })) {
+            foreach ($rel in @("examples/config/$name") + @($profileIds | ForEach-Object { "examples/config/profiles/$_/$name" })) {
                 $v = Get-At (Read-Json (Join-Path $repoRoot $rel)) $item.id
                 # A registered default (Issue #45 recap triggers) lets the key be absent.
                 $hasDefault = $item.Contains('default')
@@ -81,8 +82,8 @@ try {
         Assert-True (@($values.Values | Sort-Object -Unique).Count -le 1) "preference $($item.id) has more than one value across files/snapshots: $(($values.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join '; ')"
         foreach ($c in @($item.consumers)) { Assert-True (Test-Path -LiteralPath (Join-Path $repoRoot $c) -PathType Leaf) "preference $($item.id): consumer $c does not exist" }
     }
-    $r = & $pwshPath -NoProfile -File (Join-Path $repoRoot "scripts/validate-config.ps1") 2>&1
-    Assert-True ($LASTEXITCODE -eq 0) "repository config must validate: $($r -join ' ')"
+    $r = & $pwshPath -NoProfile -File (Join-Path $repoRoot "scripts/validate-config.ps1") -ConfigRoot (Join-Path $repoRoot "examples/config") 2>&1
+    Assert-True ($LASTEXITCODE -eq 0) "the shipped example config must validate: $($r -join ' ')"
 
     # ===================================================================
     Write-Output "[2] every consumer reads the key it is registered for"
@@ -110,7 +111,7 @@ try {
     # 3a. "<key>=<value>" / "<key> (<value>)" for every numeric preference.
     foreach ($item in $items) {
         $v = (Get-At $brief $item.id)
-        if (-not $v.Exists) { $v = Get-At (Read-Json (Join-Path $repoRoot "config/daily-brief.config.json")) $item.id }
+        if (-not $v.Exists) { $v = Get-At (Read-Json (Join-Path $repoRoot "examples/config/daily-brief.config.json")) $item.id }
         if ($v.Value -isnot [long] -and $v.Value -isnot [int] -and $v.Value -isnot [double]) { continue }
         $leaf = [regex]::Escape(@($item.id -split '\.')[-1])
         $val = [regex]::Escape([string]$v.Value)
@@ -154,11 +155,11 @@ try {
 
     # ===================================================================
     Write-Output "[4] valid ranges: in-range changes accepted, out-of-range rejected"
-    function New-ConfigWorkspace { param([string]$Name) $d = Join-Path $tempRoot $Name; Copy-Item -LiteralPath (Join-Path $repoRoot "config") -Destination $d -Recurse; return $d }
+    function New-ConfigWorkspace { param([string]$Name) $d = Join-Path $tempRoot $Name; $null = New-TestConfigRoot $d; return $d }
     function Set-Everywhere {
         param([string]$Ws, [string]$Old, [string]$New, [string[]]$Files = $canonicalNames)
         foreach ($name in $Files) {
-            foreach ($p in @((Join-Path $Ws $name)) + @($profileIds | ForEach-Object { Join-Path (Join-Path (Join-Path $Ws "profiles") $_) $name })) {
+            foreach ($p in @((Join-Path $Ws $name)) + @($profileIds | ForEach-Object { Join-Path (Join-Path (Join-Path $Ws "profiles") $_.Replace("example-", "test-")) $name })) {
                 $txt = [IO.File]::ReadAllText($p, $utf8NoBom)
                 $idx = $txt.IndexOf($Old)
                 Assert-True ($idx -ge 0) "fixture anchor '$Old' missing in $p"
@@ -179,7 +180,7 @@ try {
     Assert-True ($r.Code -eq 1 -and $r.Text -match 'news-count-order-max') "count_target above count_max must be rejected: $($r.Text)"
     $ws = New-ConfigWorkspace "dr-off"
     foreach ($name in $canonicalNames) {
-        foreach ($p in @((Join-Path $ws $name)) + @($profileIds | ForEach-Object { Join-Path (Join-Path (Join-Path $ws "profiles") $_) $name })) {
+        foreach ($p in @((Join-Path $ws $name)) + @($profileIds | ForEach-Object { Join-Path (Join-Path (Join-Path $ws "profiles") $_.Replace("example-", "test-")) $name })) {
             $txt = [IO.File]::ReadAllText($p, $utf8NoBom)
             $txt = [regex]::Replace($txt, '("deep_reading":\s*\{\s*"enabled":\s*)true', '${1}false', 1)
             [IO.File]::WriteAllText($p, $txt, $utf8NoBom)
@@ -208,7 +209,7 @@ try {
     $env:TMP = $scratchTmp; $env:TEMP = $scratchTmp
     function Get-RenderLeftovers { return @(Get-ChildItem -LiteralPath $scratchTmp -Force -ErrorAction SilentlyContinue).Count }
     $runtimeFile = Join-Path $tempRoot "runtime.local.json"
-    [IO.File]::WriteAllText($runtimeFile, ([ordered]@{ schema_version = 1; machine_id = "authority-test"; data_root = $data; tools = [ordered]@{ email_command = $mailTool } } | ConvertTo-Json -Depth 4), $utf8NoBom)
+    [IO.File]::WriteAllText($runtimeFile, ([ordered]@{ schema_version = 1; machine_id = "authority-test"; data_root = $data; config_root = (New-TestConfigRoot "$data-config"); tools = [ordered]@{ email_command = $mailTool } } | ConvertTo-Json -Depth 4), $utf8NoBom)
     $env:DAILY_BRIEF_RUNTIME_CONFIG = $runtimeFile
     # Stand-in for email-theme/render_email.py (no network): logs its
     # arguments, writes the HTML, and a cover when --cover-file is given.
@@ -282,7 +283,8 @@ out.write_text('<html><img src="cid:daily-brief-cover"></html>', encoding='utf-8
     }
     function New-ScratchBriefConfig {
         param([bool]$AutoSend = $true, [bool]$Recovery = $true, [string]$Subject = "")
-        $c = Read-Json (Join-Path $repoRoot "config/daily-brief.config.json")
+        $c = Read-Json (Join-Path $repoRoot "examples/config/daily-brief.config.json")
+        $c.profile.id = "test-osaka"  # the example id itself is refused
         $c.send_if_ready.enabled = $AutoSend
         $c.recovery.enabled = $Recovery
         if ($Subject) { $c.email.subject_format = $Subject }

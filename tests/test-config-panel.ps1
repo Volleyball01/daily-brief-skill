@@ -11,6 +11,7 @@ param()
 # the browser engine by tests/test-settings-engine.ps1.
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "lib/test-config.ps1")
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $validator = Join-Path $repoRoot "scripts/validate-config.ps1"
@@ -42,7 +43,7 @@ function New-Workspace {
     param([string]$Name)
     $dir = Join-Path $tempRoot $Name
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
-    Copy-Item -Path (Join-Path $repoRoot "config/*") -Destination $dir -Recurse -Force
+    $null = New-TestConfigRoot $dir
     return $dir
 }
 
@@ -121,12 +122,12 @@ try {
 
 
     # ---------------------------------------------------------------
-    # Real repository config passes
+    # The shipped example config passes
     # ---------------------------------------------------------------
-    $r = Invoke-Validator @() -Child
-    Assert-True ($r.ExitCode -eq 0 -and $r.Output -match "CONFIG_VALIDATION: PASS") "repository config/ must pass. Output:`n$($r.Output)"
+    $r = Invoke-Validator @("-ConfigRoot", (Join-Path $repoRoot "examples/config")) -Child
+    Assert-True ($r.ExitCode -eq 0 -and $r.Output -match "CONFIG_VALIDATION: PASS") "examples/config must pass. Output:`n$($r.Output)"
     foreach ($name in @($brief)) {
-        $r = Invoke-Validator @("-ConfigPath", (Join-Path $repoRoot "config/$name"))
+        $r = Invoke-Validator @("-ConfigPath", (Join-Path $repoRoot "examples/config/$name"))
         Assert-True ($r.ExitCode -eq 0) "single-file mode must pass for config/$name. Output:`n$($r.Output)"
     }
     Write-Output "PASS: repository config"

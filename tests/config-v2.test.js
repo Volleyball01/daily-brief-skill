@@ -5,14 +5,14 @@ const { createConfigEngine } = require("../scripts/settings/engine.js");
 const H = require("../scripts/settings/handoff.js");
 const rules = JSON.parse(fs.readFileSync(path.join(repo, "scripts/settings/config-rules.json"), "utf8"));
 const E = createConfigEngine(rules), name = "daily-brief.config.json";
-const read = rel => { const text = fs.readFileSync(path.join(repo, "config", rel), "utf8"); return { text, value: JSON.parse(text) }; };
-const profiles = fs.readdirSync(path.join(repo, "config/profiles")).filter(x => !x.startsWith("."));
+const read = rel => { const text = fs.readFileSync(path.join(repo, "examples/config", rel), "utf8"); return { text, value: JSON.parse(text) }; };
+const profiles = fs.readdirSync(path.join(repo, "examples/config/profiles")).filter(x => !x.startsWith("."));
 const ws = { files: { [name]: { canonical: read(name), snapshots: Object.fromEntries(profiles.map(id => [id, read("profiles/" + id + "/" + name)])) } } };
 const original = ws.files[name].canonical.value;
 const errors = c => E.validateConfig(c, name).filter(x => x.severity === "error");
 assert.equal(Object.keys(rules.files).length, 1);
 assert(!fs.existsSync(path.join(repo, "config/daily-runtime.config.json")));
-for (const id of profiles) assert.deepEqual(fs.readdirSync(path.join(repo, "config/profiles", id)), [name]);
+for (const id of profiles) assert.deepEqual(fs.readdirSync(path.join(repo, "examples/config/profiles", id)), [name]);
 const cases = [
   ["missing-recap", c => { delete c.recap; }, false, "recap-object"],
   ["missing-monthly", c => { delete c.recap.monthly; }, false, "recap.monthly-object"],

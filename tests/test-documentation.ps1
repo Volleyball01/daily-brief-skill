@@ -41,7 +41,7 @@ foreach ($relative in $files) {
     }
     # Literal paths in current docs/prompts: root-relative contract references,
     # not runtime-derived paths, schema examples or historical records.
-    if ($relative -like '设计参考/*' -or $relative -like 'issues/*' -or $relative -eq 'run-reports/SKILL.md') { continue }
+    if ($relative -like 'issues/*') { continue }
     foreach ($m in [regex]::Matches($text, '`((?:docs|prompt|scripts|config|templates|examples|tests)/[^`<>*\r\n]+\.(?:md|ps1|json|jsonl|js|html|css))`')) {
         $references++
         if (-not (Test-Path -LiteralPath (Join-Path $repo $m.Groups[1].Value))) {
@@ -78,7 +78,7 @@ else {
     }
 }
 foreach ($relative in $files) {
-    if ($relative -eq 'docs/deployment-modes.md' -or $relative -like '设计参考/*' -or $relative -like 'run-reports/*') { continue }
+    if ($relative -eq 'docs/deployment-modes.md') { continue }
     $full = Join-Path $repo $relative
     if ((Test-Path -LiteralPath $full -PathType Leaf) -and $relative -like '*.md' -and
         [IO.File]::ReadAllText($full).Contains('执行 Daily Brief <任务名>。')) {
@@ -106,7 +106,7 @@ if ($commands -lt 12 -or -not $getting.Contains('resolve-runtime.ps1" -Stage rem
 # assert that it is rejected. None is an active file consumer.
 $removed = @(& git -C $repo -c core.quotepath=off diff main --name-only --diff-filter=D)
 foreach ($relative in $files) {
-    if ($relative -like '设计参考/*' -or $relative -like 'issues/*' -or $relative -like 'run-reports/*') { continue }
+    if ($relative -like 'issues/*') { continue }
     $full = Join-Path $repo $relative
     if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { continue }
     $text = [IO.File]::ReadAllText($full)

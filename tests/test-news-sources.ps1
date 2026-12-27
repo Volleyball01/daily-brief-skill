@@ -60,7 +60,7 @@ try {
 
     $env:DAILY_BRIEF_TEST_NEWS_SOURCES = $seam
     $run = {
-        $out = @(& pwsh -NoProfile -File $script -ConfigPath (Join-Path $cfgDir 'daily-brief.config.json') -HealthPath $healthPath -Now '2026-11-09T04:00:00Z' -Json)
+        $out = @(& pwsh -NoProfile -File $script -ConfigPath (Join-Path $cfgDir 'daily-brief.config.json') -CatalogPath (Join-Path $cfgDir 'news-source-catalog.json') -HealthPath $healthPath -Now '2026-11-09T04:00:00Z' -Json)
         Require ($LASTEXITCODE -eq 0) "checker must exit 0. $($out -join "`n")"
         $r = @{}
         foreach ($s in ($out -join "`n" | ConvertFrom-Json).sources) { $r[$s.name] = $s }
@@ -92,9 +92,9 @@ try {
     Write-Output 'PASS: two failures in a row = failed; timeouts never fail a source; recovery; shared health file'
 
     $before = (Get-FileHash -LiteralPath $healthPath).Hash
-    $null = & pwsh -NoProfile -File $script -ConfigPath (Join-Path $cfgDir 'daily-brief.config.json') -HealthPath $healthPath -NoWrite -Json
+    $null = & pwsh -NoProfile -File $script -ConfigPath (Join-Path $cfgDir 'daily-brief.config.json') -CatalogPath (Join-Path $cfgDir 'news-source-catalog.json') -HealthPath $healthPath -NoWrite -Json
     Require ((Get-FileHash -LiteralPath $healthPath).Hash -eq $before) "-NoWrite must not touch the health file."
-    $line = @(& pwsh -NoProfile -File $script -ConfigPath (Join-Path $cfgDir 'daily-brief.config.json') -HealthPath $healthPath -Now '2026-11-09T04:00:00Z')[-1]
+    $line = @(& pwsh -NoProfile -File $script -ConfigPath (Join-Path $cfgDir 'daily-brief.config.json') -CatalogPath (Join-Path $cfgDir 'news-source-catalog.json') -HealthPath $healthPath -Now '2026-11-09T04:00:00Z')[-1]
     Require ($line -match '^NEWS_SOURCES: ok=\d+ attention=\d+ failed=\d+ unconfirmed=\d+; try last: ' -and $line -match 'Stale') "summary line names the sources to try last. $line"
     # -OutFile: UTF-8 file, never through a console code page (the settings
     # server reads it; a GBK console used to garble the JSON on stdout).
@@ -102,7 +102,7 @@ try {
     $saved = [Console]::OutputEncoding
     try {
         [Console]::OutputEncoding = [Text.Encoding]::GetEncoding(936)
-        $printed = @(& pwsh -NoProfile -File $script -ConfigPath (Join-Path $cfgDir 'daily-brief.config.json') -HealthPath $healthPath -NoWrite -Json -OutFile $outFile)
+        $printed = @(& pwsh -NoProfile -File $script -ConfigPath (Join-Path $cfgDir 'daily-brief.config.json') -CatalogPath (Join-Path $cfgDir 'news-source-catalog.json') -HealthPath $healthPath -NoWrite -Json -OutFile $outFile)
     }
     finally { [Console]::OutputEncoding = $saved }
     Require ($printed.Count -eq 0) "-OutFile must not print the JSON."
@@ -112,7 +112,7 @@ try {
 
     # The real catalog covers every preferred source of every environment.
     $real = Get-Content -LiteralPath (Join-Path $repo 'config/news-source-catalog.json') -Raw | ConvertFrom-Json
-    foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $repo 'config') -Recurse -Filter 'daily-brief.config.json')) {
+    foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $repo 'examples/config') -Recurse -Filter 'daily-brief.config.json')) {
         foreach ($n in (Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json).news.preferred_sources) {
             # A name added in the settings window may not be catalogued yet: the
             # checker reports it as unconfirmed, so this is a note, not a failure.

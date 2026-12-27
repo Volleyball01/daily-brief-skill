@@ -20,6 +20,7 @@ param(
 # Skips the Node part (exit 0) when Node.js is not installed.
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "lib/test-config.ps1")
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
@@ -63,7 +64,7 @@ try {
     # Node: controls, plan, doctor view, handoff
     # ---------------------------------------------------------------
     $ws = Join-Path $tempRoot "config"
-    Copy-Item -LiteralPath (Join-Path $repoRoot "config") -Destination $ws -Recurse
+    $null = New-TestConfigRoot $ws
     if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
         Write-Output "SKIP: Node.js not found; UI model tests need node."
         Write-Output "PASS"
@@ -79,7 +80,7 @@ try {
     $v = & $pwshPath -NoProfile -File (Join-Path $repoRoot "scripts/validate-config.ps1") -ConfigRoot $ws 2>&1
     Assert-True ($LASTEXITCODE -eq 0) "config written by the new controls must pass validate-config.ps1: $($v -join ' ')"
     $brief = [IO.File]::ReadAllText((Join-Path $ws "daily-brief.config.json"), $utf8NoBom) | ConvertFrom-Json
-    $real = [IO.File]::ReadAllText((Join-Path $repoRoot "config/daily-brief.config.json"), $utf8NoBom) | ConvertFrom-Json
+    $real = [IO.File]::ReadAllText((Join-Path $repoRoot "examples/config/daily-brief.config.json"), $utf8NoBom) | ConvertFrom-Json
     Assert-True ($brief.send_if_ready.enabled -eq $false -and $brief.recovery.enabled -eq $false -and $brief.schedule.collector -ne $real.schedule.collector) "fixture: the scratch config must carry the UI edits"
     foreach ($rel in @("daily-brief.config.json") + @(Get-ChildItem (Join-Path $ws "profiles") -Directory | ForEach-Object { "profiles/$($_.Name)/daily-brief.config.json" })) {
         $c = [IO.File]::ReadAllText((Join-Path $ws $rel), $utf8NoBom) | ConvertFrom-Json
@@ -90,7 +91,7 @@ try {
     # 当前环境与天气 (Issue #62): source editor, new location, environment
     # name, on a fresh scratch copy; what it plans must pass validate-config.
     $ws2 = Join-Path $tempRoot "config-sources"
-    Copy-Item -LiteralPath (Join-Path $repoRoot "config") -Destination $ws2 -Recurse
+    $null = New-TestConfigRoot $ws2
     $out = & node (Join-Path $PSScriptRoot "settings-sources.test.js") $ws2 2>&1
     $out | ForEach-Object { Write-Output $_ }
     if ($LASTEXITCODE -ne 0) { throw "FAIL: settings-sources.test.js exited $LASTEXITCODE" }
@@ -111,7 +112,7 @@ try {
     $mailTool = Join-Path $tempRoot "fake-mail.ps1"
     [IO.File]::WriteAllText($mailTool, "[System.IO.File]::WriteAllText('$marker', 'sent', [System.Text.UTF8Encoding]::new(`$false)); exit 0", $utf8NoBom)
     $runtimeFile = Join-Path $tempRoot "runtime.local.json"
-    [IO.File]::WriteAllText($runtimeFile, ([ordered]@{ schema_version = 1; machine_id = "settings-ui-test"; data_root = $data; tools = [ordered]@{ email_command = $mailTool } } | ConvertTo-Json -Depth 4), $utf8NoBom)
+    [IO.File]::WriteAllText($runtimeFile, ([ordered]@{ schema_version = 1; machine_id = "settings-ui-test"; data_root = $data; config_root = (New-TestConfigRoot "$data-config"); tools = [ordered]@{ email_command = $mailTool } } | ConvertTo-Json -Depth 4), $utf8NoBom)
     $env:DAILY_BRIEF_RUNTIME_CONFIG = $runtimeFile
     $env:DAILY_BRIEF_TEST_ROOTS = $null
 

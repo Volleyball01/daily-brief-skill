@@ -18,8 +18,8 @@
   RUNTIME_CONFIG_ERROR; it never guesses paths.
 
 .PARAMETER ConfigPath
-  Path to daily-brief.config.json (settings only, no paths). Default: the
-  skill's own config/daily-brief.config.json.
+  Path to daily-brief.config.json (settings only, no paths). Default:
+  <config_root>/daily-brief.config.json from runtime.local.json.
 
 .PARAMETER DryRun
   Simulate recovery without making changes.
@@ -47,12 +47,31 @@ $ErrorActionPreference = "Stop"
 $notifyScript = Join-Path $PSScriptRoot "notify-desktop.ps1"
 . (Join-Path (Join-Path $PSScriptRoot "lib") "runtime-paths.ps1")
 
-# Settings first (skill-internal, self-discovered): whether recovery runs at
-# all is a user preference (config recovery.enabled, Issue #37 config
-# authority), so a disabled recovery stays silent even on a machine whose
-# runtime is not set up.
+# Recovery is the last safety net, so a broken machine setup is surfaced as a
+# desktop notification as well.
+function Stop-OnRuntimeError {
+    param([string]$Message)
+    if (-not $DryRun -and (Test-Path -LiteralPath $notifyScript)) {
+        try { & $notifyScript -Title "Daily Brief 运行配置错误" -Message $Message -Level "error" 2>&1 | Out-Null } catch { }
+    }
+    Write-Output $Message
+    exit 2
+}
+
+# Settings first: whether recovery runs at all is a user preference (config
+# recovery.enabled, Issue #37 config authority), so a disabled recovery stays
+# silent even when the data folder or the email tool is not set up.
 if ([string]::IsNullOrWhiteSpace($ConfigPath)) {
-    $ConfigPath = Join-Path (Join-Path (Get-DailyBriefSkillRoot) "config") "daily-brief.config.json"
+    try {
+        $ConfigPath = Join-Path (Get-DailyBriefConfigRoot) "daily-brief.config.json"
+        if (-not (Test-Path -LiteralPath $ConfigPath -PathType Leaf)) { throw (New-DailyBriefRuntimeError "config not found: '$ConfigPath'.") }
+        $null = Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
+    }
+    catch {
+        $problem = $_.Exception.Message
+        if ($problem -notmatch '^RUNTIME_CONFIG_ERROR') { $problem = New-DailyBriefRuntimeError "config is not valid JSON: '$ConfigPath' ($problem)." }
+        Stop-OnRuntimeError $problem
+    }
 }
 
 if (-not (Test-Path -LiteralPath $ConfigPath)) {
@@ -67,18 +86,11 @@ if ($config.recovery.enabled -eq $false) {
 }
 
 # Resolve machine-local runtime paths (fail closed; never guess paths).
-# Recovery is the last safety net, so a broken runtime config is surfaced as
-# a desktop notification as well.
 try {
     $runtime = Resolve-DailyBriefRuntime -Stage "recovery"
 }
 catch {
-    $runtimeError = $_.Exception.Message
-    if (-not $DryRun -and (Test-Path -LiteralPath $notifyScript)) {
-        try { & $notifyScript -Title "Daily Brief 运行配置错误" -Message $runtimeError -Level "error" 2>&1 | Out-Null } catch { }
-    }
-    Write-Output $runtimeError
-    exit 2
+    Stop-OnRuntimeError $_.Exception.Message
 }
 
 # Automatic delivery is a user preference (send_if_ready.enabled). When it is

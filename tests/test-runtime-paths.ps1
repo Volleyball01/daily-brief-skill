@@ -13,6 +13,7 @@ param(
 # so the real user-level runtime.local.json is never read or touched.
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "lib/test-config.ps1")
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $scriptsDir = Join-Path $repoRoot "scripts"
@@ -55,11 +56,12 @@ function Write-RuntimeFile {
 
 function New-ValidRuntime {
     param([string]$DataRoot, $Email)
-    return [ordered]@{ schema_version = 1; machine_id = "test-box"; data_root = $DataRoot; tools = [ordered]@{ email_command = $Email } }
+    return [ordered]@{ schema_version = 1; machine_id = "test-box"; data_root = $DataRoot; config_root = $personalConfig; tools = [ordered]@{ email_command = $Email } }
 }
 
 try {
     $dataRoot = Join-Path $tempRoot "data"
+    $personalConfig = New-TestConfigRoot (Join-Path $tempRoot "personal-config")
     New-Item -ItemType Directory -Path $dataRoot -Force | Out-Null
     $mailTool = Join-Path $tempRoot "mail-tool.ps1"
     [System.IO.File]::WriteAllText($mailTool, "exit 0", $utf8NoBom)
@@ -99,7 +101,7 @@ try {
     Assert-True ($external.ExitCode -eq 0) "Case 2b: external workspace resolves: $($external.Text)"
     $fromWorkspace = $external.Text | ConvertFrom-Json
     Assert-True ($fromWorkspace.skill_root -eq $j.skill_root) "Case 2b: working directory must not replace skill_root"
-    Assert-True ($fromWorkspace.config.brief -eq (Join-Path $repoRoot "config/daily-brief.config.json")) "Case 2b: config stays in the skill"
+    Assert-True ($fromWorkspace.config.brief -eq (Join-Path $personalConfig "daily-brief.config.json")) "Case 2b: config comes from config_root"
     Assert-True ($fromWorkspace.status.update_script -eq (Join-Path $scriptsDir "update-daily-brief-status.ps1")) "Case 2b: status script stays in the skill"
     Assert-True ($fromWorkspace.output.root -eq $normData -and $fromWorkspace.email.command -eq $mailTool) "Case 2b: data/tool paths stay runtime-owned"
     Assert-True (@(Get-ChildItem -LiteralPath $agentWorkspace -Force).Count -eq 0) "Case 2b: resolving paths must not initialize workspace data"
@@ -251,7 +253,7 @@ try {
     Assert-True ($r.ExitCode -eq 2 -and $r.Text -match 'RUNTIME_CONFIG_ERROR') "Case 11: send-if-ready must exit 2 with RUNTIME_CONFIG_ERROR"
     # Recovery must be on in the config it reads, whatever the user's switch says.
     $recoverCfg = Join-Path $tempRoot "recover-config.json"
-    $rc = Get-Content -LiteralPath (Join-Path (Split-Path -Parent $scriptsDir) "config/daily-brief.config.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+    $rc = Get-Content -LiteralPath (Join-Path $personalConfig "daily-brief.config.json") -Raw -Encoding UTF8 | ConvertFrom-Json
     $rc.recovery.enabled = $true
     [System.IO.File]::WriteAllText($recoverCfg, ($rc | ConvertTo-Json -Depth 20), $utf8NoBom)
     $r = Invoke-Child $recoverScript @("-Date", "2026-06-05", "-DryRun", "-ConfigPath", $recoverCfg)

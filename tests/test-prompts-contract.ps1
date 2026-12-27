@@ -5,7 +5,7 @@ param(
 # Auxiliary prompt-structure contract tests for the Stage 2/3 rescue
 # authority refactor. This is a LIGHTWEIGHT structural check only; the
 # primary verification is behavioral (test-stage2-3-contract.ps1) plus the
-# acceptance matrix in 设计参考/acceptance/stage2-3-acceptance-matrix.md.
+# manual acceptance walkthrough.
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $gptSupervisor = Join-Path $repoRoot "prompt\gpt-supervisor-runtime.md"

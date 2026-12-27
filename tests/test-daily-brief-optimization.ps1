@@ -1,10 +1,11 @@
 param()
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "lib/test-config.ps1")
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $skillPath = Join-Path $repoRoot "SKILL.md"
-$configPath = Join-Path $repoRoot "config\daily-brief.config.json"
+$configPath = Join-Path $repoRoot "examples/config\daily-brief.config.json"
 $promptPath = Join-Path $repoRoot "prompt\full-run.md"
 $templatePath = Join-Path $repoRoot "templates\daily-brief.md"
 $validatorPath = Join-Path $repoRoot "scripts\validate-daily-brief.ps1"
@@ -131,8 +132,7 @@ try {
     Assert-True ($config.recovery.keep_status_on_failure -eq $true) "Recovery must keep status on failure."
     Assert-True ($config.recovery.notify_on_failure -eq $true) "Recovery must notify on failure."
     # Desired-state cron reference for the four-stage pipeline (2026-08 optimization).
-    # Previously loaded from 设计参考/cron-jobs.json, which was archived in commit
-    # 7a24002 ("归档旧设计参考"). The reference is embedded so this test runs from a
+    # Previously loaded from a platform snapshot file. The reference is embedded so this test runs from a
     # clean checkout without any stub file.
     # Historical, platform-specific fixture (the HanaAgent job layout of that time,
     # with its executor agent ids). It documents the archived reference only; it is
@@ -915,7 +915,7 @@ try {
     # These cases exercise recovery itself, whatever the user's recovery switch says.
     $tempConfig.recovery.enabled = $true
     [System.IO.File]::WriteAllText($recoveryIntegrationConfig, ($tempConfig | ConvertTo-Json -Depth 20), [System.Text.UTF8Encoding]::new($false))
-    $tempRuntime = [ordered]@{ schema_version = 1; machine_id = "test-recovery-integration"; data_root = $recoveryIntegrationOutput; tools = [ordered]@{ email_command = $null } }
+    $tempRuntime = [ordered]@{ schema_version = 1; machine_id = "test-recovery-integration"; data_root = $recoveryIntegrationOutput; config_root = (New-TestConfigRoot "$recoveryIntegrationOutput-config"); tools = [ordered]@{ email_command = $null } }
     [System.IO.File]::WriteAllText($recoveryIntegrationRuntime, ($tempRuntime | ConvertTo-Json -Depth 5), [System.Text.UTF8Encoding]::new($false))
     $previousRuntimeEnv = $env:DAILY_BRIEF_RUNTIME_CONFIG
     $env:DAILY_BRIEF_RUNTIME_CONFIG = $recoveryIntegrationRuntime
@@ -989,7 +989,7 @@ try {
     Assert-True ($config.status.fields -contains "supervisor_status") "Status fields must include supervisor_status."
     Assert-True ($config.status.fields -contains "supervisor_action") "Status fields must include supervisor_action."
 
-    $runtimeConfigPath2 = Join-Path $repoRoot "config\daily-brief.config.json"
+    $runtimeConfigPath2 = Join-Path $repoRoot "examples/config\daily-brief.config.json"
     $runtimeConfig2 = Get-Content -LiteralPath $runtimeConfigPath2 -Raw -Encoding UTF8 | ConvertFrom-Json
     $runtimeEvidenceEnabled = ($runtimeConfig2.PSObject.Properties.Name -contains "evidence") -and $runtimeConfig2.evidence.enabled -eq $true
     Assert-True $runtimeEvidenceEnabled "Runtime config must have evidence.enabled = true."
@@ -1225,7 +1225,7 @@ try {
     # ============================================================
 
     # daily-brief.config.json existence and content
-    $runtimeConfigPath = Join-Path $repoRoot "config\daily-brief.config.json"
+    $runtimeConfigPath = Join-Path $repoRoot "examples/config\daily-brief.config.json"
     Assert-True (Test-Path -LiteralPath $runtimeConfigPath) "daily-brief.config.json must exist."
     $runtimeConfig = Get-Content -LiteralPath $runtimeConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
     Assert-True ($runtimeConfig.timezone -eq "Asia/Tokyo") "Runtime config timezone must be Asia/Tokyo."

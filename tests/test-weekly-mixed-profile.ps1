@@ -74,7 +74,7 @@ try {
     Write-Output "[Case 1] weekly-runtime.md must reference the all-profiles resolver..."
     $recap = Get-Content -LiteralPath $weeklyRecapPath -Raw -Encoding UTF8
     Assert-True ($recap -match "resolve-display-area-map\.ps1") "weekly-runtime must reference scripts/resolve-display-area-map.ps1."
-    Assert-True ($recap -match "config/profiles/\*") "weekly-runtime must aggregate config/profiles/*."
+    Assert-True ($recap -match "<config_root>/profiles/\*") "weekly-runtime must aggregate <config_root>/profiles/*."
     Assert-True ($recap -match "conflicts") "weekly-runtime must handle conflicts."
     Assert-True ($recap -match "不得猜测") "weekly-runtime must forbid guessing on conflict."
     Assert-True ($recap -notmatch "config/daily-brief\.config\.json.*weather\.locations\[\]" -and $recap -match "不能只用当前 canonical") "weekly-runtime must not map against the current canonical only."
@@ -87,10 +87,10 @@ try {
     Write-Output "[Case 2] Mixed-profile week: previous profile weather must not be skipped..."
     $case2Root = Join-Path $tempRoot "case2"
     $case2Profiles = Join-Path $case2Root "profiles"
-    Write-ProfileConfig -ProfileDir (Join-Path $case2Profiles "japan-osaka") -ProfileId "japan-osaka" -Locations @(
+    Write-ProfileConfig -ProfileDir (Join-Path $case2Profiles "test-osaka") -ProfileId "test-osaka" -Locations @(
         [PSCustomObject]@{ id = "yao"; role = "self"; location = "大阪府八尾市"; display_area = "大阪·八尾" }
     )
-    Write-ProfileConfig -ProfileDir (Join-Path $case2Profiles "china-home") -ProfileId "china-home" -Locations @(
+    Write-ProfileConfig -ProfileDir (Join-Path $case2Profiles "test-shanghai") -ProfileId "test-shanghai" -Locations @(
         [PSCustomObject]@{ id = "shanghai-pudong"; role = "self"; location = "上海市浦东新区"; display_area = "上海·浦东" },
         [PSCustomObject]@{ id = "hangzhou-xixing"; role = "other"; location = "浙江省杭州市滨江区"; display_area = "杭州·西兴" }
     )
@@ -100,7 +100,7 @@ try {
     $map2 = $r2.StdOut | ConvertFrom-Json
     Assert-True (@($map2.conflicts).Count -eq 0) "Case 2 must have no conflicts."
 
-    # Simulate a mixed week: Mon-Wed written under japan-osaka, Thu-Sun under china-home.
+    # Simulate a mixed week: Mon-Wed written under test-osaka, Thu-Sun under test-shanghai.
     $extracted = @()
     $briefBlocks = @(
         @{ day = "Mon"; area = "大阪·八尾" },
@@ -129,7 +129,7 @@ try {
     Write-Output "[Case 3] Conflicting display_area must be flagged, not guessed..."
     $case3Root = Join-Path $tempRoot "case3"
     $case3Profiles = Join-Path $case3Root "profiles"
-    Write-ProfileConfig -ProfileDir (Join-Path $case3Profiles "china-home") -ProfileId "china-home" -Locations @(
+    Write-ProfileConfig -ProfileDir (Join-Path $case3Profiles "test-shanghai") -ProfileId "test-shanghai" -Locations @(
         [PSCustomObject]@{ id = "hangzhou-xixing"; role = "other"; location = "浙江省杭州市滨江区"; display_area = "杭州·西兴" }
     )
     Write-ProfileConfig -ProfileDir (Join-Path $case3Profiles "other-profile") -ProfileId "other-profile" -Locations @(
@@ -152,7 +152,7 @@ try {
     Write-Output "[Case 4] Shared display_area across profiles must dedupe to one mapping..."
     $case4Root = Join-Path $tempRoot "case4"
     $case4Profiles = Join-Path $case4Root "profiles"
-    Write-ProfileConfig -ProfileDir (Join-Path $case4Profiles "china-home") -ProfileId "china-home" -Locations @(
+    Write-ProfileConfig -ProfileDir (Join-Path $case4Profiles "test-shanghai") -ProfileId "test-shanghai" -Locations @(
         [PSCustomObject]@{ id = "shanghai-pudong"; role = "self"; location = "上海市浦东新区"; display_area = "上海·浦东" }
     )
     Write-ProfileConfig -ProfileDir (Join-Path $case4Profiles "china-other") -ProfileId "china-other" -Locations @(
@@ -187,7 +187,7 @@ try {
     Write-Output "[Case 6] Location identity is exact: case differences are distinct locations..."
     $case6Root = Join-Path $tempRoot "case6"
     $case6Profiles = Join-Path $case6Root "profiles"
-    Write-ProfileConfig -ProfileDir (Join-Path $case6Profiles "japan-osaka") -ProfileId "japan-osaka" -Locations @(
+    Write-ProfileConfig -ProfileDir (Join-Path $case6Profiles "test-osaka") -ProfileId "test-osaka" -Locations @(
         [PSCustomObject]@{ id = "yao"; role = "self"; location = "Osaka"; display_area = "Test Area" }
     )
     Write-ProfileConfig -ProfileDir (Join-Path $case6Profiles "other-profile") -ProfileId "other-profile" -Locations @(

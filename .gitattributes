@@ -1,2 +1,5 @@
+# LF in the repository and the working tree on every machine, whatever
+# core.autocrlf says: hashes, fixtures and the settings editor compare bytes.
+* text=auto eol=lf
 # Windows batch files need CRLF in the working tree.
 *.cmd text eol=crlf

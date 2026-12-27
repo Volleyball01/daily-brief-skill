@@ -66,8 +66,9 @@ runtime、data 上运行，不发真实邮件；浏览器 smoke 同样应使用 
 
 ## 历史与记录
 
-[设计参考](../设计参考/README.md) 明确为历史，不是当前任务、时间或模型的 authority。
-保留少量平台快照和有复核价值的 acceptance 材料；已无 working-tree 用途的旧 Issue
-规格、一次性报告、旧 cron 版本依赖 Git history，不另建巨大 archive。
-`run-reports/SKILL.md` 保留兼容路径（外部 consumer 未能排除），不是 Daily 入口。
+[docs/design-decisions.md](design-decisions.md)、[validation.md](validation.md)、
+[editorial-quality.md](editorial-quality.md) 是写给外部读者的工程说明（英文），
+[engineering-showcase.md](engineering-showcase.md) 是它们的入口。
+`issues/` 只保留两份有参考价值的设计记录；文中的 `#数字` 是公开前旧私有仓库的编号，
+提交说明里写作 `old-数字`。早期平台快照、一次性报告和个人配置没有收录。
 用户未跟踪草稿属于用户，不属于本仓库发布内容。

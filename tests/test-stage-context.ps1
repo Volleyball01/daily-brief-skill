@@ -11,16 +11,17 @@ param(
 # Observable behavior only: JSON fields, status files, exit codes, sent mail.
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot "lib/test-config.ps1")
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $contextScript = Join-Path $repoRoot 'scripts/resolve-stage-context.ps1'
 $finalizeScript = Join-Path $repoRoot 'scripts/finalize-daily-brief.ps1'
-$canonicalConfig = Join-Path $repoRoot 'config/daily-brief.config.json'
 $pwsh = (Get-Process -Id $PID).Path
 $previousRuntimeEnv = $env:DAILY_BRIEF_RUNTIME_CONFIG
 $previousTemp = $env:TEMP
 $utf8 = [System.Text.UTF8Encoding]::new($false)
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("daily-brief-stage-context-" + [guid]::NewGuid().ToString('N'))
+$canonicalConfig = Join-Path (New-TestConfigRoot (Join-Path $tmp 'personal-config')) 'daily-brief.config.json'
 $dataRoot = Join-Path $tmp 'data'
 $date = '2026-10-06'
 $evidenceDir = Join-Path (Join-Path $dataRoot 'evidence') $date
@@ -119,7 +120,7 @@ try {
     $fakeMail = Join-Path $tmp 'fake-mail.ps1'
     Write-Text $fakeMail "[System.IO.File]::WriteAllText('$mailMarker', (`$args -join '|'), [System.Text.UTF8Encoding]::new(`$false)); exit 0"
     $runtimeConfig = Join-Path $tmp 'runtime.local.json'
-    Write-JsonFile $runtimeConfig ([ordered]@{ schema_version = 1; machine_id = 'test-stage-context'; data_root = $dataRoot; tools = [ordered]@{ email_command = $fakeMail } })
+    Write-JsonFile $runtimeConfig ([ordered]@{ schema_version = 1; machine_id = 'test-stage-context'; data_root = $dataRoot; config_root = (Join-Path $tmp 'personal-config'); tools = [ordered]@{ email_command = $fakeMail } })
     $env:DAILY_BRIEF_RUNTIME_CONFIG = $runtimeConfig
     $config = Get-Content -LiteralPath $canonicalConfig -Raw -Encoding UTF8 | ConvertFrom-Json
 

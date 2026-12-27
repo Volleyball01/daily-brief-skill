@@ -4,6 +4,7 @@ param([switch]$KeepTemp)
 # locally, inserted into each region of the weather section; idempotent;
 # never fails the run. Runs with -Offline, so no network is used.
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "lib/test-config.ps1")
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $script = Join-Path $repoRoot "scripts/add-weather-extras.ps1"
@@ -231,7 +232,7 @@ try {
         [ordered]@{ display_area = "杭州·西兴"; latitude = 32.10; longitude = 120.21 })
     $r = Invoke-Extras $p "2026-06-21" $moved $snap $seam
     $req = Get-Requests $seam
-    Assert-True ($req.Count -eq 6 -and ($req[4..5] -join ' ') -match "32\.1_118\.9" -and $r.Text -match "杭州·西兴 .*location changed" -and $r.Text -match "大阪·八尾 .*from snapshot") "only the moved region is fetched again: $($req -join ', ') / $($r.Text)"
+    Assert-True ($req.Count -eq 6 -and ($req[4..5] -join ' ') -match "32\.1_120\.21" -and $r.Text -match "杭州·西兴 .*location changed" -and $r.Text -match "大阪·八尾 .*from snapshot") "only the moved region is fetched again: $($req -join ', ') / $($r.Text)"
     Assert-True (([regex]::Match([IO.File]::ReadAllText($p), "(?s)### 大阪·八尾(.*?)### 杭州").Groups[1].Value) -eq ([regex]::Match($t11, "(?s)### 大阪·八尾(.*?)### 杭州").Groups[1].Value)) "the unchanged region keeps its lines"
 
     Write-Output "[12] stale or broken snapshots are rebuilt, never fatal"
@@ -251,9 +252,9 @@ try {
     $mailTool = Join-Path $tempRoot "fake-mail.ps1"
     [IO.File]::WriteAllText($mailTool, "[System.IO.File]::AppendAllText('$mailLog', (`$args -join '|') + [Environment]::NewLine); exit 0", $utf8NoBom)
     $runtimeFile = Join-Path $tempRoot "runtime.local.json"
-    [IO.File]::WriteAllText($runtimeFile, ([ordered]@{ schema_version = 1; machine_id = "weather-extras-test"; data_root = $data; tools = [ordered]@{ email_command = $mailTool } } | ConvertTo-Json -Depth 4), $utf8NoBom)
-    $cfg = Get-Content -LiteralPath (Join-Path $repoRoot "config/daily-brief.config.json") -Raw -Encoding UTF8 | ConvertFrom-Json
-    $cfg.timezone = "Asia/Tokyo"; $cfg.validator_timezone_id = "Asia/Tokyo"
+    [IO.File]::WriteAllText($runtimeFile, ([ordered]@{ schema_version = 1; machine_id = "weather-extras-test"; data_root = $data; config_root = (New-TestConfigRoot "$data-config"); tools = [ordered]@{ email_command = $mailTool } } | ConvertTo-Json -Depth 4), $utf8NoBom)
+    $cfg = Get-Content -LiteralPath (Join-Path $repoRoot "examples/config/daily-brief.config.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+    $cfg.profile.id = "test-osaka"; $cfg.timezone = "Asia/Tokyo"; $cfg.validator_timezone_id = "Asia/Tokyo"
     $cfg.weather.locations = @([pscustomobject]@{ display_area = "大阪·八尾"; latitude = 34.63; longitude = 135.61 })
     $cfg.news.count_min = 1; $cfg.deep_reading.enabled = $false; $cfg.send_if_ready.enabled = $true; $cfg.email.cover = "none"  # no Bing request in tests
     $briefCfg = Join-Path $tempRoot "finalize-config.json"

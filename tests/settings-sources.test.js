@@ -143,7 +143,7 @@ assert(m1[0].sources.length === want && want > 0 && !m1[0].sources.some(s => /Op
 assert(moved([base], [near]).length === 0, "~1.1 km is below the threshold");
 assert(moved([], [far]).length === 0, "a new location has no old coordinates: no reminder");
 assert(moved([base], [Object.assign(E.clone(far), { forecast_sources: [{ type: "open_meteo" }], warning_sources: [], air_sources: [], dust_sources: [] })]).length === 0, "no place-bound sources: no reminder");
-assert(Math.abs(vm.runInContext("distanceKm", ctx)({ latitude: 34.63, longitude: 135.61 }, { latitude: 34.69, longitude: 135.50 }) - 15.9) < 0.5, "八尾 → 大阪市 ≈ 16 km");
+assert(Math.abs(vm.runInContext("distanceKm", ctx)({ latitude: 34.63, longitude: 135.61 }, { latitude: 34.69, longitude: 135.50 }) - 12.1) < 0.5, "八尾 → 大阪市 ≈ 12 km");
 pass("coordinate move reminder: > 2 km with place-bound sources only");
 
 // A second location (what 添加天气地点 creates) and the environment name.

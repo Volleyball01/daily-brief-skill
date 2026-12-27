@@ -1,7 +1,7 @@
 # Recovery — mechanical task entry
 
 按 config `schedule.recovery` 在独立任务调用现有脚本，不进行内容工作。
-读取 `config/daily-brief.config.json` 的 `recovery.enabled`、`send_if_ready.enabled`
+脚本从 `<config_root>/daily-brief.config.json` 读取 `recovery.enabled`、`send_if_ready.enabled`
 和 `cleanup.success_cleanup.enabled`；数值和开关只以 config 为准。
 
 ```powershell

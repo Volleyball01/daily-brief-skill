@@ -8,8 +8,8 @@
   the machine-local runtime contract, so prompts only consume the result.
 
   Nothing here is a second source of truth: every value is read from
-  config/daily-brief.config.json, runtime.local.json (via runtime-paths.ps1)
-  or the day's evidence files at call time. Key names in the config
+  <config_root>/daily-brief.config.json, runtime.local.json (via
+  runtime-paths.ps1) or the day's evidence files at call time. Key names in the config
   projection are the canonical config key names.
 #>
 

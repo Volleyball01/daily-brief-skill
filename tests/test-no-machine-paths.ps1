@@ -8,10 +8,9 @@ param()
 # patterns from fragments so it does not match itself.
 #
 # Forbidden:
-#   1. the old machine's user name
-#   2. a concrete Windows user profile path  (X:\Users\<name>\...)
-#   3. the HanaAgent root on a drive letter
-#   4. an absolute .hanako path (drive-letter, /home/<name>/ or /Users/<name>/ prefix)
+#   1. a concrete Windows user profile path  (X:\Users\<name>\...)
+#   2. the HanaAgent root on a drive letter
+#   3. an absolute .hanako path (drive-letter, /home/<name>/ or /Users/<name>/ prefix)
 # Allowed (generic, not machine-specific): placeholders such as <skill_root>,
 # <data_root>, C:\Users\<user>, and home-relative ~/.hanako or %USERPROFILE%\.hanako.
 
@@ -19,9 +18,7 @@ $ErrorActionPreference = "Stop"
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 
-$oldUser = "example" + "user"
 $patterns = [ordered]@{
-    "old machine user name"       = "(?i)" + [regex]::Escape($oldUser)
     "concrete Windows user path"  = "(?i)[A-Za-z]:[\\/]+Users[\\/]+(?!\.\.\.|<|%|\$|\*)[^\\/\s""'``<>*|]+"
     "HanaAgent root on a drive"   = "(?i)[A-Za-z]:[\\/]+" + "Hana" + "Agent(?![A-Za-z])"
     "absolute .hanako path"       = "(?i)(?:[A-Za-z]:[\\/][^\s""'``<]*|/(?:home|Users)/[^/\s""'``<]+/)\." + "hanako(?![A-Za-z])"

@@ -120,7 +120,7 @@ try {
     $r = Invoke-Fetch "2026-11-16" $cfg (New-Seam $all) "music"
     Assert-True ($r.Doc.columns.music.status -eq 'ok') "-Kind music on a Monday"
 
-    # no local_columns (e.g. china-home): not_configured, no request
+    # no local_columns (e.g. test-shanghai): not_configured, no request
     $r = Invoke-Fetch "2026-11-22" (New-Config $null) (New-Seam $all)
     Assert-True ($r.Doc.columns.music.status -eq 'not_configured' -and $r.Doc.columns.trends.status -eq 'not_configured') "not configured: $($r.Text)"
     Assert-True (-not (Test-Path -LiteralPath (Join-Path $r.Seam 'requests.log'))) "no request without local_columns"

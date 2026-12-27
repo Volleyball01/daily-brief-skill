@@ -19,6 +19,7 @@ param(
 # directory is read or written except the repository config (read-only).
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "lib/test-config.ps1")
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $doctor = Join-Path $repoRoot "scripts\doctor.ps1"
@@ -55,7 +56,7 @@ function New-Machine {
 function Write-Runtime {
     param([string]$Path, [string]$DataRoot, $Email = $null, [string]$MachineId = "box")
     New-Item -ItemType Directory -Path (Split-Path -Parent $Path) -Force | Out-Null
-    $obj = [ordered]@{ schema_version = 1; machine_id = $MachineId; data_root = $DataRoot; tools = [ordered]@{ email_command = $Email } }
+    $obj = [ordered]@{ schema_version = 1; machine_id = $MachineId; data_root = $DataRoot; config_root = (New-TestConfigRoot "$DataRoot-config"); tools = [ordered]@{ email_command = $Email } }
     [System.IO.File]::WriteAllText($Path, ($obj | ConvertTo-Json -Depth 5), $utf8NoBom)
 }
 
@@ -167,7 +168,7 @@ try {
     $m = New-Machine "badconfig"
     Write-Runtime $m.Authority $m.Data $m.Mail
     $cfg = Join-Path $m.Root "config"
-    Copy-Item -LiteralPath (Join-Path $repoRoot "config") -Destination $cfg -Recurse
+    $null = New-TestConfigRoot $cfg
     $brief = Join-Path $cfg "daily-brief.config.json"
     $text = [System.IO.File]::ReadAllText($brief)
     $mutated = [regex]::Replace($text, '"dedupe_days":\s*7', '"dedupe_days": 9', 1)

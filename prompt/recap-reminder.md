@@ -7,7 +7,7 @@
 ## 0. 规则加载
 
 1. 先完整读取本文件，再做任何操作。
-2. 唯一配置权威是 `<skill_root>/config/daily-brief.config.json`（`<skill_root>` = 本 skill 目录，即 `SKILL.md` 所在目录）。时区、开关、触发方式和时刻都只从这里读取，不使用平台任务里的任何时区或时刻。
+2. 唯一配置权威是 `<config_root>/daily-brief.config.json`（`<skill_root>` = 本 skill 目录，即 `SKILL.md` 所在目录）。用 `pwsh -NoProfile -File "<skill_root>/scripts/resolve-config.ps1"` 取得它的绝对路径；输出 `RUNTIME_CONFIG_ERROR` 或退出码非 0 时立即停止并报告原文，不写作、不发信，也不改用示例配置。时区、开关、触发方式和时刻都只从这里读取，不使用平台任务里的任何时区或时刻。
 3. 本任务只读：不写日报 / 周报 / 月报 / INDEX / 知识库，不移动目录，不修改 config 或平台任务，不搜索网页。
 
 ## 1. 读取设置并决定是否提醒

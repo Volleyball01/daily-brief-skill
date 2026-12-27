@@ -67,7 +67,7 @@
   Check | Approve. Default: Check.
 
 .PARAMETER ConfigPath
-  Optional. Default: the skill's config/daily-brief.config.json.
+  Optional. Default: <config_root>/daily-brief.config.json (runtime.local.json).
 
 .EXAMPLE
   pwsh -NoProfile -File "<skill_root>/scripts/finalize-daily-brief.ps1" -Date 2026-10-06

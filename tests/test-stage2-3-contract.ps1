@@ -17,6 +17,7 @@ param(
 #   real failure cannot pass silently.
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot "lib/test-config.ps1")
 $previousRuntimeEnv = $env:DAILY_BRIEF_RUNTIME_CONFIG
 $tmpDataRoot = $null
 $updateScript = Join-Path $repoRoot "scripts\update-daily-brief-status.ps1"
@@ -200,6 +201,7 @@ Write-PatchFile $fakeMail "[System.IO.File]::WriteAllText('$mailMarker', (`$args
     schema_version = 1
     machine_id     = "test-stage2-3"
     data_root      = $tmpDataRoot
+    config_root    = (New-TestConfigRoot (Join-Path $tmpDataRoot "personal-config"))
     tools          = [PSCustomObject]@{ email_command = $fakeMail }
 } | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath $tmpRuntimeConfig -Encoding UTF8
 # Non-empty placeholder brief for Cases 4-6: it exists but fails the validator,

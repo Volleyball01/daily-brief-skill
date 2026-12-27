@@ -7,8 +7,13 @@
   Dot-source this file, then call Resolve-DailyBriefRuntime.
 
   Resolution order (see SKILL.md "Local Runtime Contract"):
-    1. Skill-internal resources (scripts/, templates/, prompt/, config/)
-       -> self-discovery from this file's location. Never configured.
+    1. Skill-internal resources (scripts/, templates/, prompt/ and the public
+       data in config/) -> self-discovery from this file's location. Never
+       configured.
+    1b. Personal config (daily-brief.config.json, profiles/)
+       -> `config_root` in runtime.local.json, always outside the skill.
+          Missing, damaged, invalid or still the shipped example: formal runs
+          stop. examples/config is never used as a fallback.
     2. Daily Brief data (output / status / evidence / knowledge / archive)
        -> derived from the single `data_root` in runtime.local.json.
     3. External tools (email command)
@@ -169,10 +174,90 @@ function Test-DailyBriefPathInside {
     return $c.StartsWith($p, $comparison)
 }
 
+function Resolve-DailyBriefConfigRootValue {
+    <# Check the config_root value of a parsed runtime.local.json. #>
+    param([object]$LocalConfig, [string]$Path, [string]$SkillRoot)
+    $initScript = Join-Path (Join-Path $SkillRoot 'scripts') 'init-runtime.ps1'
+    $value = [string]$LocalConfig.config_root
+    if ([string]::IsNullOrWhiteSpace($value)) {
+        throw (New-DailyBriefRuntimeError "runtime.local.json has no config_root: '$Path'. Personal config lives outside the skill. This machine is already initialized, so nothing is created or replaced automatically. Run: pwsh -File `"$initScript`" -ConfigRoot <folder holding daily-brief.config.json and profiles/> -Update")
+    }
+    if (-not (Test-DailyBriefAbsolutePath $value)) {
+        throw (New-DailyBriefRuntimeError "runtime.local.json config_root must be an absolute path without placeholders, got '$value': '$Path'.")
+    }
+    $root = [System.IO.Path]::GetFullPath($value).TrimEnd('\', '/')
+    if (Test-DailyBriefPathInside -Child $root -Parent $SkillRoot) {
+        throw (New-DailyBriefRuntimeError "config_root '$root' is inside the skill directory '$SkillRoot'. Keep personal config outside the Git working tree.")
+    }
+    if (-not (Test-Path -LiteralPath $root -PathType Container)) {
+        throw (New-DailyBriefRuntimeError "config_root does not exist or is not a directory: '$root'. Restore it from a backup or fix runtime.local.json; the example config is never used instead.")
+    }
+    return $root
+}
+
+function Get-DailyBriefConfigRoot {
+    <#
+      Folder of the personal config on this machine, from config_root in
+      runtime.local.json. Throws RUNTIME_CONFIG_ERROR; no fallback. Checks
+      only the location, so Settings can still open a config that needs fixing.
+    #>
+    param([object]$Roots = (Get-DailyBriefMachineRoots))
+    $skillRoot = Get-DailyBriefSkillRoot
+    $path = (Get-DailyBriefRuntimeConfigLocation -Roots $Roots).Path
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        throw (New-DailyBriefRuntimeError "machine-local runtime config not found: '$path'. This machine has not been initialized. Run: pwsh -File `"$(Join-Path (Join-Path $skillRoot 'scripts') 'init-runtime.ps1')`"")
+    }
+    try { $local = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop }
+    catch { throw (New-DailyBriefRuntimeError "runtime.local.json is not valid JSON: '$path' ($($_.Exception.Message)).") }
+    return (Resolve-DailyBriefConfigRootValue -LocalConfig $local -Path $path -SkillRoot $skillRoot)
+}
+
+function Test-DailyBriefExampleConfig {
+    <#
+      True for the shipped example (examples/config): profile ids starting with
+      "example-" are reserved for it. The one check behind both the config
+      gate below and send-if-ready.
+    #>
+    param([object]$Config)
+    return ([string]$Config.profile.id).StartsWith('example-', [System.StringComparison]::OrdinalIgnoreCase)
+}
+
+function Get-DailyBriefExampleConfigMessage {
+    param([string]$Path)
+    return "the active config is still the shipped example: '$Path'. Nothing is written or sent with it. Open the settings window, create your own environment and switch to it."
+}
+
+function Assert-DailyBriefFormalConfig {
+    <#
+      Config gate of every formal run: the canonical config exists, parses, is
+      not the shipped example and passes scripts/validate-config.ps1. Throws
+      RUNTIME_CONFIG_ERROR otherwise.
+    #>
+    param([Parameter(Mandatory = $true)][string]$ConfigRoot)
+    $file = Join-Path $ConfigRoot 'daily-brief.config.json'
+    $hint = 'The machine is initialized, so this is a production config problem: restore it from a backup or fix it. Nothing was replaced.'
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+        throw (New-DailyBriefRuntimeError "config not found: '$file'. $hint")
+    }
+    try { $config = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop }
+    catch { throw (New-DailyBriefRuntimeError "config is not valid JSON: '$file' ($($_.Exception.Message)). $hint") }
+    if ($config -isnot [System.Management.Automation.PSCustomObject]) {
+        throw (New-DailyBriefRuntimeError "config is not a JSON object: '$file'. $hint")
+    }
+    if (Test-DailyBriefExampleConfig $config) {
+        throw (New-DailyBriefRuntimeError (Get-DailyBriefExampleConfigMessage $file))
+    }
+    $result = Invoke-DailyBriefConfigValidation -ConfigRoot $ConfigRoot
+    if ($result.ExitCode -ne 0) {
+        $detail = @($result.Lines | Where-Object { $_ -match '^(ERROR|USAGE_ERROR)' } | Select-Object -First 3) -join ' | '
+        throw (New-DailyBriefRuntimeError "config validation failed for '$ConfigRoot': $detail. $hint")
+    }
+}
+
 function Read-DailyBriefLocalConfig {
     <#
       Parse and validate runtime.local.json. Returns a normalized object:
-        machine_id, data_root, email_command (string or $null).
+        machine_id, data_root, config_root, email_command (string or $null).
       Throws RUNTIME_CONFIG_ERROR on any problem. Filesystem existence of
       data_root is checked here; the email tool is checked per stage.
     #>
@@ -198,7 +283,7 @@ function Read-DailyBriefLocalConfig {
         throw (New-DailyBriefRuntimeError "runtime.local.json must be a JSON object: '$Path'.")
     }
 
-    $allowedTop = @('schema_version', 'machine_id', 'data_root', 'tools', 'created_at', 'updated_at')
+    $allowedTop = @('schema_version', 'machine_id', 'data_root', 'config_root', 'tools', 'created_at', 'updated_at')
     $derivedKeys = @('skill_root', 'output_root', 'archive_root', 'status_root', 'evidence_root', 'knowledge_root', 'output', 'status', 'evidence', 'knowledge', 'archive')
     foreach ($name in $cfg.PSObject.Properties.Name) {
         if ($name.StartsWith('_')) { continue }
@@ -231,6 +316,8 @@ function Read-DailyBriefLocalConfig {
         throw (New-DailyBriefRuntimeError "data_root '$dataRoot' is inside the skill directory '$SkillRoot'. Keep run data outside the Git working tree.")
     }
 
+    $configRoot = Resolve-DailyBriefConfigRootValue -LocalConfig $cfg -Path $Path -SkillRoot $SkillRoot
+
     $emailCommand = $null
     if ($null -ne $cfg.tools) {
         if ($cfg.tools -isnot [System.Management.Automation.PSCustomObject]) {
@@ -254,6 +341,7 @@ function Read-DailyBriefLocalConfig {
     return [pscustomobject]@{
         machine_id    = $machineId
         data_root     = $dataRoot
+        config_root   = $configRoot
         email_command = $emailCommand
     }
 }
@@ -266,9 +354,13 @@ function Resolve-DailyBriefRuntime {
       core | collector | writer | supervisor | sender | recovery | weekly |
       monthly | archive | reminder | all. Only 'sender', 'reminder' and 'all'
       require the email tool.
+    .PARAMETER SkipConfigCheck
+      Init, Doctor and Settings only: resolve paths without the config gate,
+      because these tools report or repair the config themselves.
     #>
     param(
-        [string]$Stage = 'core'
+        [string]$Stage = 'core',
+        [switch]$SkipConfigCheck
     )
 
     if (-not $script:DailyBriefStageRequirements.ContainsKey($Stage)) {
@@ -281,13 +373,13 @@ function Resolve-DailyBriefRuntime {
     $local = Read-DailyBriefLocalConfig -Path $location.Path -SkillRoot $skillRoot
 
     $scriptsDir = Join-Path $skillRoot 'scripts'
-    $configDir = Join-Path $skillRoot 'config'
+    $configRoot = $local.config_root
+    if (-not $SkipConfigCheck) { Assert-DailyBriefFormalConfig -ConfigRoot $configRoot }
     $promptDir = Join-Path $skillRoot 'prompt'
     $dataRoot = $local.data_root
     $knowledgeRoot = Join-Path $dataRoot 'knowledge'
 
     $skillFiles = [ordered]@{
-        brief_config            = Join-Path $configDir 'daily-brief.config.json'
         template                = Join-Path (Join-Path $skillRoot 'templates') 'daily-brief.md'
         validator               = Join-Path $scriptsDir 'validate-daily-brief.ps1'
         status_update           = Join-Path $scriptsDir 'update-daily-brief-status.ps1'
@@ -332,7 +424,7 @@ function Resolve-DailyBriefRuntime {
         local_config     = [pscustomobject][ordered]@{ path = $location.Path; source = $location.Source; authority = $location.Authority; simulated = [bool]$location.Simulated }
         skill_root       = $skillRoot
         data_root        = $dataRoot
-        config           = [pscustomobject][ordered]@{ brief = $skillFiles.brief_config }
+        config           = [pscustomobject][ordered]@{ root = $configRoot; brief = (Join-Path $configRoot 'daily-brief.config.json'); profiles = (Join-Path $configRoot 'profiles') }
         output           = [pscustomobject][ordered]@{ root = $dataRoot; archive_root = (Join-Path $dataRoot 'archive') }
         status           = [pscustomobject][ordered]@{ root = (Join-Path $dataRoot 'status'); update_script = $skillFiles.status_update }
         evidence         = [pscustomobject][ordered]@{ root = (Join-Path $dataRoot 'evidence') }
@@ -362,3 +454,5 @@ function Resolve-DailyBriefRuntime {
 # OS glue (final-path checks of the packaged-app redirection). Loading it
 # defines functions only; native helpers compile on first use.
 . (Join-Path $PSScriptRoot 'machine-context.ps1')
+# The config gate runs the validator in this process.
+. (Join-Path $PSScriptRoot 'config-validation.ps1')

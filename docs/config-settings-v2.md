@@ -1,6 +1,10 @@
 # Config & Settings v2
 
-`config/daily-brief.config.json` is the sole configuration authority. Each
+`<config_root>/daily-brief.config.json` is the sole configuration authority.
+`config_root` is a personal folder outside the repository, named in
+`runtime.local.json` (default `~/.daily-brief/config`). The repository only
+carries public data in `config/` (seasonal calendar, places, news source
+catalog) and an example in `examples/config`. Each
 Location Profile contains one complete snapshot of this file. Shared fields
 propagate to every Profile; `profile`, timezone identifiers and
 `weather.locations` remain Profile-specific. Switching replaces the canonical
@@ -9,6 +13,23 @@ with the selected snapshot, with the existing transaction and rollback.
 Every runtime consumer reads the canonical (the resolver's `config.brief`);
 there is no generated or independently editable stage view. Machine paths
 remain exclusively in `runtime.local.json`.
+
+## Formal runs never use the example
+
+Every formal entry (Collector, Writer, finalize, delivery, recovery, weekly,
+monthly, archive, reminder) resolves the personal config through one gate in
+`scripts/lib/runtime-paths.ps1` and stops with `RUNTIME_CONFIG_ERROR` (exit 2),
+writing and sending nothing, when:
+
+- `runtime.local.json` has no `config_root`, or the folder does not exist;
+- the config is missing, is not valid JSON, or fails `validate-config.ps1`;
+- the active Profile id starts with `example-`, the reserved mark of
+  `examples/config`.
+
+`send-if-ready.ps1` applies the example check a second time to the file it
+actually reads. A machine that was never initialized is told to run init; an
+initialized one gets a production config error, and nothing is recreated.
+`tests/test-config-gate.ps1` covers these cases for every entry.
 
 ## Search configuration
 
@@ -64,11 +85,11 @@ remain exclusively in `runtime.local.json`.
   not Open-Meteo) in the save dialog as a reminder; saving is not blocked.
 - Environments (日常设置 → 当前环境): 新建 copies the active snapshot (or
   starts from it with a new timezone and one location), 删除 removes
-  `config/profiles/<id>/`. The id is `[a-z0-9-]` and cannot change. The active
+  `<config_root>/profiles/<id>/`. The id is `[a-z0-9-]` and cannot change. The active
   and the last environment cannot be deleted. Guards as for a save (run
   window, external changes including the list of environment folders); the
-  change is validated on a staged copy of `config/`, applied, validated again
-  and undone on failure. No backup copy is kept; Git history is the record.
+  change is validated on a staged copy of the config, applied, validated again
+  and undone on failure.
 
 ## Recap, knowledge and archive
 
@@ -130,8 +151,9 @@ Writer/Sender are required for staged mode; Supervisor and Recovery are
 recommended optional safeguards.
 
 All writes retain the existing SHA guard, run-window protection, staged
-validation, byte readback and rollback (from the original bytes in memory; no
-backup copy is kept, Git is the history). Settings does not send email
+validation, byte readback and rollback (from the original bytes in memory).
+Before each change the previous config is copied to `<config_root>-backups/<time>/`
+(newest 10 kept), because the folder is outside Git. Settings does not send email
 or modify tasks. Automated tests cover deterministic code and static Agent
 contracts; live Agent adherence and real scheduler configuration require
 separate manual acceptance and production adoption. Neither is performed by

@@ -68,7 +68,7 @@ function Invoke-DailyBriefDoctor {
     )
     $skillRoot = Get-DailyBriefSkillRoot
     $scripts = Join-Path $skillRoot 'scripts'
-    if ([string]::IsNullOrWhiteSpace($ConfigRoot)) { $ConfigRoot = Join-Path $skillRoot 'config' }
+    if ([string]::IsNullOrWhiteSpace($ConfigRoot)) { try { $ConfigRoot = Get-DailyBriefConfigRoot -Roots $Roots } catch { $ConfigRoot = '' } }
     $context = Get-DailyBriefExecutionContext -Roots $Roots
     $checks = New-Object System.Collections.Generic.List[object]
     $add = { param($c) $checks.Add($c) }
@@ -130,7 +130,7 @@ function Invoke-DailyBriefDoctor {
     $runtime = $null
     $rtFacts = [ordered]@{ path = $location.Path; source = $location.Source; authority = $location.Authority; exists = (Test-Path -LiteralPath $location.Path -PathType Leaf) }
     try {
-        $runtime = Resolve-DailyBriefRuntime -Stage 'core'
+        $runtime = Resolve-DailyBriefRuntime -Stage 'core' -SkipConfigCheck
         $rtFacts.machine_id = $runtime.machine_id
         $rtFacts.data_root = $runtime.data_root
         $note = if ($location.Overridden) { "（由 $($script:DailyBriefRuntimeEnvVar) 指定；每个运行 Daily Brief 的 Agent / 定时任务都必须设置同一变量）" } else { '' }
@@ -172,7 +172,7 @@ function Invoke-DailyBriefDoctor {
     $validator = Join-Path $scripts 'validate-config.ps1'
     # In this process (lib/config-validation.ps1): same output and exit code
     # as `pwsh -File validate-config.ps1`, without a second pwsh start.
-    $vresult = Invoke-DailyBriefConfigValidation -ConfigRoot $ConfigRoot
+    $vresult = if ($ConfigRoot) { Invoke-DailyBriefConfigValidation -ConfigRoot $ConfigRoot } else { @{ ExitCode = 2; Lines = @('USAGE_ERROR: 本机运行配置没有给出可用的 config_root，无法定位个人配置。') } }
     $vout = @($vresult.Lines)
     $vcode = $vresult.ExitCode
     $issues = @($vout | Where-Object { $_ -match '^(ERROR|WARN) ' })
@@ -185,16 +185,23 @@ function Invoke-DailyBriefDoctor {
     }
 
     $brief = $null
+    if (-not $ConfigRoot) { $ConfigRoot = '<config_root>' }
     try { $brief = Get-Content -LiteralPath (Join-Path $ConfigRoot 'daily-brief.config.json') -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop } catch { }
     $profilesRoot = Join-Path $ConfigRoot 'profiles'
     $ids = @(if (Test-Path -LiteralPath $profilesRoot) { Get-ChildItem -LiteralPath $profilesRoot -Directory | Where-Object { -not $_.Name.StartsWith('.') } | Sort-Object Name | ForEach-Object Name })
     $activeId = if ($brief) { [string]$brief.profile.id } else { '' }
     $pf = [ordered]@{ active = $activeId; display_name = $(if ($brief) { [string]$brief.profile.display_name } else { '' }); timezone = $(if ($brief) { [string]$brief.timezone } else { '' }); profiles = $ids }
-    if (-not $brief) {
-        & $add (New-DailyBriefDoctorCheck 'profile' 'core' '当前环境（Location Profile）' $true 'error' 'unreadable' '无法读取 config/daily-brief.config.json。' $pf)
+    if ($ConfigRoot -eq '<config_root>') {
+        & $add (New-DailyBriefDoctorCheck 'profile' 'core' '当前环境（Location Profile）' $true 'unknown' 'runtime_unresolved' '本机运行配置无法解析，因此无法定位个人配置。' $pf)
+    }
+    elseif (-not $brief) {
+        & $add (New-DailyBriefDoctorCheck 'profile' 'core' '当前环境（Location Profile）' $true 'error' 'unreadable' '无法读取 daily-brief.config.json。' $pf)
     }
     elseif ($ids -notcontains $activeId) {
-        & $add (New-DailyBriefDoctorCheck 'profile' 'core' '当前环境（Location Profile）' $true 'error' 'active_snapshot_missing' "当前环境 '$activeId' 在 config/profiles/ 下没有快照。" $pf)
+        & $add (New-DailyBriefDoctorCheck 'profile' 'core' '当前环境（Location Profile）' $true 'error' 'active_snapshot_missing' "当前环境 '$activeId' 在 profiles/ 下没有快照。" $pf)
+    }
+    elseif (Test-DailyBriefExampleConfig $brief) {
+        & $add (New-DailyBriefDoctorCheck 'profile' 'core' '当前环境（Location Profile）' $true 'error' 'example_config' '还在使用仓库自带的示例配置，正式任务会停止，不写作也不发信。' $pf '打开设置窗口，新建自己的环境并切换过去。')
     }
     else {
         $pst = if ($vcode -eq 0) { 'ok' } elseif ($vcode -eq 1) { 'attention' } else { 'unknown' }

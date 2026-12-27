@@ -1,0 +1,504 @@
+{
+  "timezone": "Asia/Shanghai",
+  "validator_timezone_id": "China Standard Time",
+  "profile": {
+    "id": "example-shanghai",
+    "display_name": "示例·上海"
+  },
+  "runtime_paths": {
+    "source": "machine-local",
+    "resolver": "scripts/resolve-runtime.ps1",
+    "note": "本文件不含任何机器路径。skill 内部资源（scripts/templates/prompt/config）由脚本自身定位；数据目录（output/status/evidence/knowledge/archive）从本机 runtime.local.json 的 data_root 派生；外部工具（email）读 runtime.local.json 的 tools.*。运行时先执行 resolver 取得 <runtime.*> 路径；失败即停止，不得猜测或替换路径。契约见 SKILL.md「Local Runtime Contract」。"
+  },
+  "output": {
+    "month_folder_format": "yyyy-MM",
+    "file_name_format": "yyyy-MM-dd-早间简报.md"
+  },
+  "validator": {
+    "command_contract": "pwsh -File <runtime.validator.path> -FilePath <output_file> -ExpectedDate <yyyy-MM-dd> -TimeZone <validator_timezone_id>"
+  },
+  "email": {
+    "subject_format": "yyyy年MM月dd日 早间简报",
+    "palette": "amber",
+    "cover": "bing",
+    "failure_subject_format": "[故障] 早间简报未发送 - yyyy-MM-dd",
+    "send_markdown": true,
+    "command_contract": "<runtime.email.command> --subject <subject> --body-file <output_file> --html-file <evidence_dir>/email.html [--inline-image daily-brief-cover=<cover_file>] (render failure: --markdown)"
+  },
+  "main_controller": {
+    "self_check_required": true,
+    "self_check_scope": "P0/P1 only",
+    "delivery_reason_on_pass": "validator_pass_controller_self_check_pass"
+  },
+  "writer_pipeline": {
+    "mode": "inline",
+    "_mode_note": "inline: controller 内联自写，不启动 subagent writer，省时间省 token。pipeline: primary writer → fallback writer → 自写三级链。切换此字段即可，下方 writer 配置保留不动。",
+    "note": "Writer 行为由 mode 控制。inline 模式下 controller 直接内联写作。pipeline 模式下：controller 依次调用 writer，每个仅调用一次零重试。",
+    "primary_writer": {
+      "agent_id": "writer-a",
+      "agent_name": "Writer A",
+      "model": null,
+      "_model_note": "model is intentionally null. Pass only agent_id to subagent; the target agent uses its own default model. See agent config for the current provider/model.",
+      "role": "primary writer subagent",
+      "note": "Called once per daily run. On failure, immediately fall through to fallback writer."
+    },
+    "fallback_writer": {
+      "agent_id": "writer-b",
+      "agent_name": "Writer B",
+      "model": null,
+      "_model_note": "model is intentionally null. Pass only agent_id to subagent; the target agent uses its own default model. See agent config for the current provider/model.",
+      "role": "fallback writer subagent",
+      "note": "Called only when primary writer fails. On failure, controller enters self-writing mode."
+    },
+    "controller_self_writing": {
+      "enabled": true,
+      "note": "inline 模式：controller 直接内联写作，不走 writer 链。pipeline 模式：当 primary 和 fallback 都失败时，controller 直接写作。此为正式候选稿，非降级替补。"
+    }
+  },
+  "self_check": {
+    "status_on_pass": "PASS",
+    "forbid_new_search": true,
+    "forbid_subagents": true,
+    "forbid_full_rewrite": true,
+    "checklist": [
+      "date_correct",
+      "location_correct",
+      "no_empty_fields_placeholders_or_failure_notices",
+      "no_ai_process_or_debug_text",
+      "no_obvious_major_unsourced_judgment",
+      "no_duplicate_paragraphs",
+      "no_severe_structure_breakage"
+    ],
+    "required": true,
+    "scope": "P0/P1 only",
+    "delivery_reason_on_pass": "validator_pass_controller_self_check_pass"
+  },
+  "status": {
+    "enabled": true,
+    "file_name_format": "yyyy-MM-dd.json",
+    "fields": [
+      "date",
+      "run_started",
+      "brief_written",
+      "brief_path",
+      "validator_status",
+      "self_check_status",
+      "gate_status",
+      "delivery_allowed",
+      "delivery_reason",
+      "email_sent",
+      "sent_at",
+      "error",
+      "updated_at",
+      "throttle_triggered",
+      "degraded_mode",
+      "rate_limit_events",
+      "sources_attempted",
+      "sources_verified",
+      "run_type",
+      "collector_status",
+      "evidence_written",
+      "writer_status",
+      "supervisor_status",
+      "supervisor_action",
+      "blocked_at",
+      "blocked_reason",
+      "post_write_check",
+      "manual_review_required"
+    ],
+    "initial": {
+      "date": "",
+      "run_started": true,
+      "brief_written": false,
+      "brief_path": "",
+      "validator_status": "PENDING",
+      "self_check_status": "SKIPPED",
+      "gate_status": "PENDING",
+      "delivery_allowed": false,
+      "delivery_reason": "",
+      "email_sent": false,
+      "sent_at": null,
+      "error": null,
+      "updated_at": "",
+      "throttle_triggered": false,
+      "degraded_mode": false,
+      "rate_limit_events": 0,
+      "sources_attempted": 0,
+      "sources_verified": 0,
+      "run_type": "main",
+      "collector_status": "PENDING",
+      "evidence_written": false,
+      "writer_status": "PENDING",
+      "supervisor_status": "PENDING",
+      "supervisor_action": "",
+      "blocked_at": "",
+      "blocked_reason": "",
+      "post_write_check": "NONE",
+      "manual_review_required": false
+    }
+  },
+  "send_if_ready": {
+    "enabled": true,
+    "is_sub_action_of_recovery": true,
+    "shared_delivery_entry": true,
+    "command_contract": "pwsh -File <runtime.send_if_ready.command> -Date <yyyy-MM-dd>",
+    "description": "Stage 2/3/4 共用的唯一正式邮件发送入口。Stage 2/3 在内容门禁通过并持久化完整 SENDABLE 状态后调用；Recovery 在补发条件满足时作为调用方之一调用。send-if-ready 重新验证门禁、重跑 validator 后发送，成功时置 email_sent=true；发送层失败保持 SENDABLE/delivery_allowed=true 并记录 error，不把 delivery_allowed 改回 false。",
+    "usage": "pwsh -File <runtime.send_if_ready.command> -Date <yyyy-MM-dd>"
+  },
+  "schedule": {
+    "_note": "每日运行时刻（HH:mm，config 时区）：外部定时任务（Agent 平台 / 系统定时器）运行各阶段的时间。这里是声明，修改它不会自动改定时任务，需要同步到运行平台。设置窗口在 collector 到 recovery（含 recovery 这一分钟）之间禁止保存和切换。",
+    "collector": "08:00",
+    "writer_sender": "08:15",
+    "supervisor": "08:20",
+    "recovery": "08:30"
+  },
+  "recovery": {
+    "enabled": false,
+    "command_contract": "pwsh -File <runtime.recovery.command> -Date <yyyy-MM-dd>",
+    "delete_status_on_success": true,
+    "keep_status_on_failure": true,
+    "notify_on_failure": true,
+    "description": "08:30 independent cron job. Checks status, recovers if possible, deletes status on success, notifies desktop on failure."
+  },
+  "weather": {
+    "locations": [
+      {
+        "id": "shanghai-pudong",
+        "role": "self",
+        "location": "上海市浦东新区",
+        "display_area": "上海·浦东",
+        "latitude": 31.22,
+        "longitude": 121.54,
+        "nearby_reference": [
+          "花木街道",
+          "世纪公园",
+          "世纪公园地铁站",
+          "浦东大道",
+          "世纪大道"
+        ],
+        "search_queries": [
+          "浦东新区 天气预报 中国天气网",
+          "浦东新区 气象预警 中央气象台",
+          "上海 逐小时降水预报 中国天气网"
+        ]
+      },
+      {
+        "id": "hangzhou-xixing",
+        "role": "other",
+        "location": "浙江省杭州市滨江区",
+        "display_area": "杭州·西兴",
+        "latitude": 30.20,
+        "longitude": 120.21,
+        "nearby_reference": [
+          "西兴街道",
+          "西兴地铁站"
+        ],
+        "search_queries": [
+          "杭州 西兴 天气预报 中国天气网",
+          "杭州 气象预警 中央气象台"
+        ]
+      }
+    ],
+    "require_warning_check": true,
+    "required_fields": [
+      "天气状况",
+      "最高气温",
+      "最低气温",
+      "分时段降水概率",
+      "警报/注意报",
+      "带伞建议"
+    ]
+  },
+  "news": {
+    "count_min": 2,
+    "count_target": 4,
+    "count_max": 6,
+    "allow_fewer_if_unverified": true,
+    "initial_query_limit": 3,
+    "query_limit": 8,
+    "candidate_limit": 12,
+    "region_order": [
+      "日本",
+      "中国",
+      "亚洲其他",
+      "美国",
+      "其他地区"
+    ],
+    "discovery_queries": {
+      "ja": [
+        "日本 政府 国会 経済 NHK 時事通信",
+        "日本 社会 災害 事件 共同通信"
+      ],
+      "zh": [
+        "新华社 国务院 外交部 要闻",
+        "中国 经济 社会 政策 新华社 央视新闻"
+      ],
+      "en": [
+        "Reuters AP Japan China Asia news",
+        "Reuters AP global economy diplomacy conflict"
+      ]
+    },
+    "supplement_queries": {
+      "enabled": true,
+      "max_queries": 2,
+      "triggers": ["candidate_pool_insufficient", "priority_region_gap", "high_impact_gap"],
+      "queries": [
+        {"lang": "zh", "query": "新华社 首次 重大 突破 发布"},
+        {"lang": "en", "query": "Reuters first historic breakthrough announced"},
+        {"lang": "ja", "query": "NHK 初 史上初 決定 発表"}
+      ]
+    },
+    "selection_policy": {
+      "preverify_sort": true,
+      "postverify_rerank": true,
+      "post_target_lookahead_limit": 2,
+      "better_candidate_action": "replace_lowest_ranked",
+      "expansion": {
+        "enabled": true,
+        "max_count": 6,
+        "region_gap_alone_is_insufficient": true,
+        "requires_verified_exceptional_independent_event": true
+      }
+    },
+    "timeliness": {
+      "current_hours": 24,
+      "recent_hours": 72,
+      "hard_expiry_days": 7,
+      "use_latest_substantive_update": true
+    },
+    "verification_queries": [
+      "Reuters Japan",
+      "Reuters China",
+      "AP News Asia",
+      "NHK ニュース",
+      "共同通信 ニュース",
+      "日経 ニュース",
+      "site:news.cn 要闻"
+    ],
+    "preferred_sources": [
+      "Reuters",
+      "AP News",
+      "BBC",
+      "NHK",
+      "Kyodo",
+      "Nikkei",
+      "新华社",
+      "央视新闻",
+      "人民日报",
+      "時事通信"
+    ],
+    "avoid_sources": [
+      "低质量聚合站",
+      "SEO新闻站",
+      "内容农场",
+      "不明转载站",
+      "未经核验的社交媒体"
+    ]
+  },
+  "deep_reading": {
+    "enabled": true,
+    "count_min": 0,
+    "count_target": 1,
+    "count_max": 1,
+    "freshness_days": 30,
+    "allow_older_if_evergreen": true,
+    "dedupe_days": 7,
+    "initial_query_limit": 2,
+    "query_limit": 3,
+    "candidate_limit": 4,
+    "selection_priority": [
+      "公共政策与社会",
+      "AI与数字技术",
+      "日本与东亚",
+      "产品、UX与创新",
+      "经济与产业",
+      "科学、健康与环境",
+      "数据与研究方法"
+    ],
+    "topic_queries": [
+      {
+        "topic": "公共政策与社会",
+        "queries": [
+          "peer-reviewed study social policy inequality findings",
+          "Pew Research Center survey public opinion society"
+        ]
+      },
+      {
+        "topic": "日本与东亚",
+        "queries": [
+          "Japan East Asia study journal society labor demographic",
+          "East Asia Forum analysis Japan China Korea"
+        ]
+      },
+      {
+        "topic": "经济与产业",
+        "queries": [
+          "economics working paper new evidence productivity industry",
+          "World Bank research development economics"
+        ]
+      },
+      {
+        "topic": "产品、UX与创新",
+        "queries": [
+          "Nielsen Norman Group article UX research",
+          "site:arxiv.org human computer interaction user study"
+        ]
+      },
+      {
+        "topic": "AI与数字技术",
+        "queries": [
+          "site:arxiv.org AI agents evaluation",
+          "AI study findings society work education research"
+        ]
+      },
+      {
+        "topic": "科学、健康与环境",
+        "queries": [
+          "PLOS Lancet study public health environment findings",
+          "Carbon Brief analysis climate research"
+        ]
+      },
+      {
+        "topic": "数据与研究方法",
+        "queries": [
+          "site:pewresearch.org methods data labs",
+          "survey methodology measurement study journal data quality"
+        ]
+      }
+    ],
+    "discovery_queries": [
+      "Quanta Magazine new research",
+      "The Conversation new study explained",
+      "Nature news new study findings",
+      "Our World in Data new article",
+      "Pew Research Center short reads"
+    ],
+    "preferred_sources": [
+      "Pew Research Center",
+      "Our World in Data",
+      "World Bank",
+      "East Asia Forum",
+      "Nippon.com",
+      "The Conversation",
+      "360info",
+      "ProPublica",
+      "Aeon",
+      "Works in Progress",
+      "Quanta Magazine",
+      "The Pudding",
+      "Nature Portfolio",
+      "PLOS",
+      "The Lancet",
+      "arXiv（预印本）",
+      "Nielsen Norman Group",
+      "Carbon Brief",
+      "Knowable Magazine"
+    ],
+    "avoid_sources": [
+      "内容农场",
+      "SEO聚合站",
+      "未经署名的转载站",
+      "纯情绪化评论",
+      "标题党自媒体",
+      "不明转载站"
+    ],
+    "required_record_fields": [
+      "推荐标题",
+      "来源页面标题",
+      "URL",
+      "发布时间或更新时间",
+      "文章类型",
+      "为什么值得读",
+      "可用于哪个方向",
+      "直接支持：YES / NO"
+    ],
+    "failure_is_nonfatal": true
+  },
+  "time_budget": {
+    "note": "手动切换。稳定用 'relaxed'，频繁超时或限流时切 'strict'。Agent 不感知自身模型 ID，不做自动检测。",
+    "active_profile": "relaxed",
+    "profiles": {
+      "relaxed": {
+        "description": "宽松模式，不限时，7-12 分钟完整采集。适用于主控稳定、无频繁 429 的场景。",
+        "enabled": true
+      },
+      "strict": {
+        "description": "严格模式，限时防超时/429。120 秒后不再新搜深度阅读，160 秒后强制跳深度阅读进写作。",
+        "enabled": true,
+        "max_time_checks": 3,
+        "after_weather_news": {
+          "no_new_deep_reading_search_after_seconds": 120,
+          "skip_deep_reading_after_seconds": 160
+        },
+        "after_deep_reading": {
+          "always_enter_writing": true
+        }
+      }
+    }
+  },
+  "cleanup": {
+    "success_cleanup": {
+      "enabled": true,
+      "run_in_recovery": true,
+      "delete_status_last": true,
+      "require_email_sent": true,
+      "require_validator_pass": true,
+      "require_self_check_pass": true,
+      "clean_evidence": true,
+      "clean_patch_files": true,
+      "clean_temp_files": true,
+      "clean_recovered_candidates_if_no_manual_review": true,
+      "preserve_failure_artifacts": true,
+      "preserve_logs": true,
+      "preserve_knowledge_indexes": true
+    }
+  },
+  "evidence": {
+    "enabled": true,
+    "date_folder_format": "yyyy-MM-dd",
+    "files": {
+      "weather": "weather.json",
+      "news": "news.json",
+      "deep_reading": "deep_reading.json",
+      "sources": "sources.json",
+      "collector_status": "collector-status.json"
+    }
+  },
+  "throttle": {
+    "enabled": true,
+    "search_batch_delay_ms": [3000, 5000],
+    "source_open_interval_ms": 2000,
+    "first_429_cooldown_ms": [20000, 30000],
+    "max_429_before_stop": 2,
+    "degraded_source_budget_factor": 0.5
+  },
+  "post_write_check": {
+    "min_bytes": 500
+  },
+  "recap": {
+    "weekly": {
+      "enabled": true,
+      "trigger": "scheduled",
+      "schedule": {
+        "weekday": "Sunday",
+        "time": "21:00"
+      }
+    },
+    "monthly": {
+      "enabled": true,
+      "trigger": "scheduled",
+      "schedule": {
+        "day_of_month": 1,
+        "time": "00:05"
+      }
+    },
+    "archive": {
+      "enabled": true,
+      "trigger": "scheduled",
+      "schedule": {
+        "day_of_month": 1,
+        "time": "01:00"
+      }
+    }
+  }
+}

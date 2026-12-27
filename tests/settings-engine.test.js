@@ -15,7 +15,7 @@ const E = createConfigEngine(rules);
 const BRIEF = "daily-brief.config.json", RUNTIME = "daily-brief.config.json";
 function assert(cond, msg) { if (!cond) { console.log("FAIL: " + msg); process.exit(1); } }
 function pass(msg) { console.log("PASS: " + msg); }
-function read(rel) { const text = fs.readFileSync(path.join(repo, "config", rel), "utf8"); return { text, value: E.parseJsonStrict(text, rel) }; }
+function read(rel) { const text = fs.readFileSync(path.join(repo, "examples/config", rel), "utf8"); return { text, value: E.parseJsonStrict(text, rel) }; }
 function changedLines(a, b) {
   const x = a.split("\n"), y = b.split("\n");
   let n = 0;
@@ -25,7 +25,7 @@ function changedLines(a, b) {
 
 // Workspace as the settings window builds it.
 const ws = { files: {} };
-const profiles = fs.readdirSync(path.join(repo, "config/profiles"), { withFileTypes: true }).filter(d => d.isDirectory() && !d.name.startsWith(".")).map(d => d.name).sort();
+const profiles = fs.readdirSync(path.join(repo, "examples/config/profiles"), { withFileTypes: true }).filter(d => d.isDirectory() && !d.name.startsWith(".")).map(d => d.name).sort();
 for (const name of [BRIEF]) {
   ws.files[name] = { canonical: read(name), snapshots: {} };
   for (const id of profiles) ws.files[name].snapshots[id] = read("profiles/" + id + "/" + name);

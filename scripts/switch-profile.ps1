@@ -19,7 +19,7 @@
 
 .PARAMETER ProfileRoot
   Directory that holds profile subdirectories.
-  Default: <repo>\config\profiles.
+  Default: <ConfigRoot>\profiles.
 
 .PARAMETER ConfigRoot
   Directory holding the single canonical config.
@@ -53,8 +53,11 @@ $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repoRoot = Split-Path -Parent $scriptDir
-if ([string]::IsNullOrWhiteSpace($ProfileRoot)) { $ProfileRoot = Join-Path $repoRoot "config\profiles" }
-if ([string]::IsNullOrWhiteSpace($ConfigRoot)) { $ConfigRoot = Join-Path $repoRoot "config" }
+if ([string]::IsNullOrWhiteSpace($ConfigRoot)) {
+    . (Join-Path $scriptDir "lib/runtime-paths.ps1")
+    try { $ConfigRoot = Get-DailyBriefConfigRoot } catch { Write-Output $_.Exception.Message; exit 2 }
+}
+if ([string]::IsNullOrWhiteSpace($ProfileRoot)) { $ProfileRoot = Join-Path $ConfigRoot "profiles" }
 
 $canonicalNames = @("daily-brief.config.json")
 $profileDir = Join-Path $ProfileRoot $Profile

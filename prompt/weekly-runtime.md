@@ -7,7 +7,8 @@
 
 ## 配置开关与期望调度
 
-先读取唯一权威 `config/daily-brief.config.json` 的 `recap.weekly.enabled`、`recap.weekly.schedule` 和 `timezone`，再解析本机 runtime 或读取数据。
+先读取唯一权威 `<config_root>/daily-brief.config.json` 的 `recap.weekly.enabled`、`recap.weekly.schedule` 和 `timezone`，再解析本机 runtime 或读取数据。
+用 `pwsh -NoProfile -File "<skill_root>/scripts/resolve-config.ps1"` 取得它的绝对路径；输出 `RUNTIME_CONFIG_ERROR` 或退出码非 0 时立即停止并报告原文，不写作、不发信，也不改用示例配置。
 `enabled=false` 时立即结束：不解析 runtime、不读写日报/知识库、不发通知、不移动目录。手动触发同样遵守开关。
 schedule 是期望的外部触发时刻，不证明外部定时任务已建立；执行日期、周/月范围与时间判断都使用 config 时区。平台上的现有任务必须由用户自己的 Agent 单独核对和同步。
 
@@ -17,7 +18,7 @@ schedule 是期望的外部触发时刻，不证明外部定时任务已建立�
 
 ## 1. 日期范围
 
-- 使用 `config/daily-brief.config.json` 中的 timezone（如 `Asia/Tokyo` / `Asia/Shanghai`）确定的本地日期。
+- 使用 `<config_root>/daily-brief.config.json` 中的 timezone（如 `Asia/Tokyo` / `Asia/Shanghai`）确定的本地日期。
 - 默认范围：config 时区今天所在的 ISO 周（周一至周日）。
 - 手动补跑：用户在触发时明确给出 ISO 周（如 `2026-W39`）时，范围改为该周的周一至周日；只接受 `YYYY-Wxx` 且该周日不晚于 config 时区今天，格式不对或是未来的周时停止并说明，不猜测。补跑只换周范围，其余规则不变。
 - 不使用 UTC 日期替代 config 时区周范围。
@@ -186,7 +187,7 @@ Markdown 写盘成功后才开始提取；准备记录时完整读取
 
 ### 天气
 
-调用 `scripts/resolve-display-area-map.ps1`（无参数）取得全部 `config/profiles/*` 的映射，
+调用 `scripts/resolve-display-area-map.ps1`（无参数）取得全部 `<config_root>/profiles/*` 的映射，
 不能只用当前 canonical。按每份日报天气段落 1..N 个地点 block 提取；location 取 display_area 映射值。
 `conflicts` 或无法对应时跳过 block，维护备注说明，不得猜测。
 天气信息足够详细（至少有状况与气温）才提取；缺失/不可用时跳过并标记，不补搜。

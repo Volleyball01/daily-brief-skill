@@ -48,8 +48,9 @@
   not touch status; the email tool is only required at the moment of sending.
 
 .PARAMETER ConfigPath
-  Path to daily-brief.config.json (settings only, no paths). Default: the
-  skill's own config/daily-brief.config.json.
+  Path to daily-brief.config.json (settings only, no paths). Default:
+  <config_root>/daily-brief.config.json from runtime.local.json. The shipped
+  example is refused, whichever way it is passed (exit 2).
 
 .PARAMETER Force
   Re-send even if email_sent=true (for testing).
@@ -99,6 +100,13 @@ if (-not (Test-Path -LiteralPath $ConfigPath)) {
 }
 
 $config = Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
+
+# Second gate, same check as the runtime resolver: -ConfigPath may name
+# another file than the one the resolver checked.
+if (Test-DailyBriefExampleConfig $config) {
+    Write-Output (New-DailyBriefRuntimeError (Get-DailyBriefExampleConfigMessage $ConfigPath))
+    exit 2
+}
 
 # Resolve date
 if ([string]::IsNullOrWhiteSpace($Date)) {

@@ -25,7 +25,7 @@ verified on real machines. Other platforms keep the same Core; their glue is
 meant to be adapted by the user's own Agent (Issue #37 Phase C). Nothing here
 claims macOS / Linux support.
 
-Location Profiles (`config/profiles/<id>/`) answer *where the person is*
+Location Profiles (`<config_root>/profiles/<id>/`) answer *where the person is*
 (timezone, weather places). The machine runtime answers *where data and
 tools are on this computer*. Neither contains the other.
 
@@ -36,7 +36,8 @@ folders:
 
 | Role | Meaning and authority |
 |---|---|
-| `skill_root` | Daily Brief source root containing `SKILL.md`, `prompt/`, `scripts/` and `config/`; scripts discover it from their own location. Repository-relative references are based here. |
+| `skill_root` | Daily Brief source root containing `SKILL.md`, `prompt/`, `scripts/` and the public data in `config/`; scripts discover it from their own location. Repository-relative references are based here. |
+| `config_root` | Personal config: canonical config and Location Profiles. Named in `runtime.local.json`, always outside the source repository, never replaced by the example. |
 | `agent_workspace` | The external platform's workspace/working directory. It may equal or differ from `skill_root`; it is not config or runtime path authority. This label introduces no config key or new directory requirement. |
 | `data_root` | The existing machine-runtime data path role; derived artifact paths come from the resolver. The existing contract keeps data outside the source repository. |
 

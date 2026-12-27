@@ -4,7 +4,7 @@ param(
 )
 
 # Resolves the stable display_area -> location map from ALL profile configs
-# under config/profiles/*/daily-brief.config.json.
+# under <config_root>/profiles/*/daily-brief.config.json (runtime.local.json).
 #
 # Why: weekly recap extracts weather from briefs written during the whole week,
 # but the active canonical config may have been switched to another profile
@@ -26,7 +26,7 @@ param(
 #
 # Output (stdout, or OutFile when given): UTF-8 no BOM JSON
 # {
-#   "source": "config/profiles/*/daily-brief.config.json",
+#   "source": "<config_root>/profiles/*/daily-brief.config.json",
 #   "mappings": [ { "display_area": "...", "location": "...", "profiles": ["..."] } ],
 #   "conflicts": [ { "display_area": "...", "locations": ["..."], "profiles": ["..."] } ]
 # }
@@ -40,7 +40,16 @@ $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 $OutputEncoding = $Utf8NoBom
 
 if ([string]::IsNullOrWhiteSpace($ProfilesRoot)) {
-    $ProfilesRoot = Join-Path (Split-Path -Parent $PSScriptRoot) "config\profiles"
+    . (Join-Path (Join-Path $PSScriptRoot "lib") "runtime-paths.ps1")
+    try {
+        $configRoot = Get-DailyBriefConfigRoot
+        Assert-DailyBriefFormalConfig -ConfigRoot $configRoot
+    }
+    catch {
+        Write-Output $_.Exception.Message
+        exit 2
+    }
+    $ProfilesRoot = Join-Path $configRoot "profiles"
 }
 
 if (-not (Test-Path -LiteralPath $ProfilesRoot)) {

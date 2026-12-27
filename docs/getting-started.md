@@ -14,7 +14,8 @@ git clone https://github.com/Volleyball01/daily-brief-skill.git
 平台 workspace/working directory 可等于或不同于 `<skill_root>`；这些是 [path roles](portable-runtime-and-deployment.md#path-roles)，不要求新建第三个目录。
 执行前替换占位符；Windows 使用 PowerShell 7 (`pwsh`)，不是 Windows PowerShell 5。
 这两个目录必须分离。数据目录承载月份、status、evidence、knowledge、archive；
-Profile 保存地点和时区，本机 runtime 保存数据及邮件工具的位置。
+个人配置（偏好、Profile 的地点和时区）放在仓库外的 `config_root`，默认是
+`~/.daily-brief/config/`；本机 runtime 保存数据、个人配置和邮件工具的位置。
 
 ## 2. 检查系统和依赖
 
@@ -39,7 +40,9 @@ Node.js 用于 Settings 前端自动化测试，不是日常 Agent 研究能力�
 pwsh -NoProfile -File "<skill_root>/scripts/init-runtime.ps1" -DataRoot "<data_root>" -CreateDataRoot -NoEmail -NonInteractive
 ```
 
-该命令创建数据目录和机器级 runtime；`-NoEmail` 表示尚未配置邮件工具，
+该命令创建数据目录和机器级 runtime，并把 `examples/config` 复制成你的个人配置
+（可用 `-ConfigRoot` 换位置）。示例配置只用来看界面和学习：在你切换到自己的环境
+之前，正式任务会报 `RUNTIME_CONFIG_ERROR` 停下，不写作也不发信。`-NoEmail` 表示尚未配置邮件工具，
 **不等于关闭 config 的自动发送**。先在 Settings 关闭 Daily 自动发送，验证阶段
 不要启动 sender 或正式日常任务。若使用发送或提醒，应将上面 `-NoEmail` 替换为
 `-EmailCommand "<email_command>"`，工具路径必须真实存在；配置工具不会发送邮件。
@@ -48,21 +51,26 @@ pwsh -NoProfile -File "<skill_root>/scripts/init-runtime.ps1" -DataRoot "<data_r
 默认 authority 是 `~/.daily-brief/runtime.local.json`；显式绝对路径环境变量
 `DAILY_BRIEF_RUNTIME_CONFIG` 优先且没有 fallback。已有文件一致时报告 UNCHANGED；
 更改已有配置需显式 `-Update` 并保留备份。
+已初始化的机器如果个人配置丢失、损坏或校验失败，正式任务会停止并说明原因；init
+也不会用示例重建它，请从备份恢复（设置窗口每次改动前的版本在 `<config_root>-backups`）。
 日常任务只 resolve，不反复 init。详情见 [runtime 架构](portable-runtime-and-deployment.md)。
 
 ## 4. 选择或创建 Location Profile
 
-现有 Profile 位于 `config/profiles/`，每个目录包含完整 canonical snapshot。
-在日常运行窗口外选择并切换，例如：
+先打开设置窗口（第 5 步），在「日常设置 → 当前环境」新建自己的环境，填好时区和
+地点，再切换过去。环境 ID 不能以 `example-` 开头，这个前缀留给自带的示例。
+示例环境 `example-osaka`、`example-shanghai` 可以随后删除。
+
+Profile 位于 `<config_root>/profiles/`，每个目录包含完整 canonical snapshot。
+也可以在日常运行窗口外用命令切换：
 
 ```powershell
-pwsh -NoProfile -File "<skill_root>/scripts/switch-profile.ps1" -Profile japan-osaka
+pwsh -NoProfile -File "<skill_root>/scripts/switch-profile.ps1" -Profile <id>
 ```
 
-仓库没有 create-profile 命令。新 Profile 由维护 Agent 从完整有效 snapshot 创建，
-仅调整 `profile.*`、`timezone`、`validator_timezone_id`、`weather.locations[]`；
-其他共享偏好保持相同。校验后再切换，不手工拼一个缺字段的 config，不把机器路径
-写进 Profile。已有三个 Profile 是示例/可切换配置，不是每个用户都必须使用的地点。
+由 Agent 代建时，从完整有效 snapshot 复制，仅调整 `profile.*`、`timezone`、
+`validator_timezone_id`、`weather.locations[]`；其他共享偏好保持相同。校验后再切换，
+不手工拼一个缺字段的 config，不把机器路径写进 Profile。
 
 ## 5. 打开 Settings
 
@@ -90,8 +98,8 @@ pwsh -NoProfile -File "<skill_root>/scripts/resolve-runtime.ps1" -Stage writer
 pwsh -NoProfile -File "<skill_root>/scripts/doctor.ps1"
 ```
 
-config validator 应 PASS；resolver 应退出 0，data_root 应在 repo 外、config.brief
-指向仓库内的 canonical config。退出 2 / RUNTIME_CONFIG_ERROR 必须停止修复，
+config validator 应 PASS；resolver 应退出 0，data_root 和 config.brief
+都应在 repo 外。退出 2 / RUNTIME_CONFIG_ERROR 必须停止修复，
 不能猜路径或创建替代目录。Doctor 的 attention/unknown 需读具体项；overall 不证明
 邮件送达、网页搜索或外部任务就绪。
 
@@ -179,7 +187,8 @@ sender，reminder 先 resolve reminder。真实测试邮件可选择，但不是
 
 ## 换机器、重装与换 Agent
 
-源码/config/Profile 可携带；机器级 runtime 必须重新核对数据目录和工具，数据
+源码从仓库重新下载；个人配置（`config_root` 整个文件夹）自己备份并带过去，init 时用
+`-ConfigRoot` 指向它；机器级 runtime 必须重新核对数据目录和工具，数据
 迁移应另行备份并由用户批准，不能从新机器复制旧绝对路径盲用。换 Agent 但不换
 机器通常保留 runtime，重新检查权限、搜索/脚本/邮件能力及 scheduler actual state。
 外部任务可能仍在旧平台启用，先检查以避免重复运行。新机器用

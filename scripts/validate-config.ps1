@@ -67,7 +67,11 @@ try { [Console]::OutputEncoding = $Utf8NoBom } catch { }
 $OutputEncoding = $Utf8NoBom
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-if ([string]::IsNullOrWhiteSpace($ConfigRoot)) { $ConfigRoot = Join-Path $repoRoot "config" }
+if ([string]::IsNullOrWhiteSpace($ConfigRoot) -and [string]::IsNullOrWhiteSpace($ConfigPath)) {
+    # Personal config of this machine (config_root in runtime.local.json).
+    . (Join-Path $PSScriptRoot "lib/runtime-paths.ps1")
+    try { $ConfigRoot = Get-DailyBriefConfigRoot } catch { Write-Output "USAGE_ERROR: $($_.Exception.Message)"; exit 2 }
+}
 if ([string]::IsNullOrWhiteSpace($RulesPath)) { $RulesPath = Join-Path $repoRoot "scripts/settings/config-rules.json" }
 
 # ---------------------------------------------------------------
