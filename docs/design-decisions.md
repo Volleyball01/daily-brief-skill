@@ -74,13 +74,12 @@ These documents therefore never present a design as a measured runtime result.
 
 ## Part II — Product layer
 
-### 6. One config authority, with explicit and fail-closed migration
+### 6. One config authority
 
 Earlier versions had a full config and separate runtime configs that could drift apart. Now one canonical config is the only authority, and every runtime consumer reads it.
 
 - **Profiles.** Each Location Profile is a complete snapshot of the canonical config. Shared fields propagate to every Profile; location-specific fields stay with the Profile.
-- **Migration is never implicit.** It is a separate tool that previews first and applies only on request. It stages and validates the complete new layout, checks source hashes, backs up every original, and validates the read-back.
-- **Conflicts stop the migration.** Conflicting shared preferences, or unknown fields without a preservation rule, fail closed before any original is changed.
+- **The move was explicit, and its tool is gone.** Old configs were converted by a separate tool that previewed first, applied only on request, backed up every original, and stopped on any conflict before changing a file. Once the data in use had been converted, the tool and its tests were removed (2026-10-30), instead of being kept as a permanent compatibility layer.
 
 ### 7. Settings writes are transactions
 

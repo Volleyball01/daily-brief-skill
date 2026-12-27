@@ -88,7 +88,7 @@ reminder 就绪。首次验证使用 scratch / no-send，不要求发送真实�
 | 安装 / 换机 / 迁移 / 启用 | [Getting Started](docs/getting-started.md) |
 | 本机 runtime / Doctor / 适配 | [Runtime architecture](docs/portable-runtime-and-deployment.md) |
 | 模式 / 外部任务同步 | [Deployment modes](docs/deployment-modes.md) |
-| 配置 / Profile / 迁移 | [Config & Settings](docs/config-settings-v2.md) |
+| 配置 / Profile | [Config & Settings](docs/config-settings-v2.md) |
 | Agent 执行入口 / 不变量 | [SKILL](SKILL.md) |
 | Schema / 内容政策 / 测试 / 历史边界 | [文档地图](docs/README.md) |
 

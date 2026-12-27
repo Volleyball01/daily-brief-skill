@@ -39,6 +39,8 @@ At production baseline `295784e`, the suite has **30 test files**:
 - **27 PowerShell test entry points** (`tests/test-*.ps1`). All 27 passed in the pre-merge Windows acceptance run (Windows 11, PowerShell 7.4, Node 24).
 - **3 JavaScript test files** for the config and Settings engines. They are run by their PowerShell wrappers.
 
+The table describes that commit. The three migration tests it lists (`test-config-v2-migration.ps1`, `test-runtime-migration.ps1`, `test-knowledge-migrate.ps1`) were removed on 2026-10-30 together with the one-off migration tools they covered.
+
 | Area | Test files | Covers |
 | --- | --- | --- |
 | Gates and status | `test-validator-expression-guard.ps1`, `test-brief-written.ps1`, `test-status-update-contract.ps1`, `test-stage2-3-contract.ps1`, `test-daily-brief-optimization.ps1` | Validator hard gates; post-write guard; status-patch contract (monotonic `email_sent`, `brief_path` for SENDABLE); Stage 2/3 gate matrix; manual-review defense; rescue recovery; config schema and budget safety |

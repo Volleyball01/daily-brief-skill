@@ -11,7 +11,7 @@ the user entry, `SKILL.md` Agent routing and invariants; setup is in `docs/getti
 Core (platform-neutral)          config schema + Location Profiles, preference
                                  registry, prompts / workflow contract,
                                  validators, settings UI (HTML/CSS/JS),
-                                 Doctor result schema, migration semantics
+                                 Doctor result schema
 Machine runtime                  one runtime.local.json per user per machine
 OS-specific glue                 runtime location roots, packaged-app checks,
                                  launcher (.cmd), browser launch, desktop
@@ -60,7 +60,7 @@ only in [Deployment modes](deployment-modes.md#scheduler-task-contract).
    no guessing, no historical paths, no substitute directories.
 
 Implemented once in `scripts/lib/runtime-paths.ps1`; `resolve-runtime.ps1`,
-`send-if-ready.ps1`, `recover-daily-brief.ps1`, init, migration, Doctor and
+`send-if-ready.ps1`, `recover-daily-brief.ps1`, init, Doctor and
 the settings window all use it. The resolution JSON reports `local_config.path`,
 `source` (`env:DAILY_BRIEF_RUNTIME_CONFIG` or `default:user-home`) and
 `authority`.

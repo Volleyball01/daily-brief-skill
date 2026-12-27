@@ -125,7 +125,7 @@ What the AI still does, under the same contracts:
 Between the two editions, the pipeline also became a portable, vendor-neutral Agent skill:
 
 - **Separated layers.** Skill source, user data, and machine-local runtime paths live in different places. Machine paths never enter config or Profiles.
-- **One config authority.** A single canonical config feeds every stage. Location Profiles are complete snapshots of it. Migration is explicit, previewed before applying, and fails closed on conflicts.
+- **One config authority.** A single canonical config feeds every stage. Location Profiles are complete snapshots of it. The one-off tool that converted older configs was removed once it had done its job.
 - **Local Settings.** A localhost-only Settings window edits preferences and switches Profiles. Every save is validated before writing, backed up, read back, validated again, and rolled back on any failure (see [`scripts/settings/settings-server.ps1`](../scripts/settings/settings-server.ps1)). Saving is locked while a daily run is in progress.
 - **Environment Doctor.** Each check reports *ok*, *attention*, *cannot confirm*, or *error*. The overall result summarizes only the required checks, and "cannot confirm" is never reported as healthy.
 - **Desired state vs actual state.** Config schedules are desired state. Whether a scheduled job actually exists and runs must be checked on the external platform; neither the repository nor the Doctor can prove it.
@@ -152,7 +152,7 @@ Windows with PowerShell 7 is the verified reference implementation. Other platfo
 
 Validation evidence is recorded with explicit layers, and nothing is presented as something it is not:
 
-- **Executable tests.** A local PowerShell suite plus JavaScript tests, run through one entry point in three tiers (fast, integration, full). At `f662e66` the full tier has 35 PowerShell test entry points, which also run 4 JavaScript test files, and takes about 90 seconds in parallel. The suite covers gates and status, stage context and context budgets, config and migration, Settings, Doctor and runtime paths, knowledge and recaps, weather and weekday-section scripts, and prompt and documentation contracts.
+- **Executable tests.** A local PowerShell suite plus JavaScript tests, run through one entry point in three tiers (fast, integration, full). Current and past test counts are in [docs/validation.md](validation.md#test-suite). The suite covers gates and status, stage context and context budgets, config and Profiles, the refusal to run on the example config, Settings, Doctor and runtime paths, knowledge and recaps, weather and weekday-section scripts, and prompt and documentation contracts.
 - **Offline backtests.** The air-quality method was chosen and tuned on a year of recorded station measurements, and the solar terms and holidays were checked against official dates. These are data checks, not runtime statistics; see [docs/validation.md](validation.md#offline-backtests).
 - **End-to-end smoke.** A fake-mail run on Windows went from valid evidence through finalize and the delivery entry to `email_sent=true`. It used a temporary data root, touched no real data, and sent no real mail.
 - **Manual review.** Editorial quality is judged by the owner reading real briefs. A scored rubric exists as a draft and is not yet used as a gate.

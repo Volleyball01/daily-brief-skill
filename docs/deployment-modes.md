@@ -179,8 +179,8 @@ adaptation request asks the user's Agent to:
    notification / filesystem (home directory, case sensitivity, path
    separators) and run `scripts/doctor.ps1`;
 2. list which Core pieces work unchanged (config, Profiles, registry,
-   prompts, validators, settings HTML/CSS/JS, Doctor schema, migration
-   semantics) and which glue needs adapting (launcher, browser launch,
+   prompts, validators, settings HTML/CSS/JS, Doctor schema)
+   and which glue needs adapting (launcher, browser launch,
    desktop notification, scheduler, external tool discovery);
 3. adapt only that glue (section 7 of `docs/portable-runtime-and-deployment.md`),
    without changing config schema, preference semantics, status / evidence
