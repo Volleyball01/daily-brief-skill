@@ -78,9 +78,9 @@ In October 2026 the engineering gates and existing checks were passing, yet the 
 - **A second LLM review overrode verified work.** On 2026-10-06, the Writer's pre-writing "health check" flagged a legitimate news domain as untrusted and dropped already-verified items.
 - **"Passed the gates" had quietly replaced "a brief worth reading"** as the working objective.
 
-The correction re-ordered the priorities explicitly:
+The correction made the goal explicit:
 
-> **Product / Editorial Quality > Research Integrity > Engineering Reliability.** Engineering mechanisms protect a high-quality result; they never replace it.
+> **With factual accuracy and basic operational reliability as non-negotiable baselines, we optimize for editorial quality and the reading experience, and keep engineering rules from crowding out the writing.** Engineering mechanisms protect a high-quality result; they never replace it.
 
 What changed:
 

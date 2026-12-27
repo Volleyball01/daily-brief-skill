@@ -120,9 +120,9 @@ The repository does not integrate with any scheduler vendor, and saving config n
 
 ### 11. Editorial quality is the primary objective
 
-In October 2026 the engineering gates and existing checks were passing while the brief became shorter, thinner, and slower to produce. None of them caught the editorial regression. "Passed the gates" had quietly replaced "worth reading every morning" as the working objective. The correction made the order explicit:
+In October 2026 the engineering gates and existing checks were passing while the brief became shorter, thinner, and slower to produce. None of them caught the editorial regression. "Passed the gates" had quietly replaced "worth reading every morning" as the working objective. The correction made the goal explicit:
 
-> **Product / Editorial Quality > Research Integrity > Engineering Reliability.**
+> **With factual accuracy and basic operational reliability as non-negotiable baselines, we optimize for editorial quality and the reading experience, and keep engineering rules from crowding out the writing.**
 
 Gates exist to protect a high-quality result. A design that satisfies every contract but produces a worse brief is a regression.
 
