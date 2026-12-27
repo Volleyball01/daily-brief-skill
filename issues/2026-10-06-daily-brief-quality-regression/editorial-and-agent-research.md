@@ -443,7 +443,7 @@ research → 100 条 if/else → 每天完整读取
 
 ### 16.7 对既有判断的修正
 
-1. **“Stage 2 正常路径的 LLM Evidence Health Check 是 10 月新增的回退”——不准确。** 写作前健康检查自 2026-08-04（`ff87674`）起就存在，9 月高质量日报也是在它存在时产出的。它不是回退的唯一原因；真正变化是：它现在与约 2.5 倍的工程上下文同时常驻，且 #50 之后修复时要加载完整 research policy。取消它的理由依然成立（10-06 直接事故 + 过度触发风险 + Stage 1 已核验），但不能期待“只取消它就恢复 9 月质量”。
+1. **“Stage 2 正常路径的 LLM Evidence Health Check 是 10 月新增的回退”——不准确。** 写作前健康检查自 2026-08-04（`487ef37`）起就存在，9 月高质量日报也是在它存在时产出的。它不是回退的唯一原因；真正变化是：它现在与约 2.5 倍的工程上下文同时常驻，且 #50 之后修复时要加载完整 research policy。取消它的理由依然成立（10-06 直接事故 + 过度触发风险 + Stage 1 已核验），但不能期待“只取消它就恢复 9 月质量”。
 2. **双写不只是浪费，已经产生语义冲突。** research policy “Search progressively … stop when the target is met / Run more configured queries only when the first batch produces no adequate result” 与 Collector 的“达到目标后有限前瞻”“按 `priority_region_gap` / `high_impact_gap` 条件补搜”直接矛盾。
 3. **Deep Reading 去重存在真实缺口。** `knowledge/deep_reading.jsonl` 只在周报时追加，但 Collector 规则是“jsonl 存在就用 jsonl，不存在才扫描近期日报”。在 `deep_reading.dedupe_days` 窗口内，上次周报之后的推荐从未参与去重。
 4. **编辑信号占比确实很低。** 按文件/章节粗算，当前 Writer normal-path 固定读取约 56 KB，其中直接指导“怎样写好”的内容（style policy + content policy Writing 节）约 4.7 KB，**≈8%**。

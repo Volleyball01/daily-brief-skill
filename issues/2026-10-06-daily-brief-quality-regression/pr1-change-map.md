@@ -20,7 +20,7 @@
 
 | # | 判断 | 结论 | 证据 |
 |---|---|---|---|
-| 1 | 固定 runtime context 相对 9 月显著膨胀，增量主要是工程知识 | **成立** | `fd20591`（9 月生产版本）Collector ≈24.2 KB / Writer ≈22.4 KB；`0ccedb8` ≈57.0 KB / ≈56.1 KB；Writer 中编辑写作指导约 8% |
+| 1 | 固定 runtime context 相对 9 月显著膨胀，增量主要是工程知识 | **成立** | `532e109`（9 月生产版本）Collector ≈24.2 KB / Writer ≈22.4 KB；`55e8623` ≈57.0 KB / ≈56.1 KB；Writer 中编辑写作指导约 8% |
 | 2 | repository authority 与 runtime context 混淆 | **成立** | prompt 首行即“完整读取”多份 authority；schema 文件需自我声明“完整读取不等于执行所有阶段职责” |
 | 3 | Collector runtime 与 research policy 双写 | **成立，且已冲突** | 搜索预算/停止规则互相矛盾，见研究文档 §16.7 |
 | 4 | Stage 2 正常路径重复 LLM 健康检查 | **部分成立** | 检查自 8 月存在，不是 10 月新增；但它是 10-06 的直接原因，且现在叠加了更大上下文 |
@@ -96,7 +96,7 @@
 
 ### 8.1 Normal-path 固定上下文（UTF-8 字节；中文约 3 字节/字）
 
-| | 9 月生产版本 `fd20591` | 改造前 `0ccedb8` | 本 PR |
+| | 9 月生产版本 `532e109` | 改造前 `55e8623` | 本 PR |
 |---|---:|---:|---:|
 | **Collector** 固定指令 | ≈24.2 KB | 57.2 KB（prompt 16.4 + run contract 2.3 + research 11.7 + schema 8.9 + 完整 config 17.9） | **22.0 KB**（prompt 13.9 + research 3.3 + evidence schema 4.9） |
 | Collector 运行时 JSON | resolver | resolver 3.2 KB | stage context 6.7 KB（含 config 投影 + 去重窗口；不再读 17.9 KB config） |
