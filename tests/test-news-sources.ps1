@@ -45,6 +45,7 @@ try {
             @{ id = 'gone'; name = 'Gone'; kind = 'feed'; url = 'https://gone.example/rss'; fresh_hours = 24 },
             @{ id = 'nodate'; name = 'NoDate'; kind = 'page'; url = 'https://nodate.example/'; date_pattern = '/n1/(?<y>20\d\d)/(?<m>\d\d)(?<d>\d\d)/'; fresh_hours = 72 },
             @{ id = 'dated'; name = 'Dated'; kind = 'page'; url = 'https://dated.example/'; date_pattern = '/n1/(?<y>20\d\d)/(?<m>\d\d)(?<d>\d\d)/'; fresh_hours = 72 },
+            @{ id = 'refuses'; name = 'Refuses'; kind = 'page'; url = 'https://refuses.example/'; fresh_hours = $null; check = $false; check_note = 'refuses bots' },
             @{ id = 'jsonp'; name = 'Jsonp'; kind = 'json'; url = 'https://jsonp.example/x.jsonp'; date_pattern = '"focus_date":"(?<y>20\d\d)-(?<m>\d\d)-(?<d>\d\d) (?<H>\d\d):(?<M>\d\d)'; tz = '+08:00'; fresh_hours = 48 }
         )
     }
@@ -77,11 +78,14 @@ try {
     Require ($r1.Dated.state -eq 'ok' -and $r1.Dated.data_time -eq '2026-11-09') "the newest date on a page counts and stays a date. $($r1.Dated | ConvertTo-Json -Compress)"
     Require ($r1.Jsonp.state -eq 'ok' -and $r1.Jsonp.parse -eq 'ok' -and (Utc $r1.Jsonp.data_time) -eq '2026-11-09T03:35:00Z') "JSONP is unwrapped and its times read in the source zone. $($r1.Jsonp | ConvertTo-Json -Compress)"
     Require ($r1.Unlisted.state -eq 'unconfirmed' -and $r1.Unlisted.detail -match '来源目录') "a name missing from the catalog cannot be checked."
-    Write-Output 'PASS: four judgements and states (fresh, stale, parse failure, timeout, 403, 404, no date, JSONP, unlisted)'
+    # check: false is never fetched (the seam has no refuses.body: a fetch would be a network failure, i.e. unconfirmed)
+    Require ($r1.Refuses.state -eq 'not_checked' -and $r1.Refuses.request -eq 'skip' -and $r1.Refuses.detail -eq 'refuses bots') "check: false is not fetched and says why. $($r1.Refuses | ConvertTo-Json -Compress)"
+    Write-Output 'PASS: four judgements and states (fresh, stale, parse failure, timeout, 403, 404, no date, JSONP, unlisted, not checked)'
 
     $r2 = & $run
     foreach ($n in 'Stale', 'Broken', 'Gone') { Require ($r2.$n.state -eq 'failed') "$n must be failed on the second check in a row." }
     Require ($r2.Slow.state -eq 'unconfirmed' -and $r2.Blocked.state -eq 'unconfirmed') "repeated timeouts / 403 stay unconfirmed."
+    Require ($r2.Refuses.state -eq 'not_checked') "check: false stays not_checked."
     & $put 'gone.status' '200'
     & $put 'gone.body' (& $rss 'Mon, 09 Nov 2026 02:00:00 GMT')
     $r3 = & $run
@@ -89,13 +93,14 @@ try {
     $h = Get-Content -LiteralPath $healthPath -Raw | ConvertFrom-Json -AsHashtable
     Require ($h['news:gone'].failed_count -eq 0 -and $h['news:stale'].failed_count -eq 3) "failure counts are kept per source."
     Require ($h.ContainsKey('jma_warning:270000/2721200')) "weather entries in the shared health file are kept."
+    Require ($h['news:refuses'].state -eq 'not_checked' -and $h['news:refuses'].failed_count -eq 0) "a not_checked source is recorded as such."
     Write-Output 'PASS: two failures in a row = failed; timeouts never fail a source; recovery; shared health file'
 
     $before = (Get-FileHash -LiteralPath $healthPath).Hash
     $null = & pwsh -NoProfile -File $script -ConfigPath (Join-Path $cfgDir 'daily-brief.config.json') -CatalogPath (Join-Path $cfgDir 'news-source-catalog.json') -HealthPath $healthPath -NoWrite -Json
     Require ((Get-FileHash -LiteralPath $healthPath).Hash -eq $before) "-NoWrite must not touch the health file."
     $line = @(& pwsh -NoProfile -File $script -ConfigPath (Join-Path $cfgDir 'daily-brief.config.json') -CatalogPath (Join-Path $cfgDir 'news-source-catalog.json') -HealthPath $healthPath -Now '2026-11-09T04:00:00Z')[-1]
-    Require ($line -match '^NEWS_SOURCES: ok=\d+ attention=\d+ failed=\d+ unconfirmed=\d+; try last: ' -and $line -match 'Stale') "summary line names the sources to try last. $line"
+    Require ($line -match '^NEWS_SOURCES: ok=\d+ attention=\d+ failed=\d+ unconfirmed=\d+ not_checked=1; try last: ' -and $line -match 'Stale') "summary line names the sources to try last. $line"
     # -OutFile: UTF-8 file, never through a console code page (the settings
     # server reads it; a GBK console used to garble the JSON on stdout).
     $outFile = Join-Path $tmp 'check.json'

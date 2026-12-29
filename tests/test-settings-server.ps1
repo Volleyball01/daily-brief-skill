@@ -560,7 +560,7 @@ try {
     $r = Invoke-Api POST "/api/source-health/check"
     $bbc = @($r.Json.sources | Where-Object { $_.name -eq "BBC" })[0]
     $reuters = @($r.Json.sources | Where-Object { $_.name -eq "Reuters" })[0]
-    Assert-True ($r.Status -eq 200 -and $bbc.state -eq "ok" -and (Get-Iso $bbc.data_time) -eq $bbcIso -and $reuters.state -eq "unconfirmed") "check now must run the checker on this config/. $($r.Content)"
+    Assert-True ($r.Status -eq 200 -and $bbc.state -eq "ok" -and (Get-Iso $bbc.data_time) -eq $bbcIso -and $reuters.state -eq "not_checked") "check now must run the checker on this config/ (Reuters refuses bots and is not checked). $($r.Content)"
     Assert-True ((Get-FileHash -LiteralPath $healthFile).Hash -eq $storedHash) "check now must not write the stored results."
     Assert-True (@($r.Json.sources | Where-Object { $_.name -ceq "新华社" }).Count -eq 1) "Chinese source names must come back intact. $($r.Content)"
     $activeCfg = Get-Content -LiteralPath (Join-Path $healthWs "daily-brief.config.json") -Raw | ConvertFrom-Json
