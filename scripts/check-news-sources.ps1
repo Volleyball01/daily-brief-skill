@@ -18,6 +18,9 @@
     attention    usable with a caveat (no date found), or a first hard failure
     failed       hard failure (404/410, structure, stale) on two checks in a row
     unconfirmed  could not tell: timeout, 401/403/429, 5xx, network error
+    not_checked  the catalog entry has "check": false (the site refuses
+                 automated requests, so a check could never tell); nothing is
+                 fetched and the Collector verifies the source as usual
 
   Results go to the "news:<id>" entries of <status>/source-health.json (the
   weather sources share the file under their own keys). The Collector reads
@@ -187,6 +190,15 @@ foreach ($name in $preferred) {
         $res.detail = '来源目录里没有这个名字，无法自动检测。'; $res.data_time = $null
         $results.Add($res); continue
     }
+    if ($entry.check -eq $false) {
+        # Never fetched: a check would only ever say "unconfirmed".
+        $res.state = 'not_checked'
+        foreach ($k in 'request', 'parse', 'valid', 'timely') { $res[$k] = 'skip' }
+        $res.detail = if ($entry.check_note) { [string]$entry.check_note } else { '这个来源拒绝程序访问，不做自动检测；采集时照常人工核实。' }
+        $res.data_time = $null
+        $health[$key] = [ordered]@{ kind = 'news'; name = $name; state = 'not_checked'; last_checked = $stamp; detail = $res.detail; data_time = $null; failed_count = 0; request = 'skip'; parse = 'skip'; valid = 'skip'; timely = 'skip'; last_ok = $null }
+        $results.Add($res); continue
+    }
     $resp = Invoke-NsFetch $entry
     if (-not $resp.ok) {
         $j = [ordered]@{ request = 'fail'; parse = 'skip'; valid = 'skip'; timely = 'skip'; detail = "请求失败：$($resp.error)"; data_time = $null }
@@ -228,6 +240,6 @@ if ($Json) {
     exit 0
 }
 $by = { param($s) @($results | Where-Object { $_.state -eq $s }) }
-$failed = & $by 'failed'
-Write-Output ("NEWS_SOURCES: ok={0} attention={1} failed={2} unconfirmed={3}{4}" -f (& $by 'ok').Count, (& $by 'attention').Count, $failed.Count, (& $by 'unconfirmed').Count, $(if ($failed.Count) { '; try last: ' + (@($failed | ForEach-Object { $_.name }) -join ', ') } else { '' }))
+$failed = @(& $by 'failed')  # @(): a single match would otherwise count its keys
+Write-Output ("NEWS_SOURCES: ok={0} attention={1} failed={2} unconfirmed={3} not_checked={4}{5}" -f @(& $by 'ok').Count, @(& $by 'attention').Count, $failed.Count, @(& $by 'unconfirmed').Count, @(& $by 'not_checked').Count, $(if ($failed.Count) { '; try last: ' + (@($failed | ForEach-Object { $_.name }) -join ', ') } else { '' }))
 exit 0

@@ -75,7 +75,9 @@ function Invoke-ScriptInProcess {
     }
     finally {
         $now = [Environment]::GetEnvironmentVariables()
-        foreach ($k in $now.Keys) { if (-not $savedEnv.Contains($k)) { [Environment]::SetEnvironmentVariable($k, $null) } }
+        # [NullString]::Value: PowerShell turns a plain $null into "" for a string parameter, and newer .NET keeps a
+        # variable set to "" instead of removing it (PowerShell 7.5+), so the variable would survive as empty.
+        foreach ($k in $now.Keys) { if (-not $savedEnv.Contains($k)) { [Environment]::SetEnvironmentVariable($k, [NullString]::Value) } }
         foreach ($k in $savedEnv.Keys) { if ($now[$k] -ne $savedEnv[$k]) { [Environment]::SetEnvironmentVariable($k, $savedEnv[$k]) } }
         Set-Location -LiteralPath $savedLocation
         if ([Console]::OutputEncoding.CodePage -ne $savedEncoding.CodePage) { [Console]::OutputEncoding = $savedEncoding }

@@ -1919,8 +1919,8 @@ function renderEng() {
 // scripts/check-news-sources.ps1 -NoWrite and stores nothing)
 // ---------------------------------------------------------------
 
-const SRC_LV = { ok: "ok", attention: "warn", failed: "err", unconfirmed: "unknown" };
-const SRC_WORD = { ok: "正常", attention: "需要注意", failed: "失效", unconfirmed: "无法确认" };
+const SRC_LV = { ok: "ok", attention: "warn", failed: "err", unconfirmed: "unknown", not_checked: "info" };
+const SRC_WORD = { ok: "正常", attention: "需要注意", failed: "失效", unconfirmed: "无法确认", not_checked: "不自动检测" };
 
 async function loadSourceHealth() {
   S.srcHealth = { loading: true };
