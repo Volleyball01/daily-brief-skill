@@ -24,6 +24,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # the email layout renderer (email-theme/render_email.py) needs the markdown package, as in README.md
+      - name: Python packages
+        run: python -m pip install markdown
       - name: Full test suite
         shell: pwsh
         run: ./tests/run-tests.ps1 -Mode Full -ReportPath test-reports/ci.json
